@@ -27,7 +27,12 @@ fn two_step_file(f: &Fx) -> ListingFile {
         signed_step(&f.key, &f.payment, PRICE, lock_time),
         signed_step(&f.key, &f.payment, PRICE / 2, lock_time + 600),
     ];
-    let json = file_of(&f.key, &f.payment, &steps, MTP + sell::LISTING_LIFETIME_SECS);
+    let json = file_of(
+        &f.key,
+        &f.payment,
+        &steps,
+        MTP + sell::LISTING_LIFETIME_SECS,
+    );
     ListingFile::parse(&json, NET).unwrap()
 }
 
@@ -148,4 +153,28 @@ async fn purchases_of_a_listing_without_a_payment_address_are_none() {
         assert!(found.is_empty());
     }
     assert_eq!(node.call_count(), 0);
+}
+
+#[test]
+fn row_without_its_lock_or_file_is_corrupted_for_the_market() {
+    let f = fx(ListingState::Listed, true);
+    let mut l = listing(&f);
+    assert!(row_for_market(&l, NET).is_ok());
+    let mut no_file = l.clone();
+    no_file.listing_file_json = None;
+    let err = row_for_market(&no_file, NET).err().unwrap();
+    assert!(err.to_string().contains("no listing file stored"), "{err}");
+    l.lock_txid = None;
+    let err = row_for_market(&l, NET).err().unwrap();
+    assert!(err.to_string().contains("no lock coin stored"), "{err}");
+}
+
+#[test]
+fn managed_elsewhere_mark_needs_the_rows_lock() {
+    let f = fx(ListingState::Listed, true);
+    let mut l = listing(&f);
+    l.lock_vout = None;
+    let err = mark_elsewhere(&f.conn, &l, None, NOW).unwrap_err();
+    assert!(err.to_string().contains("no lock coin"), "{err}");
+    assert_eq!(listing(&f).managed_elsewhere_at, None);
 }

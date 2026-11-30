@@ -35,7 +35,7 @@ use crate::tests::shakedex_cmd_tests::{seed, seeded, PROFILE};
 
 pub(crate) const NET: Network = Network::Main;
 const NAME: &str = "dexjobs";
-const LOCK_VALUE: u64 = 1_000_000;
+pub(crate) const LOCK_VALUE: u64 = 1_000_000;
 pub(crate) const PRICE: u64 = 5_000_000;
 pub(crate) const MTP: u64 = 1_790_000_000;
 /// The job's wall clock: ten minutes past the node's median time.
@@ -180,7 +180,12 @@ fn stored(steps: &[PriceStep]) -> String {
     .unwrap()
 }
 
-pub(crate) fn file_of(key: &LockKey, payment: &str, steps: &[PriceStep], expires_at: u64) -> String {
+pub(crate) fn file_of(
+    key: &LockKey,
+    payment: &str,
+    steps: &[PriceStep],
+    expires_at: u64,
+) -> String {
     let mut lock_txid = [0u8; 32];
     hex::decode_to_slice(txid("f1"), &mut lock_txid).unwrap();
     write_listing_file(
