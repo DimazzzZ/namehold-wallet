@@ -369,3 +369,193 @@ async fn the_lock_is_announced_to_the_other_side() {
         sent.assert_async().await;
     }
 }
+
+// ------------------------------------------------------- the Commit's gates
+
+/// A source with an empty wallet and a fee estimate: enough for the Buyer's
+/// Commit to read its coins and its rate, nothing more.
+struct EmptyWallet;
+
+#[async_trait::async_trait]
+impl BtcSource for EmptyWallet {
+    fn label(&self) -> String {
+        "empty".into()
+    }
+    async fn tip(&self) -> Result<(u64, u64), AppError> {
+        unimplemented!("coins and rates only")
+    }
+    async fn raw_tx(&self, _: &Txid) -> Result<Option<Transaction>, AppError> {
+        unimplemented!("coins and rates only")
+    }
+    async fn tx_block(&self, _: &Txid) -> Result<Option<(u64, BlockHash)>, AppError> {
+        unimplemented!("coins and rates only")
+    }
+    async fn merkle(&self, _: &Txid, _: &BlockHash) -> Result<(Vec<TxMerkleNode>, u32), AppError> {
+        unimplemented!("coins and rates only")
+    }
+    async fn header_at(&self, _: u64) -> Result<Header, AppError> {
+        unimplemented!("coins and rates only")
+    }
+    async fn header(&self, _: &BlockHash) -> Result<Header, AppError> {
+        unimplemented!("coins and rates only")
+    }
+    async fn outspend(&self, _: &OutPoint) -> Result<Option<Outspend>, AppError> {
+        unimplemented!("coins and rates only")
+    }
+    async fn utxos(&self, _: &Address) -> Result<Vec<SourceUtxo>, AppError> {
+        Ok(Vec::new())
+    }
+    async fn fee_rate(&self) -> Result<u64, AppError> {
+        Ok(2)
+    }
+    async fn floor_rate(&self) -> Result<u64, AppError> {
+        Ok(1)
+    }
+    async fn broadcast(&self, _: &str) -> Result<Txid, AppError> {
+        unimplemented!("nothing is sent before the gates")
+    }
+}
+
+/// `p1`'s exchange account, with the fixture Buyer's Bitcoin keys.
+fn exchange_account(app: &tauri::App<tauri::test::MockRuntime>) -> store::Account {
+    let m = fx::buyer_master();
+    let acct = store::Account {
+        profile_id: "p1".into(),
+        network: "regtest".into(),
+        btc_xpub: btc_account::account_xpub(&m, Network::Regtest, 0).unwrap(),
+        swap_xpub: crate::noncustodial::exchange::keys::branch_xpub(&m, Network::Regtest, 0)
+            .unwrap(),
+        account: 0,
+        next_trade_index: 0,
+        next_btc_receive: 0,
+        next_btc_change: 0,
+    };
+    let state = app.state::<AppState>();
+    store::insert_account(&state.db.lock().unwrap(), &acct, fx::START).unwrap();
+    acct
+}
+
+fn err_of(r: Result<TradeRow, AppError>) -> String {
+    match r {
+        Ok(_) => panic!("the Commit is refused"),
+        Err(e) => e.to_string(),
+    }
+}
+
+/// The Buyer's Commit after its funding deadline is refused before a source
+/// is asked or a key is touched.
+#[tokio::test]
+async fn a_buyer_commit_after_the_funding_deadline_reads_nothing() {
+    let app = wallet_app();
+    let state = app.state::<AppState>();
+    let ctx = draft_ctx::load_ctx(&state).unwrap();
+    let acct = exchange_account(&app);
+    let (mut t, _) = trade_as(Role::Buyer);
+    let mut terms = fx::terms_at(now());
+    terms.buyer_fund_deadline = now() - 1;
+    t.terms = Some(terms.clone());
+    let e = err_of(
+        buyer_commit(
+            app.handle(),
+            &state,
+            &ctx,
+            t,
+            terms,
+            &acct,
+            &[],
+            &fx::policy(),
+        )
+        .await,
+    );
+    assert_eq!(
+        e,
+        "Invalid input: the time to lock BTC for this trade is over"
+    );
+}
+
+/// In time, the Buyer's Commit first needs a Bitcoin source for its coins.
+#[tokio::test]
+async fn a_buyer_commit_in_time_needs_a_bitcoin_source() {
+    let app = wallet_app();
+    let state = app.state::<AppState>();
+    let ctx = draft_ctx::load_ctx(&state).unwrap();
+    let acct = exchange_account(&app);
+    let (mut t, _) = trade_as(Role::Buyer);
+    let terms = fx::terms_at(now());
+    t.terms = Some(terms.clone());
+    let e = err_of(
+        buyer_commit(
+            app.handle(),
+            &state,
+            &ctx,
+            t,
+            terms,
+            &acct,
+            &[],
+            &fx::policy(),
+        )
+        .await,
+    );
+    assert!(e.contains("no Bitcoin source is set"), "{e}");
+}
+
+/// A Buyer's trade without its secret nonce is refused before anything is
+/// signed or shown, after the addresses it would pay to were reserved.
+#[tokio::test]
+async fn a_buyer_commit_without_a_secret_nonce_signs_nothing() {
+    let app = wallet_app();
+    let state = app.state::<AppState>();
+    let ctx = draft_ctx::load_ctx(&state).unwrap();
+    let acct = exchange_account(&app);
+    let (mut t, _) = trade_as(Role::Buyer);
+    let terms = fx::terms_at(now());
+    t.terms = Some(terms.clone());
+    t.secret_nonce = None;
+    let srcs: Vec<Box<dyn BtcSource>> = vec![Box::new(EmptyWallet)];
+    let e = err_of(
+        buyer_commit(
+            app.handle(),
+            &state,
+            &ctx,
+            t,
+            terms,
+            &acct,
+            &srcs,
+            &fx::policy(),
+        )
+        .await,
+    );
+    assert!(e.ends_with("this trade has no secret nonce"), "{e}");
+    let after = store::account(&state.db.lock().unwrap(), "p1")
+        .unwrap()
+        .unwrap();
+    assert_eq!((after.next_btc_receive, after.next_btc_change), (1, 1));
+}
+
+/// The Seller's Commit needs the agreed holdings and the Buyer's BTC lock
+/// before any chain is read.
+#[tokio::test]
+async fn a_seller_commit_needs_agreed_holdings_and_the_buyers_lock() {
+    let app = wallet_app();
+    let state = app.state::<AppState>();
+    let ctx = draft_ctx::load_ctx(&state).unwrap();
+    let (t, terms) = trade_as(Role::Seller);
+    let e = err_of(
+        seller_commit(
+            app.handle(),
+            &state,
+            &ctx,
+            t.clone(),
+            terms.clone(),
+            &[],
+            &fx::policy(),
+        )
+        .await,
+    );
+    assert_eq!(e, "Invalid input: the terms are not agreed yet");
+
+    let mut t = t;
+    t.holdings = Some(crate::exchange_io::job::uncommitted(Role::Seller, &terms));
+    let e = err_of(seller_commit(app.handle(), &state, &ctx, t, terms, &[], &fx::policy()).await);
+    assert_eq!(e, "Invalid input: the buyer's BTC is not locked yet");
+}
