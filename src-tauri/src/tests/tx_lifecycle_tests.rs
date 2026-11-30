@@ -3599,10 +3599,30 @@ async fn the_window_shows_a_bids_value_from_the_wallets_record() {
 #[tokio::test]
 async fn signing_refuses_a_draft_built_for_another_wallet_or_with_no_such_change() {
     let cases = [
-        ("send", "$.network", "\"regtest\"", "the send is not for this wallet's"),
-        ("send", "$.account", "7", "the send is not for this wallet's"),
-        ("name", "$.network", "\"regtest\"", "the plan is not for this wallet's"),
-        ("name", "$.account", "7", "the plan is not for this wallet's"),
+        (
+            "send",
+            "$.network",
+            "\"regtest\"",
+            "the send is not for this wallet's",
+        ),
+        (
+            "send",
+            "$.account",
+            "7",
+            "the send is not for this wallet's",
+        ),
+        (
+            "name",
+            "$.network",
+            "\"regtest\"",
+            "the plan is not for this wallet's",
+        ),
+        (
+            "name",
+            "$.account",
+            "7",
+            "the plan is not for this wallet's",
+        ),
         (
             "name",
             "$.change_output_index",

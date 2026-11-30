@@ -7961,16 +7961,15 @@ async fn cancel_refused_on_node_facts_that_do_not_hold() {
     )
     .await;
     l.r.mocks.remove(0).remove_async().await;
-    let m = l
-        .r
-        .node
-        .mock("POST", "/")
-        .match_body(mockito::Matcher::PartialJson(
-            json!({ "method": "getblockchaininfo" }),
-        ))
-        .with_status(500)
-        .create_async()
-        .await;
+    let m =
+        l.r.node
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::PartialJson(
+                json!({ "method": "getblockchaininfo" }),
+            ))
+            .with_status(500)
+            .create_async()
+            .await;
     l.r.mocks.push(m);
     decline_if_asked();
     let e = cancel(&l).await.expect_err("no tip");
@@ -10104,16 +10103,15 @@ async fn finalize_cancel_cannot_check_without_the_tip() {
         .await;
     // `node` mocks `getblockchaininfo` first: hsd's error in its place.
     l.r.mocks.remove(0).remove_async().await;
-    let m = l
-        .r
-        .node
-        .mock("POST", "/")
-        .match_body(mockito::Matcher::PartialJson(
-            json!({ "method": "getblockchaininfo" }),
-        ))
-        .with_status(500)
-        .create_async()
-        .await;
+    let m =
+        l.r.node
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::PartialJson(
+                json!({ "method": "getblockchaininfo" }),
+            ))
+            .with_status(500)
+            .create_async()
+            .await;
     l.r.mocks.push(m);
     let e = finalize_cancel(&l.r.app.state(), &l.r.listing_id, None)
         .await

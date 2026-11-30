@@ -114,7 +114,10 @@ async fn no_answer_to_the_copy_read_is_said_so() {
     let app = renew_app(f, true);
     let err = renew(&app, &s).await.unwrap_err();
     assert!(matches!(err, AppError::Other(_)), "{err:?}");
-    assert!(err.to_string().contains("no answer from LearnHNS Market"), "{err}");
+    assert!(
+        err.to_string().contains("no answer from LearnHNS Market"),
+        "{err}"
+    );
     post.assert_async().await;
 }
 
