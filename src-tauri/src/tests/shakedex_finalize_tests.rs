@@ -336,6 +336,19 @@ async fn finalize_refused_when_the_transfer_height_is_unreadable() {
     assert_eq!(drafts, 0);
 }
 
+/// A transfer whose value is no amount is not hsd's reply: refused before
+/// anything is built.
+#[tokio::test]
+async fn finalize_refused_when_the_transfer_value_is_no_amount() {
+    let net = Network::Regtest;
+    let r = regtest_listing();
+    let mut transfer = transfer_coin(net, &r.json, &destination(net), &r.name_info);
+    transfer["value"] = (-1).into();
+    let (err, drafts) = finalize_error_with_transfer(transfer).await;
+    assert!(err.contains("bad transfer value -1"), "{err}");
+    assert_eq!(drafts, 0);
+}
+
 /// Two builds of one purchase at once, each reading the purchase before the
 /// other links its draft: the second must not link its own over the first,
 /// which would orphan that draft and the coins it reserved.

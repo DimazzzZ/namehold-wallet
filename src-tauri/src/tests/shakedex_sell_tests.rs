@@ -3311,7 +3311,13 @@ async fn finalize_and_sign_refused_when_the_name_left_its_lock_transfer() {
     other_value["value"] = (NAME_VALUE + 1).into();
     let mut no_address = r.coin();
     no_address.as_object_mut().unwrap().remove("address");
-    for (case, coin) in [("value", other_value), ("address", no_address)] {
+    let mut negative_value = r.coin();
+    negative_value["value"] = (-1).into();
+    for (case, coin) in [
+        ("value", other_value),
+        ("address", no_address),
+        ("negative value", negative_value),
+    ] {
         r.node(ready_tip(net), Some(SIGN_MTP), r.info(), Some(coin))
             .await;
         let e = prepare(&r, &price("5")).await.err().expect(case);
@@ -10097,6 +10103,30 @@ async fn finalize_cancel_cannot_check_without_the_tip() {
         matches!(&e, crate::error::AppError::Rpc(m)
             if m.starts_with("node did not report its tip (")
                 && m.ends_with("): could not check the cancel")),
+        "{e:?}"
+    );
+    assert_no_cancel_finalize(&l);
+}
+
+/// R28, fail closed: a cancel coin whose value is no amount is a node
+/// error, and nothing is written.
+#[tokio::test]
+async fn finalize_cancel_refuses_a_cancel_coin_without_an_amount() {
+    let lockup = i64::from(Network::Regtest.name_params().transfer_lockup);
+    let tip = LISTED_TIP + lockup - 1;
+    let (mut l, c) = cancel_mined_fixture(LISTED_TIP, tip, None).await;
+    let to = l.r.listing().cancel_address.unwrap();
+    let mut coin = transfer_at_lock(&c, &to, LISTED_TIP);
+    coin["value"] = (-1).into();
+    let mut info = name_info(RENEWAL, 0, &c);
+    info["info"]["transfer"] = LISTED_TIP.into();
+    l.node(tip, Some(LISTED_MTP), info, vec![(c, 0, Some(coin))])
+        .await;
+    let e = finalize_cancel(&l.r.app.state(), &l.r.listing_id, None)
+        .await
+        .expect_err("no amount");
+    assert!(
+        matches!(&e, crate::error::AppError::Rpc(m) if m == "bad cancel coin value -1"),
         "{e:?}"
     );
     assert_no_cancel_finalize(&l);
