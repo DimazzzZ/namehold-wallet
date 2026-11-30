@@ -32,9 +32,9 @@ pub struct HnsIo<'a> {
 }
 
 /// What a step did, for the trade's record and the screen.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct StepReport {
-    pub step: Option<Step>,
+    pub step: Step,
     /// Why a chain could not be read, or a send failed.
     pub errors: Vec<String>,
     /// A chain was not read this step (its node or every source failed, or
@@ -90,7 +90,8 @@ pub async fn run_step(
     now: u64,
     p: &Policy,
 ) -> StepReport {
-    let mut report = StepReport::default();
+    let mut errors = Vec::new();
+    let mut sent = Vec::new();
     let hns = match hns_io {
         Some(io) => match hns_observe::observe(
             io.node,
@@ -102,7 +103,7 @@ pub async fn run_step(
         {
             Ok(v) => Some(v),
             Err(e) => {
-                report.errors.push(format!("HNS: {e}"));
+                errors.push(format!("HNS: {e}"));
                 None
             }
         },
@@ -111,11 +112,11 @@ pub async fn run_step(
     let btc = match btc_observe::observe(sources, h).await {
         Ok(v) => Some(v),
         Err(e) => {
-            report.errors.push(format!("Bitcoin: {e}"));
+            errors.push(format!("Bitcoin: {e}"));
             None
         }
     };
-    report.read_failed = hns.is_none() || btc.is_none();
+    let read_failed = hns.is_none() || btc.is_none();
     let step = engine::step(h, hns.as_ref(), btc.as_ref(), now, p);
     for a in &step.actions {
         match a {
@@ -130,29 +131,27 @@ pub async fn run_step(
                 match send_hns(io, tx_hex).await {
                     Ok(true) => {
                         record(h, *kind, now);
-                        report.sent.push(*kind);
+                        sent.push(*kind);
                     }
-                    Ok(false) => report
-                        .errors
-                        .push(format!("HNS: the node did not take the {kind:?}")),
-                    Err(e) => report
-                        .errors
-                        .push(format!("HNS: sending the {kind:?} failed: {e}")),
+                    Ok(false) => errors.push(format!("HNS: the node did not take the {kind:?}")),
+                    Err(e) => errors.push(format!("HNS: sending the {kind:?} failed: {e}")),
                 }
             }
             Action::SendBtc { kind, tx_hex, .. } => match send_btc(sources, tx_hex).await {
                 Ok(()) => {
                     record(h, *kind, now);
-                    report.sent.push(*kind);
+                    sent.push(*kind);
                 }
-                Err(e) => report
-                    .errors
-                    .push(format!("Bitcoin: sending the {kind:?} failed: {e}")),
+                Err(e) => errors.push(format!("Bitcoin: sending the {kind:?} failed: {e}")),
             },
         }
     }
-    report.step = Some(step);
-    report
+    StepReport {
+        step,
+        errors,
+        read_failed,
+        sent,
+    }
 }
 
 fn record(h: &mut Holdings, kind: SpendKind, now: u64) {

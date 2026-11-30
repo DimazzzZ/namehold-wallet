@@ -243,7 +243,7 @@ async fn the_buyers_claim_is_recorded_as_revealed_before_it_is_sent() {
     let rep = runner::run_step(Some(&io(&taken, &s)), &blind(), &mut h, NOW, &p).await;
     assert_eq!(rep.sent, vec![SpendKind::HnsClaim], "{:?}", rep.errors);
     assert_eq!(h.sent.hns_claim_at, Some(NOW));
-    assert_eq!(rep.step.unwrap().status, Status::Revealing);
+    assert_eq!(rep.step.status, Status::Revealing);
 
     let not_taken = node(NOW, &[(&f.hns_funding, 10)])
         .with_raw_transaction_not_found()

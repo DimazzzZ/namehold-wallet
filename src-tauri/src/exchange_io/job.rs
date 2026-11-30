@@ -753,7 +753,7 @@ async fn step_trades(ctx: &Ctx<'_>) -> Result<Vec<Event>, AppError> {
         let stored = t.clone();
         let rep =
             runner::run_step(hns_io.as_ref(), ctx.sources, &mut h, ctx.now, &ctx.policy).await;
-        let Some(mut step) = rep.step else { continue };
+        let mut step = rep.step;
         let before = t.status.clone();
         step.status = settled_status(before.as_ref(), step.status, rep.read_failed);
         let mut new_events = Vec::new();
