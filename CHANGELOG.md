@@ -21,18 +21,25 @@
 
 ## [0.8.2] - 2026-11-30
 
-> **Highlights:** an Exchange offer can say how much it sells in total and is withdrawn once that is sold; a maker's trade keeps going after its offer is withdrawn; the ICANN list drops another 71 withdrawn applications.
+> **Highlights:** an Exchange offer can say how much it sells or buys in total and is withdrawn once that is reached; a maker's trade keeps going after its offer is withdrawn; the ICANN list drops another 71 withdrawn applications.
 
 ### Added
-- **An Exchange offer can have a total.** Each trade stays capped at 0.1 BTC on mainnet and an offer is still taken again and again, but **Make an offer** now has "Amount per trade (HNS)" and an optional "In total (HNS, optional)". A take above what is left is declined with the amount left, the offer is withdrawn from the relays once less than one smallest trade is left, and **My offers** shows "N of M HNS left". The total is kept on this device only, so other 0.8.x wallets still see and take the offer.
+- **An Exchange offer can have a total.** Each trade stays capped at 0.1 BTC on mainnet and an offer is still taken again and again, so a larger amount goes in many trades; **Make an offer** now has an optional "In total (HNS, optional)", the most to sell or buy over all the offer's trades, for example 416,000 HNS in trades of up to 20,000 HNS. Every trade of the offer counts against it unless it was refunded, expired or declined, and a take above what is left is declined with the amount left. Once the confirmed trades leave less than one smallest trade, the offer is withdrawn here and on the relays; takes nobody has funded yet only hold their part back, so they cannot close the offer. The secure window shows the total before you publish, a total below the smallest trade is refused, and **My offers** shows what is left ("12,000.5 of 416,000 HNS left"). The total is kept on this device only, so other people's order books do not show it and 0.8.x wallets still see and take the offer.
 
 ### Changed
+- **The offer form says the trade limit is per trade.** The amount field is now "Amount per trade (HNS)", and the limits line reads "The limit is per trade: each trade must be worth 50,000 to 10,000,000 sats, … The offer can be taken many times, each time as a separate trade." It read as if 0.1 BTC were the cap of the whole offer. The user manual says the same.
 - **The ICANN list drops the applications withdrawn since 25 November:** 1,522 applications on 1,128 strings, 213 with more than one applicant (it was 1,593 on 1,133). `.dpp`, `.industry`, `.kgs`, `.operator` and `.株式会社` lose the ICANN badge, and `.bnb`, `.cap`, `.dns`, `.epic`, `.identity`, `.jet`, `.lab`, `.loop`, `.order`, `.path`, `.soft` and `.zzz` have a single applicant left.
 
 ### Fixed
-- **A maker's trade keeps going after its offer is withdrawn.** Trade messages were read only through the keys of live offers, so a trade under way on an offer that was withdrawn or had expired missed the other side's lock announcement. Every unfinished trade is now read.
+- **A maker's trade keeps going after its offer is withdrawn.** Trade messages were read only through the keys of live offers, so a trade under way on an offer that was withdrawn by hand, had expired or had just sold out missed the other side's lock announcement. Every unfinished trade is now read on its offer's key.
 - **The Namebase dashboard no longer goes blank** when Namebase lists a domain transfer or an HNS withdrawal without a destination address; the address shows "—".
 - **The imported Namebase history loads its rows only when you open the details table,** instead of reading the whole history each time Settings opened.
+
+### CI / tooling
+- A coverage pass over the Rust crate, mostly the exchange (lines 95.87% → 98.08%, 4,440 → 4,747 tests); the live regtest suite passed 154 of 154 with it. The production changes in it change no behaviour: the Commit steps take any Tauri runtime so their checks run under a mock app, a trade step's report always carries its step, and shells no unit test can drive (the webview navigation guard, the metered SQLite file callbacks, the startup migration thread, the Nostr TLS setup) are left out of the coverage count.
+- A coverage pass over the frontend: the Namebase dashboard, its history import and queries reach 100% of lines, the Wallet page 99%. It found the two Namebase fixes above, and removed a block-details dialog the Wallet page kept although nothing opened it since the names table moved to the Names page.
+- The README screenshots' showcase data carries the offer total, which the screenshot build's type check needed.
+- CI takes `taiki-e/install-action` 2.90.4 (was 2.90.2).
 
 ## [0.8.1] - 2026-11-25
 
