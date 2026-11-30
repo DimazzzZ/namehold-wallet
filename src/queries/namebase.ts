@@ -10,7 +10,7 @@ import type { StatusTone } from "../types";
 export interface DomainWithdrawal {
   id: string;
   domain: string;
-  destination_address: string;
+  destination_address: string | null;
   status: string;
   status_note: string | null;
   created_at: string;
@@ -218,7 +218,7 @@ export interface NamebaseWithdrawal {
   id: string;
   currency: string;
   amount: string; // dollarydoos, as a string
-  destination_address: string;
+  destination_address: string | null;
   status: string; // e.g. "pending" | "completed"
   status_note: string | null;
   created_at: string;
@@ -290,7 +290,10 @@ export interface NamebaseHistorySummary {
 }
 
 /** List imported Namebase history with optional filters. */
-export function useNamebaseHistory(filters?: { name?: string; family?: string; search?: string }) {
+export function useNamebaseHistory(
+  filters?: { name?: string; family?: string; search?: string },
+  options: { enabled?: boolean } = {},
+) {
   return useQuery<NamebaseHistoryRow[]>({
     queryKey: ["namebase-history", filters],
     queryFn: async () => {
@@ -301,6 +304,7 @@ export function useNamebaseHistory(filters?: { name?: string; family?: string; s
       });
       return result ?? [];
     },
+    enabled: options.enabled ?? true,
     retry: false,
   });
 }
