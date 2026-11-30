@@ -14,7 +14,7 @@ An offer is a signed announcement on the relay (spec §2, §8): a side, a price 
 
 The BTC of a trade is `floor(doos × msat per HNS / 10^9)` sats, the same number on both sides (spec §9, `price.rs`, `exchangeAmount.ts`). Amounts below are those of the roles OS, OX and OB ([exchange-setup](../../procedures/exchange-setup.md#roles-used-by-the-cases)). In the order book and My offers a price reads without its unit (`10,000`), in dialogs with it (`10,000 sats/HNS`); HNS amounts drop trailing zeros (`1 HNS`, `2.5 HNS`).
 
-An offer written as `Sell HNS`, amount `20` from `1`, price `10000` is made in `Make an offer…` as: `Amount (HNS)` `20`; tick `Let a buyer take part of it` (`Let a seller fill part of it` for `Buy HNS`) and enter `Smallest part (HNS)` `1`; `Price (sats per 1 HNS)` `10000`. Without "from", leave the box unticked: the offer trades the whole amount only.
+An offer written as `Sell HNS`, amount `20` from `1`, price `10000` is made in `Make an offer…` as: `Amount per trade (HNS)` `20`; tick `Let a buyer take part of it` (`Let a seller fill part of it` for `Buy HNS`) and enter `Smallest part (HNS)` `1`; `Price (sats per 1 HNS)` `10000`. Without "from", leave the box unticked: the offer trades the whole amount only.
 
 HNS amounts cross the bridge as plain decimals with six places and no unit (`commands/exchange.rs::hns_text`: `"1.000000"`), which the page shows without trailing zeros (`1 HNS`); the secure windows write them with six places and the unit once (`5.000000 HNS`). A sentence that repeats an offer's own limit (`TAKE_BELOW_MIN`, `TAKE_ABOVE_MAX`) shows it as the bridge carries it (`1.000000 HNS`).
 
@@ -28,7 +28,7 @@ HNS amounts cross the bridge as plain decimals with six places and no unit (`com
 Steps:
 
 1. Exchange › `Make an offer…`; read the dialog.
-2. `Sell HNS` (selected by default); `Amount (HNS)` `20`; tick `Let a buyer take part of it`, `Smallest part (HNS)` `1`; `Price (sats per 1 HNS)` `10000`. Read the box under the price, then `Publish offer`. Read the secure window; `Confirm & Sign`.
+2. `Sell HNS` (selected by default); `Amount per trade (HNS)` `20`; tick `Let a buyer take part of it`, `Smallest part (HNS)` `1`; `Price (sats per 1 HNS)` `10000`. Read the box under the price, then `Publish offer`. Read the secure window; `Confirm & Sign`.
 3. Read the toast and My offers. Hover the `Live` badge.
 4. `curl -s "$RELAY/v1/offers?network=regtest"`.
 5. OX: `Make an offer…` → `Sell HNS`, amount `20` from `5`, price `333.333` → `Publish offer` → read → `Confirm & Sign`.
@@ -36,7 +36,7 @@ Steps:
 
 Expected:
 
-- Step 1: title `Make an offer`; two choices `Sell HNS` ("You lock HNS and receive BTC") and `Buy HNS` ("You lock BTC and receive HNS"); `Amount (HNS)`, the unticked box `Let a buyer take part of it` (no `Smallest part` field yet), `Price (sats per 1 HNS)`; when the order book has other makers' offers, a grey line under the price "Order book: sell offers from … · buy offers up to …"; "Each trade must be worth 1,000 to 1,000,000,000 sats, so Bitcoin fees cannot eat it."; "The offer stays listed only while your Namehold keeps renewing it. Every trade someone starts from it still asks you to confirm in the secure window."; `Cancel`, and `Publish offer` disabled until the fields read.
+- Step 1: title `Make an offer`; two choices `Sell HNS` ("You lock HNS and receive BTC") and `Buy HNS` ("You lock BTC and receive HNS"); `Amount per trade (HNS)`, the unticked box `Let a buyer take part of it` (no `Smallest part` field yet), `Price (sats per 1 HNS)`; when the order book has other makers' offers, a grey line under the price "Order book: sell offers from … · buy offers up to …"; `In total (HNS, optional)` with the line "Sell up to this much in total, in as many trades as buyers take; the offer is withdrawn when it is sold."; "The limit is per trade: each trade must be worth 1,000 to 1,000,000,000 sats, so Bitcoin fees cannot eat it. The offer can be taken many times, each time as a separate trade."; "The offer stays listed only while your Namehold keeps renewing it. Every trade someone starts from it still asks you to confirm in the secure window."; `Cancel`, and `Publish offer` disabled until the fields read.
 - Step 2: before Publish, a grey box: `You lock` "1 to 20 HNS", `You receive` "10,000 to 200,000 sats (0.00010000 to 0.00200000 BTC)". After it, the button reads "Confirm in the secure window…"; secure window `Publish an offer`, message "Nothing is signed or locked now. Each trade someone starts on this offer asks you to confirm it here, and needs Namehold open.", rows `Offer` "Sell HNS for BTC", `Price` "10000 sats per HNS", `Each trade` "1.000000 HNS to 20.000000 HNS (10000 to 200000 sats)", `Published on` "http://127.0.0.1:8787" (the custom relay of setup; over Nostr the row lists the Nostr relays, see [E42](nostr.md#e42--an-offers-life-on-nostr)).
 - Step 3: toast "Offer published"; the page is on `My offers` (badge `1`); one row: Side `Sell HNS`, Price `10,000`, Amount `1 – 20 HNS`, BTC `≈ 0.00010000 – 0.00200000 BTC`, State `Live` (hover "Published on the relay and renewed by this Namehold"), `Withdraw`.
 - Step 4: the list holds the offer with `"side":"sell"`, `"priceMsatPerHns":10000000`, `"minHns":1000000`, `"maxHns":20000000`, `"network":"regtest"`, and a `signature`.
