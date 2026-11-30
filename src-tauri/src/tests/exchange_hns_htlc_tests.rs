@@ -309,6 +309,174 @@ fn fees_are_sized_on_the_real_witness() {
     assert_eq!(r.vsize(), refund);
 }
 
+#[test]
+fn fees_refuse_a_bad_address_and_an_overflowing_rate() {
+    let p = params();
+    assert!(hns_htlc::claim_fee(Network::Regtest, &p, "not an address", 1).is_err());
+    assert!(hns_htlc::refund_fee(Network::Regtest, &p, "not an address", 1).is_err());
+    for fee in [
+        hns_htlc::claim_fee(Network::Regtest, &p, &payout(), u64::MAX),
+        hns_htlc::refund_fee(Network::Regtest, &p, &payout(), u64::MAX),
+    ] {
+        assert!(fee.unwrap_err().to_string().contains("overflows"));
+    }
+}
+
+#[test]
+fn spends_of_a_lock_with_one_key_on_both_paths_or_to_a_bad_address_are_refused() {
+    let mut same = params();
+    same.refund_pubkey = same.claim_pubkey;
+    assert!(hns_htlc::sign_claim(
+        Network::Regtest,
+        &same,
+        5_000_000,
+        &key("claim"),
+        &payout(),
+        1000
+    )
+    .is_err());
+    assert!(hns_htlc::sign_refund(
+        Network::Regtest,
+        &same,
+        outpoint(),
+        5_000_000,
+        &key("claim"),
+        &payout(),
+        1000
+    )
+    .is_err());
+    assert!(hns_htlc::sign_refund(
+        Network::Regtest,
+        &params(),
+        outpoint(),
+        5_000_000,
+        &key("refund"),
+        "not an address",
+        1000
+    )
+    .is_err());
+}
+
+#[test]
+fn finish_refuses_another_lock_and_a_malformed_signature() {
+    let p = params();
+    let c = hns_htlc::sign_claim(
+        Network::Regtest,
+        &p,
+        5_000_000,
+        &key("claim"),
+        &payout(),
+        1000,
+    )
+    .unwrap();
+    let mut other = p.clone();
+    other.refund_lock_time += 1;
+    let e = c
+        .finish(Network::Regtest, &other, outpoint(), &secret())
+        .unwrap_err();
+    assert!(e.to_string().contains("for another lock"), "{e}");
+    let mut bad_sig = c.clone();
+    bad_sig.signature_hex = "zz".into();
+    assert!(bad_sig
+        .finish(Network::Regtest, &p, outpoint(), &secret())
+        .is_err());
+}
+
+/// `sig` with `s` replaced by `n - s`: the same signature in its high-S
+/// form, which hsd refuses (`isLowS`).
+fn high_s(sig: &[u8; 65]) -> [u8; 65] {
+    const N: [u8; 32] = [
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xfe, 0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b, 0xbf, 0xd2, 0x5e, 0x8c, 0xd0, 0x36,
+        0x41, 0x41,
+    ];
+    let mut out = *sig;
+    let mut borrow = 0i16;
+    for i in (0..32).rev() {
+        let d = i16::from(N[i]) - i16::from(sig[32 + i]) - borrow;
+        borrow = i16::from(d < 0);
+        out[32 + i] = d.rem_euclid(256) as u8;
+    }
+    out
+}
+
+#[test]
+fn an_input_signature_is_valid_only_low_s_of_its_sighash_type_and_key() {
+    let p = params();
+    let tx = hns_htlc::sign_refund(
+        Network::Regtest,
+        &p,
+        outpoint(),
+        5_000_000,
+        &key("refund"),
+        &payout(),
+        1000,
+    )
+    .unwrap();
+    let script = p.script();
+    let sig: [u8; 65] = tx.inputs[0].witness[0].as_slice().try_into().unwrap();
+    let ok = |tx: &crate::noncustodial::tx::Transaction, sig: &[u8; 65], key: &[u8; 33]| {
+        hns_htlc::verify_input_signature(tx, &script, 5_000_000, sig, hns_htlc::REFUND_SIGHASH, key)
+    };
+    assert!(ok(&tx, &sig, &p.refund_pubkey));
+    assert!(!ok(&tx, &sig, &p.claim_pubkey), "another key");
+    assert!(!ok(&tx, &sig, &[0u8; 33]), "not a public key");
+    let mut other_type = sig;
+    other_type[64] = hns_htlc::CLAIM_SIGHASH as u8;
+    assert!(
+        !ok(&tx, &other_type, &p.refund_pubkey),
+        "another sighash type"
+    );
+    assert!(!ok(&tx, &high_s(&sig), &p.refund_pubkey), "high S");
+    let mut overflow = [0xffu8; 65];
+    overflow[64] = hns_htlc::REFUND_SIGHASH as u8;
+    assert!(
+        !ok(&tx, &overflow, &p.refund_pubkey),
+        "r and s beyond the curve order"
+    );
+    let no_input = crate::noncustodial::tx::Transaction::new();
+    assert!(!ok(&no_input, &sig, &p.refund_pubkey), "no input 0 to sign");
+}
+
+#[test]
+fn a_presigned_claim_with_a_bad_signature_or_address_never_verifies() {
+    let p = params();
+    let c = hns_htlc::sign_claim(
+        Network::Regtest,
+        &p,
+        5_000_000,
+        &key("claim"),
+        &payout(),
+        1000,
+    )
+    .unwrap();
+    let mut not_hex = c.clone();
+    not_hex.signature_hex = "zz".into();
+    assert!(!not_hex.verify(Network::Regtest, &p));
+    let mut short = c.clone();
+    short.signature_hex.truncate(128);
+    assert!(!short.verify(Network::Regtest, &p));
+    let mut bad_address = c.clone();
+    bad_address.to_address = "not an address".into();
+    assert!(!bad_address.verify(Network::Regtest, &p));
+    assert!(bad_address
+        .finish(Network::Regtest, &p, outpoint(), &secret())
+        .is_err());
+    // A claim script that is not hex is no claim of this lock.
+    let mut script_not_hex = c.clone();
+    script_not_hex.script_hex = "zz".into();
+    assert!(!script_not_hex.verify(Network::Regtest, &p));
+    assert!(hns_htlc::sign_claim(
+        Network::Regtest,
+        &p,
+        5_000_000,
+        &key("claim"),
+        "not an address",
+        1000,
+    )
+    .is_err());
+}
+
 // ------------------------------------------------ the node observer, C1
 
 mod observer {
