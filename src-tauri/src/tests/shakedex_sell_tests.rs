@@ -9656,6 +9656,25 @@ async fn manage_here_adopts_the_other_devices_step_and_clears_the_mark() {
     );
 }
 
+/// R38, R44: a listing marked managed elsewhere whose foreign step is
+/// missing or does not read has no foreign step, and its take-over is
+/// refused in the words that ask for the other device's file.
+#[tokio::test]
+async fn a_foreign_step_that_does_not_read_is_none_and_refuses_the_take_over() {
+    use crate::commands::shakedex::{foreign_step_of, take_over_refusal};
+    let l = listed_fixture().await;
+    marked_listed(&l);
+    let mut row = l.r.listing();
+    for json in [None, Some("{not json".to_string())] {
+        row.foreign_step_json = json.clone();
+        assert!(foreign_step_of(&row).is_none(), "{json:?}");
+        assert!(
+            take_over_refusal(&row).is_some_and(|w| w.contains("cannot be read here")),
+            "{json:?}"
+        );
+    }
+}
+
 /// R44: the take-over refuses, writing nothing and keeping the mark: a
 /// listing not managed elsewhere; a foreign step paying another address
 /// than the listing's (a `0x84` signature commits to its payment output);
