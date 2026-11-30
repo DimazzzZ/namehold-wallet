@@ -71,6 +71,12 @@ export type OfferRow = {
   expiresAt: number;
   /** Own offers: published and heartbeating. */
   live: boolean;
+  /**
+   * Own offers with a total (kept on this device only): the total and what
+   * is left of it. Null without a total and for other makers' offers.
+   */
+  totalHns: string | null;
+  leftHns: string | null;
 };
 
 export type MarketOffers = { offers: OfferRow[]; fetchedAt: number; error: string | null };

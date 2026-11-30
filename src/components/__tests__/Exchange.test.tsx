@@ -444,10 +444,59 @@ describe("Exchange page: Create offer dialog", () => {
     const labels = screen
       .getAllByRole("textbox")
       .map((el) => document.querySelector(`label[for="${el.id}"]`)?.textContent);
-    expect(labels).toEqual(["Amount (HNS)", "Price (sats per 1 HNS)"]);
+    expect(labels).toEqual([
+      "Amount per trade (HNS)",
+      "Price (sats per 1 HNS)",
+      "In total (HNS, optional)",
+    ]);
+    // The limits are per trade, and the offer is taken many times.
     expect(screen.getByTestId("offer-limits")).toHaveTextContent(
-      "Each trade must be worth 50,000 to 10,000,000 sats, so Bitcoin fees cannot eat it.",
+      "The limit is per trade: each trade must be worth 50,000 to 10,000,000 sats, so Bitcoin fees cannot eat it. " +
+        "The offer can be taken many times, each time as a separate trade.",
     );
+  });
+
+  it("explains the total for each side", async () => {
+    await openCreate();
+    expect(screen.getByTestId("offer-total-hint")).toHaveTextContent(
+      "Sell up to this much in total, in as many trades as buyers take; the offer is withdrawn when it is sold.",
+    );
+    fireEvent.click(screen.getByTestId("offer-side-buy"));
+    expect(screen.getByTestId("offer-total-hint")).toHaveTextContent(
+      "Buy up to this much in total, in as many trades as sellers take; the offer is withdrawn when it is bought.",
+    );
+  });
+
+  it("sends the total, which may be far above one trade", async () => {
+    mock({
+      overview: MAINNET,
+      on: { exchange_create_offer: () => Promise.resolve(makeOffer({ own: true })) },
+    });
+    renderPage();
+    await screen.findAllByTestId("offer-row");
+    fireEvent.click(screen.getByTestId("exchange-create-offer"));
+    type("offer-amount-input", "20000");
+    type("offer-price-input", "4");
+    type("offer-total-input", "416000");
+    expect(screen.queryByTestId("offer-limit")).toBeNull();
+    fireEvent.click(screen.getByTestId("offer-submit"));
+    await waitFor(() => expect(calls("exchange_create_offer")).toHaveLength(1));
+    expect(calls("exchange_create_offer")[0]![1]).toMatchObject({
+      minHns: "20000",
+      maxHns: "20000",
+      totalHns: "416000",
+    });
+  });
+
+  it("refuses a total below the smallest trade", async () => {
+    await openCreate();
+    type("offer-amount-input", "20000");
+    type("offer-price-input", "4");
+    type("offer-total-input", "19999");
+    expect(screen.getByTestId("offer-total-error")).toHaveTextContent(
+      "The total cannot be smaller than the smallest trade",
+    );
+    expect(screen.getByTestId("offer-submit")).toBeDisabled();
   });
 
   it("shows what a sell trade locks and brings as you type", async () => {
@@ -543,6 +592,7 @@ describe("Exchange page: Create offer dialog", () => {
       price: "250.5",
       minHns: "2500",
       maxHns: "2500",
+      totalHns: null,
     });
     expect(screen.getByTestId("offer-submit")).toHaveTextContent("Confirm in the secure window…");
     resolve(makeOffer({ id: "mine-1", own: true, side: "buy" }));
@@ -581,6 +631,24 @@ describe("Exchange page: My offers", () => {
     fireEvent.click(screen.getByTestId("withdraw-offer-mine-2"));
     await waitFor(() => expect(calls("exchange_withdraw_offer")).toHaveLength(1));
     expect(calls("exchange_withdraw_offer")[0]![1]).toEqual({ offerId: "mine-2" });
+  });
+
+  it("says how much is left of an offer's total", async () => {
+    mock({
+      myOffers: [
+        makeOffer({
+          id: "mine-1",
+          own: true,
+          totalHns: "416000.000000",
+          leftHns: "12000.500000",
+        }),
+        makeOffer({ id: "mine-2", own: true }),
+      ],
+    });
+    renderPage("/exchange?tab=offers");
+    const left = await screen.findAllByTestId("my-offer-left");
+    expect(left).toHaveLength(1);
+    expect(left[0]).toHaveTextContent("12,000.5 of 416,000 HNS left");
   });
 });
 

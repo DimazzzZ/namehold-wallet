@@ -62,6 +62,8 @@ export function makeOffer(over: Partial<OfferRow> = {}): OfferRow {
     makerKey: "a1b2c3d4",
     expiresAt: T0 + 180,
     live: true,
+    totalHns: null,
+    leftHns: null,
     ...over,
   };
 }

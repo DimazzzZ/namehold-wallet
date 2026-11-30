@@ -170,14 +170,16 @@ export interface CreateOfferArgs {
   price: string;
   minHns: string;
   maxHns: string;
+  /** The most to trade on the offer over all its trades; null: no total. */
+  totalHns: string | null;
 }
 
 /** Publish an offer (the secure window confirms it). */
 export function useCreateOffer() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: ({ side, price, minHns, maxHns }: CreateOfferArgs) =>
-      invoke<OfferRow>("exchange_create_offer", { side, price, minHns, maxHns }),
+    mutationFn: ({ side, price, minHns, maxHns, totalHns }: CreateOfferArgs) =>
+      invoke<OfferRow>("exchange_create_offer", { side, price, minHns, maxHns, totalHns }),
     onSuccess: () => invalidate("myOffers", "offers"),
   });
 }
