@@ -9942,12 +9942,24 @@ async fn finalize_cancel_cannot_check_a_reply_missing_a_field() {
     let lockup = i64::from(Network::Regtest.name_params().transfer_lockup);
     let tip = LISTED_TIP + lockup - 1;
     type Change = fn(&mut Value, &mut Value);
-    let cases: [(Change, &str); 5] = [
+    let cases: [(Change, &str); 7] = [
         (
             |coin, _| {
                 coin.as_object_mut().unwrap().remove("address");
             },
             "the cancel transfer's address or covenant",
+        ),
+        (
+            |coin, _| {
+                coin["covenant"]["items"][1] = "zz".into();
+            },
+            "a readable name height in the cancel's transfer",
+        ),
+        (
+            |_, info| {
+                info["info"].as_object_mut().unwrap().remove("transfer");
+            },
+            "the cancel transfer's block",
         ),
         (
             |_, info| {
@@ -9999,6 +10011,44 @@ async fn finalize_cancel_cannot_check_a_reply_missing_a_field() {
         );
         assert_no_cancel_finalize(&l);
     }
+}
+
+/// R28, fail closed: a node that does not report its tip leaves the lockup
+/// uncounted: "could not check", and nothing is written.
+#[tokio::test]
+async fn finalize_cancel_cannot_check_without_the_tip() {
+    let lockup = i64::from(Network::Regtest.name_params().transfer_lockup);
+    let tip = LISTED_TIP + lockup - 1;
+    let (mut l, c) = cancel_mined_fixture(LISTED_TIP, tip, None).await;
+    let to = l.r.listing().cancel_address.unwrap();
+    let coin = transfer_at_lock(&c, &to, LISTED_TIP);
+    let mut info = name_info(RENEWAL, 0, &c);
+    info["info"]["transfer"] = LISTED_TIP.into();
+    l.node(tip, Some(LISTED_MTP), info, vec![(c, 0, Some(coin))])
+        .await;
+    // `node` mocks `getblockchaininfo` first: hsd's error in its place.
+    l.r.mocks.remove(0).remove_async().await;
+    let m = l
+        .r
+        .node
+        .mock("POST", "/")
+        .match_body(mockito::Matcher::PartialJson(
+            json!({ "method": "getblockchaininfo" }),
+        ))
+        .with_status(500)
+        .create_async()
+        .await;
+    l.r.mocks.push(m);
+    let e = finalize_cancel(&l.r.app.state(), &l.r.listing_id, None)
+        .await
+        .expect_err("no tip");
+    assert!(
+        matches!(&e, crate::error::AppError::Rpc(m)
+            if m.starts_with("node did not report its tip (")
+                && m.ends_with("): could not check the cancel")),
+        "{e:?}"
+    );
+    assert_no_cancel_finalize(&l);
 }
 
 /// R28: the FINALIZE out of the lock is stored only while the listing is
