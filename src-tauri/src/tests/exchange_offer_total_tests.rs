@@ -320,3 +320,96 @@ async fn a_sold_offer_is_withdrawn_and_one_with_enough_left_stays() {
         "the sold offer left the relay"
     );
 }
+
+/// A meeting point that records whose inbox was read.
+#[derive(Default)]
+struct Recording {
+    inner: FakeRelay,
+    asked: std::sync::Mutex<Vec<String>>,
+}
+
+#[async_trait::async_trait]
+impl MeetingPoint for Recording {
+    async fn publish_offer(
+        &self,
+        o: &SignedOffer,
+        key: &secp256k1::SecretKey,
+    ) -> Result<(), crate::error::AppError> {
+        self.inner.publish_offer(o, key).await
+    }
+    async fn withdraw_offer(
+        &self,
+        o: &SignedOffer,
+        signature: &str,
+        key: &secp256k1::SecretKey,
+    ) -> Result<(), crate::error::AppError> {
+        self.inner.withdraw_offer(o, signature, key).await
+    }
+    async fn offers(
+        &self,
+        network: &str,
+        now: u64,
+    ) -> Result<(Vec<SignedOffer>, usize), crate::error::AppError> {
+        self.inner.offers(network, now).await
+    }
+    async fn send(
+        &self,
+        e: &relay_msg::Envelope,
+        key: &secp256k1::SecretKey,
+    ) -> Result<(), crate::error::AppError> {
+        self.inner.send(e, key).await
+    }
+    async fn inbox(
+        &self,
+        key: &secp256k1::SecretKey,
+        network: &str,
+        cursor: Option<&str>,
+    ) -> Result<(Vec<relay_msg::Envelope>, Option<String>), crate::error::AppError> {
+        self.asked
+            .lock()
+            .unwrap()
+            .push(relay_msg::relay_pubkey_hex(key));
+        self.inner.inbox(key, network, cursor).await
+    }
+}
+
+/// The take that sells the last of a total withdraws its offer at the next
+/// heartbeat while that trade is still under way: the maker must go on
+/// reading the trade's messages (the buyer's lock announcement) on the
+/// offer's key.
+#[tokio::test]
+async fn a_maker_trade_of_a_withdrawn_offer_still_reads_its_messages() {
+    let c = conn();
+    account(&c);
+    let o = offer(Some(10_000 * HNS));
+    store::insert_offer(&c, "p", &o, fx::START).unwrap();
+    store::withdraw_offer(&c, "p", &o.id).unwrap();
+    let mut t = trade_of(&o.signed, 0x41, 10_000 * HNS, None);
+    t.relay_key = o.relay_key;
+    store::insert_trade(&c, &t).unwrap();
+    let relay = Recording::default();
+    let ctx = Ctx {
+        conn: &c,
+        profile_id: "p",
+        network: fx::NET,
+        policy: fx::policy(),
+        node: None,
+        sources: &[],
+        relay: Some(&relay as &dyn MeetingPoint),
+        watchtower: None,
+        now: fx::START + 10,
+    };
+    tick(&ctx).await;
+    assert!(
+        store::trade(&c, "p", &t.trade_id).unwrap().unwrap().status.is_none(),
+        "still negotiating"
+    );
+    assert!(
+        relay
+            .asked
+            .lock()
+            .unwrap()
+            .contains(&relay_msg::relay_pubkey_hex(&o.relay_key)),
+        "the trade's inbox was read"
+    );
+}

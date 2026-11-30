@@ -243,7 +243,10 @@ pub fn offer_hns_left(total: u64, trades: &[Trade], offer_id: &str) -> u64 {
 }
 
 /// Every relay key this profile reads: its live offers' and its open
-/// trades'.
+/// trades'. A maker's trade uses its offer's key, and is read on it even
+/// after the offer was withdrawn (by hand, expired, or sold out with this
+/// very trade still under way), or the counterparty's lock announcement
+/// would go unread.
 fn inbox_keys(ctx: &Ctx<'_>) -> Result<Vec<secp256k1::SecretKey>, AppError> {
     let mut keys = Vec::new();
     for o in store::offers(ctx.conn, ctx.profile_id)? {
@@ -252,7 +255,7 @@ fn inbox_keys(ctx: &Ctx<'_>) -> Result<Vec<secp256k1::SecretKey>, AppError> {
         }
     }
     for t in store::trades(ctx.conn, ctx.profile_id)? {
-        if !t.finished && !t.maker {
+        if !t.finished {
             keys.push(t.relay_key);
         }
     }
