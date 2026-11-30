@@ -185,6 +185,7 @@ fn current_version(state: &StartupState) -> String {
 /// Run the pending migrations on a thread of their own, then finish setup on
 /// the main thread. Does nothing while a run is going or once the app is
 /// ready, so a second call (a retry clicked twice) is harmless.
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub fn spawn_migrations(app: AppHandle, db_path: PathBuf) {
     if !app.state::<StartupState>().begin() {
         return;
@@ -231,6 +232,7 @@ pub fn startup_status(state: State<'_, StartupState>) -> StartupStatus {
 }
 
 /// Try the database update again after it failed.
+#[cfg_attr(coverage_nightly, coverage(off))]
 #[tauri::command]
 pub fn retry_startup(app: AppHandle) {
     let path = crate::db_file_path(&app);

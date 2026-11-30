@@ -137,6 +137,7 @@ pub(crate) fn navigation_allowed(url: &url::Url, dev: bool) -> bool {
 }
 
 /// Holds every webview of the app to [`navigation_allowed`].
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("navigation-guard")
         .on_navigation(|_, url| {
