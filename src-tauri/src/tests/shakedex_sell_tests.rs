@@ -7934,13 +7934,44 @@ async fn cancel_refused_on_node_facts_that_do_not_hold() {
         LISTED_TIP,
         None,
         info.clone(),
-        vec![(lock.0.clone(), lock.1, Some(mined))],
+        vec![(lock.0.clone(), lock.1, Some(mined.clone()))],
     )
     .await;
     decline_if_asked();
     let e = cancel(&l).await.expect_err("no mtp");
     assert!(
         matches!(&e, crate::error::AppError::Rpc(m) if m.contains("median time")),
+        "{e:?}"
+    );
+    assert_no_cancel(&l, ListingState::Listed);
+
+    // No tip at all: hsd's error in place of `getblockchaininfo`, which
+    // `node` mocks first.
+    l.node(
+        LISTED_TIP,
+        Some(LISTED_MTP),
+        info.clone(),
+        vec![(lock.0.clone(), lock.1, Some(mined))],
+    )
+    .await;
+    l.r.mocks.remove(0).remove_async().await;
+    let m = l
+        .r
+        .node
+        .mock("POST", "/")
+        .match_body(mockito::Matcher::PartialJson(
+            json!({ "method": "getblockchaininfo" }),
+        ))
+        .with_status(500)
+        .create_async()
+        .await;
+    l.r.mocks.push(m);
+    decline_if_asked();
+    let e = cancel(&l).await.expect_err("no tip");
+    assert!(
+        matches!(&e, crate::error::AppError::Rpc(m)
+            if m.starts_with("node did not report its tip (")
+                && m.ends_with("): could not check the cancel")),
         "{e:?}"
     );
     assert_no_cancel(&l, ListingState::Listed);
@@ -9667,6 +9698,26 @@ async fn manage_here_refuses_and_writes_nothing() {
     mark_with(&l, &step, &pay);
     let before = l.r.listing();
     let e = err_text(manage_here(&l).await.expect_err("does not verify"));
+    assert!(e.contains(TAKE_OVER_NOT_SIGNED), "{e}");
+    assert_not_taken_over(&l, &before);
+
+    // A stored signature that is not 65 bytes of hex is no signature at all.
+    let l = listed_fixture().await;
+    let pay = l.r.listing().payment_address.unwrap();
+    let step = other_devices_step(&l, 3_000_000, NAME_VALUE, &pay);
+    mark_with(&l, &step, &pay);
+    let mut foreign: Value =
+        serde_json::from_str(&l.r.listing().foreign_step_json.unwrap()).unwrap();
+    foreign["signature"] = hex::encode(&step.signature[..64]).into();
+    with_db(&l.r.app, |c| {
+        c.execute(
+            "UPDATE shakedex_listings SET foreign_step_json = ?1",
+            [foreign.to_string()],
+        )
+        .unwrap();
+    });
+    let before = l.r.listing();
+    let e = err_text(manage_here(&l).await.expect_err("short signature"));
     assert!(e.contains(TAKE_OVER_NOT_SIGNED), "{e}");
     assert_not_taken_over(&l, &before);
 
