@@ -1,6 +1,6 @@
 {
   "round": "2026",
-  "fetchedAt": "2026-11-25T15:46:09.244Z",
+  "fetchedAt": "2026-11-30T18:42:41.128Z",
   "source": {
     "applications": "https://newgtldprogram-aps.icann.org/aps/applications/export/csv",
     "contentionSets": "https://newgtldprogram.icann.org/en/application-rounds/round2/reveal-day-contention-sets.csv"
@@ -47,11 +47,6 @@
         {
           "id": "FCL2632T-T97622",
           "applicant": "Fore Course, LLC",
-          "contention": true
-        },
-        {
-          "id": "NA2626T-T30508",
-          "applicant": "ShortDot (Ireland) Limited",
           "contention": true
         },
         {
@@ -254,11 +249,6 @@
           "contention": true
         },
         {
-          "id": "EDCL2689T-T94739",
-          "applicant": "ECHO Domain Co L.L.C.",
-          "contention": true
-        },
-        {
           "id": "ELL2677T-T98634",
           "applicant": "Elegant Leader Limited",
           "contention": true
@@ -276,11 +266,6 @@
         {
           "id": "IRI2679T-T53136",
           "applicant": "Intercap Registry Inc.",
-          "contention": true
-        },
-        {
-          "id": "ITL2677T-T74240",
-          "applicant": "Ipollo Tech Ltd",
           "contention": true
         },
         {
@@ -355,11 +340,6 @@
           "contention": true
         },
         {
-          "id": "NA2626T-T14670",
-          "applicant": "ShortDot (Ireland) Limited",
-          "contention": true
-        },
-        {
           "id": "NA2631T-T14537",
           "applicant": "Registry Services, LLC",
           "contention": true
@@ -404,16 +384,6 @@
         {
           "id": "AEI2688T-T61051",
           "applicant": "Adhara Exploration, Inc.",
-          "contention": true
-        },
-        {
-          "id": "APEC2611T-T69337",
-          "applicant": "Aruba PEC S.P.A.",
-          "contention": true
-        },
-        {
-          "id": "C2595-T79030",
-          "applicant": "CyberPeace",
           "contention": true
         },
         {
@@ -740,11 +710,6 @@
           "contention": true
         },
         {
-          "id": "EDCL2689T-T68091",
-          "applicant": "ECHO Domain Co L.L.C.",
-          "contention": true
-        },
-        {
           "id": "ELL2677T-T16553",
           "applicant": "Elegant Leader Limited",
           "contention": true
@@ -757,11 +722,6 @@
         {
           "id": "LFGL2683T-T89949",
           "applicant": "Link Freedom Group Ltd",
-          "contention": true
-        },
-        {
-          "id": "NA2626T-T46346",
-          "applicant": "ShortDot (Ireland) Limited",
           "contention": true
         },
         {
@@ -879,11 +839,6 @@
     "asi": {
       "applications": [
         {
-          "id": "AEI2688T-T84808",
-          "applicant": "Adhara Exploration, Inc.",
-          "contention": true
-        },
-        {
           "id": "LFGL2683T-T23706",
           "applicant": "Link Freedom Group Ltd",
           "contention": true
@@ -920,11 +875,6 @@
         {
           "id": "IRI2679T-T73736",
           "applicant": "Intercap Registry Inc.",
-          "contention": true
-        },
-        {
-          "id": "NA2626T-T63059",
-          "applicant": "ShortDot (Ireland) Limited",
           "contention": true
         },
         {
@@ -1062,11 +1012,6 @@
     },
     "auth": {
       "applications": [
-        {
-          "id": "CS2676T-T34770",
-          "applicant": "Codyssey SL",
-          "contention": true
-        },
         {
           "id": "LFGL2683T-T31637",
           "applicant": "Link Freedom Group Ltd",
@@ -1419,11 +1364,6 @@
           "contention": true
         },
         {
-          "id": "HKZI2636T-T79772",
-          "applicant": "Hong Kong Zhongze International Limited",
-          "contention": true
-        },
-        {
           "id": "LFGL2683T-T55382",
           "applicant": "Link Freedom Group Ltd",
           "contention": true
@@ -1509,12 +1449,7 @@
         {
           "id": "LFGL2683T-T71220",
           "applicant": "Link Freedom Group Ltd",
-          "contention": true
-        },
-        {
-          "id": "XL2625T-T80284",
-          "applicant": "XYZ.COM LLC",
-          "contention": true
+          "contention": false
         }
       ]
     },
@@ -1620,11 +1555,6 @@
           "id": "LFGL2683T-T87058",
           "applicant": "Link Freedom Group Ltd",
           "contention": true
-        },
-        {
-          "id": "NSL2674T-T89586",
-          "applicant": "NAME SPACE LLC",
-          "contention": true
         }
       ]
     },
@@ -1648,11 +1578,6 @@
         {
           "id": "VTL2632T-T88824",
           "applicant": "Velvet Taupe, LLC",
-          "contention": true
-        },
-        {
-          "id": "XCI2688T-T81155",
-          "applicant": "XServer Cloud Incorporated",
           "contention": true
         }
       ]
@@ -1836,14 +1761,9 @@
     "cap": {
       "applications": [
         {
-          "id": "LFGL2683T-T20815",
-          "applicant": "Link Freedom Group Ltd",
-          "contention": true
-        },
-        {
           "id": "XL2625T-T39552",
           "applicant": "XYZ.COM LLC",
-          "contention": true
+          "contention": false
         }
       ]
     },
@@ -2648,11 +2568,6 @@
     "craft": {
       "applications": [
         {
-          "id": "BEI2691T-T99138",
-          "applicant": "Bellatrix Exploration, Inc.",
-          "contention": true
-        },
-        {
           "id": "KKWT2621T-T78272",
           "applicant": "Knock Knock WHOIS There, LLC",
           "contention": true
@@ -2763,11 +2678,6 @@
         {
           "id": "BPL2623T-T47971",
           "applicant": "Bird Pepper, LLC",
-          "contention": true
-        },
-        {
-          "id": "EDCL2689T-T11150",
-          "applicant": "ECHO Domain Co L.L.C.",
           "contention": true
         },
         {
@@ -3118,14 +3028,9 @@
     "dns": {
       "applications": [
         {
-          "id": "NIF2590-T63192",
-          "applicant": "Nepal Internet Foundation",
-          "contention": true
-        },
-        {
           "id": "SI2639T-T82042",
           "applicant": "Suffix Inc.",
-          "contention": true
+          "contention": false
         }
       ]
     },
@@ -3189,15 +3094,6 @@
         {
           "id": "BZNT2680T-T57648",
           "applicant": "Beijing Zitiao Network Technology Co., Ltd.",
-          "contention": false
-        }
-      ]
-    },
-    "dpp": {
-      "applications": [
-        {
-          "id": "CA2682T-T28621",
-          "applicant": "CORE Association",
           "contention": false
         }
       ]
@@ -3300,11 +3196,6 @@
     },
     "easy": {
       "applications": [
-        {
-          "id": "APEC2611T-T11013",
-          "applicant": "Aruba PEC S.P.A.",
-          "contention": true
-        },
         {
           "id": "EL2675T-T54882",
           "applicant": "easyGroup Limited",
@@ -3439,12 +3330,7 @@
         {
           "id": "ESC2616T-T27738",
           "applicant": "Epic systems corporation",
-          "contention": true
-        },
-        {
-          "id": "RAI2657T-T39048",
-          "applicant": "Registered Agents Inc",
-          "contention": true
+          "contention": false
         }
       ]
     },
@@ -3659,11 +3545,6 @@
         {
           "id": "LFGL2683T-T89195",
           "applicant": "Link Freedom Group Ltd",
-          "contention": true
-        },
-        {
-          "id": "NA2626T-T70103",
-          "applicant": "ShortDot (Ireland) Limited",
           "contention": true
         },
         {
@@ -3904,11 +3785,6 @@
           "contention": true
         },
         {
-          "id": "NPL2622T-T22956",
-          "applicant": "NETDREAM PTE. LTD.",
-          "contention": true
-        },
-        {
           "id": "NS2662T-T95360",
           "applicant": "Neigh Sayer, LLC",
           "contention": true
@@ -3944,11 +3820,6 @@
         {
           "id": "ISL2626T-T82788",
           "applicant": "Innovation Service Limited",
-          "contention": true
-        },
-        {
-          "id": "NA2626T-T48225",
-          "applicant": "ShortDot (Ireland) Limited",
           "contention": true
         },
         {
@@ -4237,11 +4108,6 @@
           "contention": true
         },
         {
-          "id": "XCI2688T-T62426",
-          "applicant": "XServer Cloud Incorporated",
-          "contention": true
-        },
-        {
           "id": "XL2625T-T25851",
           "applicant": "XYZ.COM LLC",
           "contention": true
@@ -4369,16 +4235,6 @@
         {
           "id": "HS2699T-T32762",
           "applicant": "Heir Superiority, LLC",
-          "contention": true
-        },
-        {
-          "id": "HU2684T-T42201",
-          "applicant": "Hostinger UAB",
-          "contention": true
-        },
-        {
-          "id": "LFGL2683T-T46709",
-          "applicant": "Link Freedom Group Ltd",
           "contention": true
         },
         {
@@ -4606,18 +4462,8 @@
           "contention": true
         },
         {
-          "id": "LL2624T-T62551",
-          "applicant": "LeapSense Limited",
-          "contention": true
-        },
-        {
           "id": "MH2645T-T95364",
           "applicant": "Mystic Hammer, LLC",
-          "contention": true
-        },
-        {
-          "id": "NA2626T-T32387",
-          "applicant": "ShortDot (Ireland) Limited",
           "contention": true
         },
         {
@@ -4643,11 +4489,6 @@
     },
     "gpt": {
       "applications": [
-        {
-          "id": "LFGL2683T-T66067",
-          "applicant": "Link Freedom Group Ltd",
-          "contention": true
-        },
         {
           "id": "OOL2614T-T65958",
           "applicant": "OPENAI OPCO, LLC",
@@ -4878,11 +4719,6 @@
           "contention": true
         },
         {
-          "id": "LFGL2683T-T89824",
-          "applicant": "Link Freedom Group Ltd",
-          "contention": true
-        },
-        {
           "id": "NSL2674T-T80030",
           "applicant": "NAME SPACE LLC",
           "contention": true
@@ -5105,11 +4941,6 @@
     "hub": {
       "applications": [
         {
-          "id": "HU2684T-T32145",
-          "applicant": "Hostinger UAB",
-          "contention": true
-        },
-        {
           "id": "IRI2679T-T67954",
           "applicant": "Intercap Registry Inc.",
           "contention": true
@@ -5117,11 +4948,6 @@
         {
           "id": "LFGL2683T-T31500",
           "applicant": "Link Freedom Group Ltd",
-          "contention": true
-        },
-        {
-          "id": "NA2626T-T65696",
-          "applicant": "ShortDot (Ireland) Limited",
           "contention": true
         },
         {
@@ -5171,11 +4997,6 @@
     },
     "human": {
       "applications": [
-        {
-          "id": "APEC2611T-T18932",
-          "applicant": "Aruba PEC S.P.A.",
-          "contention": true
-        },
         {
           "id": "FT2631T-T52999",
           "applicant": "Ferry Tale, LLC",
@@ -5275,14 +5096,9 @@
     "identity": {
       "applications": [
         {
-          "id": "RAI2657T-T70724",
-          "applicant": "Registered Agents Inc",
-          "contention": true
-        },
-        {
           "id": "TT2652T-T52120",
           "applicant": "Toddler Logic, LLC",
-          "contention": true
+          "contention": false
         }
       ]
     },
@@ -5404,15 +5220,6 @@
         }
       ]
     },
-    "industry": {
-      "applications": [
-        {
-          "id": "LFGL2683T-T94977-R",
-          "applicant": "Link Freedom Group Ltd",
-          "contention": false
-        }
-      ]
-    },
     "infinite": {
       "applications": [
         {
@@ -5484,11 +5291,6 @@
           "contention": true
         },
         {
-          "id": "FEI2676T-T60926",
-          "applicant": "Fomalhaut Exploration, Inc.",
-          "contention": true
-        },
-        {
           "id": "RTIS2674T-T78143",
           "applicant": "Radix Technologies Inc SEZC",
           "contention": true
@@ -5551,11 +5353,6 @@
         {
           "id": "LFGL2683T-T86933",
           "applicant": "Link Freedom Group Ltd",
-          "contention": true
-        },
-        {
-          "id": "XCI2688T-T41810",
-          "applicant": "XServer Cloud Incorporated",
           "contention": true
         },
         {
@@ -5654,14 +5451,9 @@
     "jet": {
       "applications": [
         {
-          "id": "LFGL2683T-T94852",
-          "applicant": "Link Freedom Group Ltd",
-          "contention": true
-        },
-        {
           "id": "XL2625T-T17178",
           "applicant": "XYZ.COM LLC",
-          "contention": true
+          "contention": false
         }
       ]
     },
@@ -5804,28 +5596,9 @@
           "contention": true
         },
         {
-          "id": "LL2624T-T70470",
-          "applicant": "LeapSense Limited",
-          "contention": true
-        },
-        {
           "id": "NA2631T-T58531",
           "applicant": "Registry Services, LLC",
           "contention": true
-        },
-        {
-          "id": "XI2694T-T18057",
-          "applicant": "XRegistry Incorporated",
-          "contention": true
-        }
-      ]
-    },
-    "kgs": {
-      "applications": [
-        {
-          "id": "ARSI2666T-T97747",
-          "applicant": "Amazon Registry Services, Inc.",
-          "contention": false
         }
       ]
     },
@@ -5857,11 +5630,6 @@
         {
           "id": "CD2694T-T18432",
           "applicant": "Coffee Danger, LLC",
-          "contention": true
-        },
-        {
-          "id": "GEI2639T-T18440",
-          "applicant": "Gacrux Exploration, Inc",
           "contention": true
         },
         {
@@ -5919,29 +5687,9 @@
     "lab": {
       "applications": [
         {
-          "id": "APEC2611T-T95731",
-          "applicant": "Aruba PEC S.P.A.",
-          "contention": true
-        },
-        {
-          "id": "HU2684T-T81042",
-          "applicant": "Hostinger UAB",
-          "contention": true
-        },
-        {
-          "id": "MADI2580-T89840",
-          "applicant": "Make A Difference Institute Limited",
-          "contention": true
-        },
-        {
-          "id": "NA2626T-T54761",
-          "applicant": "ShortDot (Ireland) Limited",
-          "contention": true
-        },
-        {
           "id": "WEI2642T-T36415",
           "applicant": "Wezen Exploration, Inc.",
-          "contention": true
+          "contention": false
         }
       ]
     },
@@ -6419,12 +6167,7 @@
         {
           "id": "MLL2689T-T58656",
           "applicant": "Mythic Link, LLC",
-          "contention": true
-        },
-        {
-          "id": "OI2692T-T96497",
-          "applicant": "Oinkadot Inc",
-          "contention": true
+          "contention": false
         }
       ]
     },
@@ -6576,11 +6319,6 @@
     "maker": {
       "applications": [
         {
-          "id": "MEI2627T-T58035",
-          "applicant": "Menkalinan Exploration, Inc.",
-          "contention": true
-        },
-        {
           "id": "NA2631T-T71478",
           "applicant": "Registry Services, LLC",
           "contention": true
@@ -6664,11 +6402,6 @@
     },
     "mart": {
       "applications": [
-        {
-          "id": "MEI2627T-T73873",
-          "applicant": "Menkalinan Exploration, Inc.",
-          "contention": true
-        },
         {
           "id": "MH2645T-T29121",
           "applicant": "Mystic Hammer, LLC",
@@ -6778,11 +6511,6 @@
         {
           "id": "CRRI2564-T28613",
           "applicant": "Charleston Road Registry Inc.",
-          "contention": true
-        },
-        {
-          "id": "NA2626T-T80159",
-          "applicant": "ShortDot (Ireland) Limited",
           "contention": true
         },
         {
@@ -7743,11 +7471,6 @@
           "contention": true
         },
         {
-          "id": "NA2626T-T38427",
-          "applicant": "ShortDot (Ireland) Limited",
-          "contention": true
-        },
-        {
           "id": "NA2631T-T98126",
           "applicant": "Registry Services, LLC",
           "contention": true
@@ -7800,15 +7523,6 @@
         }
       ]
     },
-    "operator": {
-      "applications": [
-        {
-          "id": "A2652T-T59922-R",
-          "applicant": "Zero Gravity Labs Inc.",
-          "contention": false
-        }
-      ]
-    },
     "oppo": {
       "applications": [
         {
@@ -7849,14 +7563,9 @@
     "order": {
       "applications": [
         {
-          "id": "CCS2640T-T48725",
-          "applicant": "Cam Connecting SARL",
-          "contention": true
-        },
-        {
           "id": "LFGL2683T-T78260",
           "applicant": "Link Freedom Group Ltd",
-          "contention": true
+          "contention": false
         }
       ]
     },
@@ -8036,12 +7745,7 @@
         {
           "id": "NS2662T-T44955",
           "applicant": "Neigh Sayer, LLC",
-          "contention": true
-        },
-        {
-          "id": "PEI2617T-T23468",
-          "applicant": "Pollux Exploration, Inc.",
-          "contention": true
+          "contention": false
         }
       ]
     },
@@ -8333,16 +8037,6 @@
           "contention": true
         },
         {
-          "id": "NA2626T-T90969",
-          "applicant": "ShortDot (Ireland) Limited",
-          "contention": true
-        },
-        {
-          "id": "NPL2622T-T38794",
-          "applicant": "NETDREAM PTE. LTD.",
-          "contention": true
-        },
-        {
           "id": "VC2665T-T57535",
           "applicant": "Vanity Check, LLC",
           "contention": true
@@ -8383,11 +8077,6 @@
         {
           "id": "NA2555-T61680",
           "applicant": "VISER X LIMITED",
-          "contention": true
-        },
-        {
-          "id": "VNTL2649T-T52249",
-          "applicant": "VANT NEXUS TECHNOLOGIES LLC",
           "contention": true
         },
         {
@@ -8738,11 +8427,6 @@
         {
           "id": "RTIS2674T-T87574",
           "applicant": "Radix Technologies Inc SEZC",
-          "contention": true
-        },
-        {
-          "id": "SL2630T-T63434",
-          "applicant": "Steelhead LLC",
           "contention": true
         }
       ]
@@ -9154,11 +8838,6 @@
     "robot": {
       "applications": [
         {
-          "id": "A2652T-T75760",
-          "applicant": "Zero Gravity Labs Inc.",
-          "contention": true
-        },
-        {
           "id": "ILCL2673T-T48612",
           "applicant": "Internet Land & Cattle LLC",
           "contention": true
@@ -9166,11 +8845,6 @@
         {
           "id": "IRI2679T-T49225",
           "applicant": "Intercap Registry Inc.",
-          "contention": true
-        },
-        {
-          "id": "ITL2677T-T15916",
-          "applicant": "Ipollo Tech Ltd",
           "contention": true
         },
         {
@@ -9694,11 +9368,6 @@
     "sign": {
       "applications": [
         {
-          "id": "HKZI2636T-T13529",
-          "applicant": "Hong Kong Zhongze International Limited",
-          "contention": true
-        },
-        {
           "id": "LFGL2683T-T82659",
           "applicant": "Link Freedom Group Ltd",
           "contention": true
@@ -9921,12 +9590,7 @@
         {
           "id": "LFGL2683T-T98497",
           "applicant": "Link Freedom Group Ltd",
-          "contention": true
-        },
-        {
-          "id": "XL2625T-T69224",
-          "applicant": "XYZ.COM LLC",
-          "contention": true
+          "contention": false
         }
       ]
     },
@@ -10424,11 +10088,6 @@
     "sys": {
       "applications": [
         {
-          "id": "CAME2598-T58164",
-          "applicant": "Culture and Media Education Foundation Limited",
-          "contention": true
-        },
-        {
           "id": "REI2616T-T86820",
           "applicant": "Rigel Exploration, Inc.",
           "contention": true
@@ -10510,11 +10169,6 @@
         {
           "id": "LFGL2683T-T63930",
           "applicant": "Link Freedom Group Ltd",
-          "contention": true
-        },
-        {
-          "id": "NA2626T-T64063",
-          "applicant": "ShortDot (Ireland) Limited",
           "contention": true
         },
         {
@@ -11454,11 +11108,6 @@
           "contention": true
         },
         {
-          "id": "REI2641T-T20577",
-          "applicant": "Regulus Exploration, Inc.",
-          "contention": true
-        },
-        {
           "id": "XL2625T-T50237",
           "applicant": "XYZ.COM LLC",
           "contention": true
@@ -11676,11 +11325,6 @@
         {
           "id": "LFGL2683T-T10634",
           "applicant": "Link Freedom Group Ltd",
-          "contention": true
-        },
-        {
-          "id": "NA2626T-T72240",
-          "applicant": "ShortDot (Ireland) Limited",
           "contention": true
         },
         {
@@ -12093,16 +11737,6 @@
         }
       ]
     },
-    "xn--6oqv20b1zgzxr": {
-      "uLabel": "株式会社",
-      "applications": [
-        {
-          "id": "XI2694T-T39173",
-          "applicant": "XRegistry Incorporated",
-          "contention": false
-        }
-      ]
-    },
     "xn--90ww5h": {
       "uLabel": "海爾",
       "variantOf": "xn--3et971b",
@@ -12502,11 +12136,6 @@
           "contention": true
         },
         {
-          "id": "NA2626T-T98888",
-          "applicant": "ShortDot (Ireland) Limited",
-          "contention": true
-        },
-        {
           "id": "NA2631T-T43068",
           "applicant": "Registry Services, LLC",
           "contention": true
@@ -12567,14 +12196,9 @@
     "zzz": {
       "applications": [
         {
-          "id": "LFGL2683T-T58148",
-          "applicant": "Link Freedom Group Ltd",
-          "contention": true
-        },
-        {
           "id": "XL2625T-T39427",
           "applicant": "XYZ.COM LLC",
-          "contention": true
+          "contention": false
         }
       ]
     }

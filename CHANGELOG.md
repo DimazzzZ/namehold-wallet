@@ -2,6 +2,7 @@
 
 ## Releases
 
+- [0.8.2](#082---2026-11-30)
 - [0.8.1](#081---2026-11-25)
 - [0.8.0](#080---2026-11-17)
 - [0.7.1](#071---2026-11-06)
@@ -17,6 +18,21 @@
 - [0.1.0](#010---2026-06-30)
 
 ## [Unreleased]
+
+## [0.8.2] - 2026-11-30
+
+> **Highlights:** an Exchange offer can say how much it sells in total and is withdrawn once that is sold; a maker's trade keeps going after its offer is withdrawn; the ICANN list drops another 71 withdrawn applications.
+
+### Added
+- **An Exchange offer can have a total.** Each trade stays capped at 0.1 BTC on mainnet and an offer is still taken again and again, but **Make an offer** now has "Amount per trade (HNS)" and an optional "In total (HNS, optional)". A take above what is left is declined with the amount left, the offer is withdrawn from the relays once less than one smallest trade is left, and **My offers** shows "N of M HNS left". The total is kept on this device only, so other 0.8.x wallets still see and take the offer.
+
+### Changed
+- **The ICANN list drops the applications withdrawn since 25 November:** 1,522 applications on 1,128 strings, 213 with more than one applicant (it was 1,593 on 1,133). `.dpp`, `.industry`, `.kgs`, `.operator` and `.株式会社` lose the ICANN badge, and `.bnb`, `.cap`, `.dns`, `.epic`, `.identity`, `.jet`, `.lab`, `.loop`, `.order`, `.path`, `.soft` and `.zzz` have a single applicant left.
+
+### Fixed
+- **A maker's trade keeps going after its offer is withdrawn.** Trade messages were read only through the keys of live offers, so a trade under way on an offer that was withdrawn or had expired missed the other side's lock announcement. Every unfinished trade is now read.
+- **The Namebase dashboard no longer goes blank** when Namebase lists a domain transfer or an HNS withdrawal without a destination address; the address shows "—".
+- **The imported Namebase history loads its rows only when you open the details table,** instead of reading the whole history each time Settings opened.
 
 ## [0.8.1] - 2026-11-25
 
