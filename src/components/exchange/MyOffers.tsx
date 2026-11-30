@@ -4,9 +4,17 @@ import { Spinner } from "../ui/Spinner";
 import { GatedButton } from "./GatedButton";
 import { btcRangeText, hnsRangeText } from "./OrderBook";
 import { mapError } from "../../lib/errors";
-import { priceText, UNREADABLE } from "../../lib/exchangeAmount";
+import { hnsText, priceText, UNREADABLE } from "../../lib/exchangeAmount";
 import { NO_OFFERS, SIDE_TITLE } from "../../lib/exchangeText";
 import type { OfferRow } from "../../types/exchange";
+
+/** "12,000.5 of 416,000 HNS left" for an offer with a total. */
+function leftText(left: string, total: string): string {
+  const l = hnsText(left);
+  const t = hnsText(total);
+  if (l === null || t === null) return UNREADABLE;
+  return `${l.replace(/ HNS$/, "")} of ${t} left`;
+}
 
 /** The user's own offers: live or paused, each with Withdraw. */
 export function MyOffers({
@@ -66,7 +74,14 @@ export function MyOffers({
                 <td className="px-4 py-2 tabular-nums">
                   {priceText(o.price)?.replace(/ sats\/HNS$/, "") ?? UNREADABLE}
                 </td>
-                <td className="px-4 py-2 tabular-nums">{hnsRangeText(o)}</td>
+                <td className="px-4 py-2 tabular-nums">
+                  {hnsRangeText(o)}
+                  {o.totalHns !== null && o.leftHns !== null && (
+                    <div className="text-xs text-gray-500" data-testid="my-offer-left">
+                      {leftText(o.leftHns, o.totalHns)}
+                    </div>
+                  )}
+                </td>
                 <td className="px-4 py-2 tabular-nums text-gray-600">{btcRangeText(o)}</td>
                 <td className="px-4 py-2">
                   {o.live ? (

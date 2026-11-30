@@ -19,8 +19,10 @@ import {
 } from "../../lib/exchangeAmount";
 import {
   MARKET_PRICES,
+  OFFER_TOTAL_HINT,
   SECURE_WINDOW_WAIT,
   SMALLEST_ABOVE_AMOUNT,
+  TOTAL_BELOW_SMALLEST,
   TRADE_LIMITS,
   TRADE_TOO_LARGE,
   TRADE_TOO_SMALL,
@@ -37,6 +39,8 @@ export interface OfferForm {
   /** A buyer may take part of `amount`, down to `smallest`. */
   split: boolean;
   smallest: string;
+  /** Optional: the most to trade over all the offer's trades. */
+  total: string;
 }
 
 /** What one trade of the offer locks and brings, formatted. */
@@ -54,6 +58,7 @@ export interface OfferCheck {
   amount: string | null;
   price: string | null;
   smallest: string | null;
+  total: string | null;
   trade: OfferTrade | null;
   limit: string | null;
   args: CreateOfferArgs | null;
@@ -79,10 +84,12 @@ export function checkOffer(form: OfferForm, limits: TradeLimits | null): OfferCh
   const amount = blank(form.amount) ? null : parseHnsAmount(form.amount);
   const price = blank(form.price) ? null : parsePriceMsat(form.price);
   const smallest = !form.split || blank(form.smallest) ? null : parseHnsAmount(form.smallest);
+  const total = blank(form.total) ? null : parseHnsAmount(form.total);
   const out: OfferCheck = {
     amount: amount && "error" in amount ? amount.error : null,
     price: price && "error" in price ? price.error : null,
     smallest: smallest && "error" in smallest ? smallest.error : null,
+    total: total && "error" in total ? total.error : null,
     trade: null,
     limit: null,
     args: null,
@@ -101,6 +108,11 @@ export function checkOffer(form: OfferForm, limits: TradeLimits | null): OfferCh
   const sats = satsWithBtc(btcSatsFor(lo, price.msat), btcSatsFor(hi, price.msat));
   const hns = hnsRange(lo, hi);
   out.trade = form.side === "sell" ? { lock: hns, receive: sats } : { lock: sats, receive: hns };
+  // A total above one trade is the point of it; it is not held to the
+  // per-trade limits, only to at least one smallest trade.
+  if (total && !("error" in total) && BigInt(total.doos) < lo) {
+    out.total = TOTAL_BELOW_SMALLEST;
+  }
   if (limits) {
     const v = checkTradeLimits(lo, hi, price.msat, limits);
     if (!v.ok) {
@@ -116,11 +128,14 @@ export function checkOffer(form: OfferForm, limits: TradeLimits | null): OfferCh
       return out;
     }
   }
+  if (total && "error" in total) return out;
+  if (out.total) return out;
   out.args = {
     side: form.side,
     price: msatToPriceDigits(price.msat),
     minHns: doosToHnsDigits(Number(lo)),
     maxHns: doosToHnsDigits(Number(hi)),
+    totalHns: total ? doosToHnsDigits(total.doos) : null,
   };
   return out;
 }
@@ -180,6 +195,7 @@ export function CreateOfferDialog({
     price: "",
     split: false,
     smallest: "",
+    total: "",
   });
   const [error, setError] = useState<string | null>(null);
   const check = checkOffer(form, limits);
@@ -225,7 +241,7 @@ export function CreateOfferDialog({
         </div>
         <div>
           <Input
-            label="Amount (HNS)"
+            label="Amount per trade (HNS)"
             id="offer-amount"
             data-testid="offer-amount-input"
             inputMode="decimal"
@@ -274,6 +290,24 @@ export function CreateOfferDialog({
               {prices}
             </p>
           )}
+        </div>
+        <div>
+          <Input
+            label="In total (HNS, optional)"
+            id="offer-total"
+            data-testid="offer-total-input"
+            inputMode="decimal"
+            autoComplete="off"
+            value={form.total}
+            onChange={(e) => set({ total: e.target.value })}
+          />
+          <FieldError testId="offer-total-error" text={check.total} />
+          <p
+            className="mt-1 text-xs text-gray-500 [text-wrap:pretty]"
+            data-testid="offer-total-hint"
+          >
+            {OFFER_TOTAL_HINT[form.side]}
+          </p>
         </div>
         {check.trade && (
           <dl

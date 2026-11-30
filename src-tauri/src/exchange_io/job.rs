@@ -168,6 +168,14 @@ async fn heartbeat(
     relay: &dyn MeetingPoint,
     until: tokio::time::Instant,
 ) -> Result<(), AppError> {
+    // Only trades past the Buyer's Commit sell an offer out for good: takes
+    // still negotiating or awaiting the Commit cost a stranger nothing, and
+    // counting them would let a few unfunded takes withdraw the offer and
+    // then expire. They still refuse a take above what is left (`on_take`).
+    let settled: Vec<Trade> = store::trades(ctx.conn, ctx.profile_id)?
+        .into_iter()
+        .filter(|t| !holds_a_slot(t))
+        .collect();
     for o in store::offers(ctx.conn, ctx.profile_id)? {
         if !o.live || o.network != ctx.network.as_str() {
             continue;
@@ -175,6 +183,25 @@ async fn heartbeat(
         if o.signed.offer.expires_at <= ctx.now {
             store::withdraw_offer(ctx.conn, ctx.profile_id, &o.id)?;
             continue;
+        }
+        if let Some(total) = o.total_hns {
+            if offer_hns_left(total, &settled, &o.id) < o.signed.offer.min_hns {
+                // Sold: no whole trade is left. Withdrawn here, and on the
+                // meeting point as the Withdraw command does (best effort,
+                // and skipped once the tick's budget is spent: an offer that
+                // is not renewed leaves it within three minutes anyway).
+                store::withdraw_offer(ctx.conn, ctx.profile_id, &o.id)?;
+                if !spent(until) {
+                    let _ = relay
+                        .withdraw_offer(
+                            &o.signed,
+                            &relay_msg::sign_withdraw(&o.relay_key, &o.id),
+                            &o.relay_key,
+                        )
+                        .await;
+                }
+                continue;
+            }
         }
         if o.last_published_at
             .is_some_and(|t| t + HEARTBEAT_SECS > ctx.now)
@@ -205,8 +232,28 @@ pub fn holds_a_slot(t: &Trade) -> bool {
         && t.holdings.as_ref().is_none_or(|h| !h.committed)
 }
 
+/// What is left of an offer's `total` (doos): every trade of the offer
+/// counts, unless its coins came back or never moved (refunded, expired,
+/// declined), so the maker never trades more than the total.
+pub fn offer_hns_left(total: u64, trades: &[Trade], offer_id: &str) -> u64 {
+    trades
+        .iter()
+        .filter(|t| t.offer.offer.id() == offer_id)
+        .filter(|t| t.declined.is_none())
+        .filter(|t| {
+            !matches!(
+                t.status,
+                Some(Status::Refunded { .. }) | Some(Status::Expired)
+            )
+        })
+        .fold(total, |left, t| left.saturating_sub(t.hns_amount))
+}
+
 /// Every relay key this profile reads: its live offers' and its open
-/// trades'.
+/// trades'. A maker's trade uses its offer's key, and is read on it even
+/// after the offer was withdrawn (by hand, expired, or sold out with this
+/// very trade still under way), or the counterparty's lock announcement
+/// would go unread.
 fn inbox_keys(ctx: &Ctx<'_>) -> Result<Vec<secp256k1::SecretKey>, AppError> {
     let mut keys = Vec::new();
     for o in store::offers(ctx.conn, ctx.profile_id)? {
@@ -215,7 +262,7 @@ fn inbox_keys(ctx: &Ctx<'_>) -> Result<Vec<secp256k1::SecretKey>, AppError> {
         }
     }
     for t in store::trades(ctx.conn, ctx.profile_id)? {
-        if !t.finished && !t.maker {
+        if !t.finished {
             keys.push(t.relay_key);
         }
     }
@@ -337,7 +384,19 @@ async fn on_take(
             },
         )
     };
-    let open = store::trades(ctx.conn, ctx.profile_id)?
+    let trades = store::trades(ctx.conn, ctx.profile_id)?;
+    if let Some(total) = o.total_hns {
+        let left = offer_hns_left(total, &trades, &o.id);
+        if req.hns_amount > left {
+            let reason = format!(
+                "only {} are left on this offer",
+                crate::noncustodial::types::doos_to_hns_string(left)
+            );
+            relay.send(&decline(&reason)?, &o.relay_key).await?;
+            return Ok(());
+        }
+    }
+    let open = trades
         .iter()
         .filter(|t| t.offer.offer.id() == o.id && holds_a_slot(t))
         .count();

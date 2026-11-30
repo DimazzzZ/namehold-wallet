@@ -143,7 +143,14 @@ export const TAKEN_TOAST = "Trade started · it is under My trades";
 export const SMALLEST_ABOVE_AMOUNT = "The smallest part cannot be larger than the amount";
 /** Under the amount fields: the network's limits, before anything is typed. */
 export const TRADE_LIMITS = (min: string, max: string) =>
-  `Each trade must be worth ${min} to ${max}, so Bitcoin fees cannot eat it.`;
+  `The limit is per trade: each trade must be worth ${min} to ${max}, so Bitcoin fees cannot eat it. ` +
+  "The offer can be taken many times, each time as a separate trade.";
+/** Under the offer's optional total. */
+export const OFFER_TOTAL_HINT: Record<"sell" | "buy", string> = {
+  sell: "Sell up to this much in total, in as many trades as buyers take; the offer is withdrawn when it is sold.",
+  buy: "Buy up to this much in total, in as many trades as sellers take; the offer is withdrawn when it is bought.",
+};
+export const TOTAL_BELOW_SMALLEST = "The total cannot be smaller than the smallest trade";
 /**
  * A trade below the floor: what it is worth, the floor, and what would reach
  * it (all already formatted: "4,000 sats", "4 sats/HNS", "12,500 HNS").

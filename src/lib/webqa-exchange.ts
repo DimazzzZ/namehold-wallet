@@ -87,6 +87,8 @@ function offer(
     makerKey,
     expiresAt: now() + 180,
     live: true,
+    totalHns: null,
+    leftHns: null,
   };
 }
 
@@ -217,6 +219,11 @@ export const exchangeHandlers: Record<string, Handler> = {
       "0e0e0e0e",
       true,
     );
+    if (args?.totalHns != null) {
+      // Nothing sold yet: all of the total is left.
+      o.totalHns = String(args.totalHns);
+      o.leftHns = String(args.totalHns);
+    }
     state.myOffers = [o, ...state.myOffers];
     return o;
   },

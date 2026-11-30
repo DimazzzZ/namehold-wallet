@@ -170,6 +170,7 @@ async fn live_exchange_e2e_an_honest_trade_settles_both_sides_through_the_job_al
             live: true,
             last_published_at: None,
             last_error: None,
+            total_hns: None,
         },
         now(),
     )
