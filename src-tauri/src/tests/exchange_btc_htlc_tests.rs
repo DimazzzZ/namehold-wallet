@@ -305,3 +305,179 @@ fn addresses_are_of_the_paired_bitcoin_network() {
     assert!(btc_htlc::parse_address(Network::Main, &payout("x").to_string()).is_err());
     assert!(btc_htlc::parse_address(Network::Regtest, &payout("x").to_string()).is_ok());
 }
+
+#[test]
+fn a_refund_of_a_lock_with_a_height_is_refused_at_the_threshold() {
+    // BIP 113: a lock time below 500 000 000 is a height, which a BTC lock's
+    // refund never is.
+    let mut p = params();
+    let sign = |p: &HtlcParams| {
+        btc_htlc::sign_refund(
+            p,
+            lock_at(),
+            VALUE,
+            &key("buyer btc refund"),
+            &payout("buyer"),
+            1000,
+            1,
+        )
+    };
+    for height in [1, btc_htlc::LOCKTIME_THRESHOLD - 1] {
+        p.refund_lock_time = height;
+        let e = sign(&p).unwrap_err().to_string();
+        assert!(e.contains("not a height"), "{height}: {e}");
+    }
+    p.refund_lock_time = btc_htlc::LOCKTIME_THRESHOLD;
+    sign(&p).unwrap();
+}
+
+#[test]
+fn finishing_a_presigned_spend_that_is_not_a_claim_of_this_lock_is_refused() {
+    let p = params();
+    // A refund has three witness items, not four.
+    let e = btc_htlc::finish_claim(&refund(&p, 1000), &p, &secret()).unwrap_err();
+    assert!(e.to_string().contains("not a claim of this lock"), "{e}");
+    // A claim of another lock with the same hash.
+    let mut other = p.clone();
+    other.refund_lock_time += 1;
+    let e = btc_htlc::finish_claim(&claim(&other, 1000), &p, &secret()).unwrap_err();
+    assert!(e.to_string().contains("not a claim of this lock"), "{e}");
+    // Not a transaction at all.
+    let junk = btc_htlc::PresignedSpend {
+        tx_hex: "zz".into(),
+        fee: 0,
+        fee_rate: 0,
+    };
+    assert!(btc_htlc::finish_claim(&junk, &p, &secret()).is_err());
+    assert!(btc_htlc::refund_tx(&junk, &p).is_err());
+    // The claim is no refund.
+    assert!(btc_htlc::refund_tx(&claim(&p, 1000), &p).is_err());
+}
+
+#[test]
+fn a_txid_is_shown_byte_reversed_and_parses_back() {
+    let p = params();
+    let tx = btc_htlc::refund_tx(&refund(&p, 1000), &p).unwrap();
+    let shown = btc_htlc::txid_hex(&tx);
+    let mut natural = tx.compute_txid().to_byte_array();
+    natural.reverse();
+    assert_eq!(shown, hex::encode(natural));
+    assert_eq!(btc_htlc::parse_txid(&shown).unwrap(), tx.compute_txid());
+    assert!(btc_htlc::parse_txid("not a txid").is_err());
+}
+
+#[test]
+fn malformed_addresses_transactions_and_lock_parameters_are_refused() {
+    let e = btc_htlc::parse_address(Network::Regtest, "not an address").unwrap_err();
+    assert!(e.to_string().contains("is not a Bitcoin address"), "{e}");
+    // Hex, but not a transaction.
+    let e = btc_htlc::decode("00").unwrap_err();
+    assert!(e.to_string().contains("not a Bitcoin transaction"), "{e}");
+    // One key on both paths: neither spend is signed.
+    let mut same = params();
+    same.refund_pubkey = same.claim_pubkey;
+    let claim = btc_htlc::sign_claim(
+        &same,
+        lock_at(),
+        VALUE,
+        &key("seller btc claim"),
+        &payout("s"),
+        1000,
+        1,
+    );
+    let refund = btc_htlc::sign_refund(
+        &same,
+        lock_at(),
+        VALUE,
+        &key("seller btc claim"),
+        &payout("b"),
+        1000,
+        1,
+    );
+    for r in [claim, refund] {
+        assert!(r.unwrap_err().to_string().contains("must differ"));
+    }
+    // A refund whose fee is more than the lock.
+    let e = btc_htlc::sign_refund(
+        &params(),
+        lock_at(),
+        VALUE,
+        &key("buyer btc refund"),
+        &payout("b"),
+        VALUE + 1,
+        1,
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("more than the lock"), "{e}");
+}
+
+/// The same signature with `s` replaced by `n - s` (its high-S twin), which
+/// verifies mathematically but which Bitcoin's standardness refuses.
+fn high_s(sig_with_type: &[u8]) -> Vec<u8> {
+    const N: [u8; 32] = [
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xfe, 0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b, 0xbf, 0xd2, 0x5e, 0x8c, 0xd0, 0x36,
+        0x41, 0x41,
+    ];
+    let (ty, der) = sig_with_type.split_last().unwrap();
+    let sig = bitcoin::secp256k1::ecdsa::Signature::from_der(der).unwrap();
+    let mut compact = sig.serialize_compact();
+    let mut borrow = 0i16;
+    for i in (0..32).rev() {
+        let d = i16::from(N[i]) - i16::from(compact[32 + i]) - borrow;
+        borrow = i16::from(d < 0);
+        compact[32 + i] = d.rem_euclid(256) as u8;
+    }
+    let high = bitcoin::secp256k1::ecdsa::Signature::from_compact(&compact).unwrap();
+    let mut out = high.serialize_der().to_vec();
+    out.push(*ty);
+    out
+}
+
+#[test]
+fn a_spend_is_signed_only_by_a_low_s_sighash_all_signature_of_the_key() {
+    let p = params();
+    let tx = btc_htlc::refund_tx(&refund(&p, 1000), &p).unwrap();
+    let refund_key = pubkey(&key("buyer btc refund"));
+    assert!(btc_htlc::spend_signed_by(&tx, &p, VALUE, &refund_key));
+    assert!(!btc_htlc::spend_signed_by(&tx, &p, VALUE + 1, &refund_key));
+    assert!(!btc_htlc::spend_signed_by(
+        &tx,
+        &p,
+        VALUE,
+        &pubkey(&key("seller btc claim"))
+    ));
+
+    let with_sig = |sig: Vec<u8>| {
+        let mut t = tx.clone();
+        let mut items = t.input[0].witness.to_vec();
+        items[0] = sig;
+        t.input[0].witness = Witness::from_slice(&items);
+        t
+    };
+    let sig = tx.input[0].witness.to_vec()[0].clone();
+    let mut single = sig.clone();
+    *single.last_mut().unwrap() = 0x03; // SIGHASH_SINGLE
+    let mut no_witness = tx.clone();
+    no_witness.input[0].witness = Witness::new();
+    let mut no_input = tx.clone();
+    no_input.input.clear();
+    let refused = [
+        ("no input", no_input),
+        ("no witness", no_witness),
+        ("an empty signature", with_sig(Vec::new())),
+        ("another sighash type", with_sig(single)),
+        ("not DER", with_sig(vec![0x30, 0x01, 0x01, 0x01])),
+        ("high S", with_sig(high_s(&sig))),
+    ];
+    for (what, t) in refused {
+        assert!(
+            !btc_htlc::spend_signed_by(&t, &p, VALUE, &refund_key),
+            "{what}"
+        );
+    }
+    assert!(
+        !btc_htlc::spend_signed_by(&tx, &p, VALUE, &[0u8; 33]),
+        "not a public key"
+    );
+}
