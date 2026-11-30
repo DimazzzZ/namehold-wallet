@@ -3311,7 +3311,13 @@ async fn finalize_and_sign_refused_when_the_name_left_its_lock_transfer() {
     other_value["value"] = (NAME_VALUE + 1).into();
     let mut no_address = r.coin();
     no_address.as_object_mut().unwrap().remove("address");
-    for (case, coin) in [("value", other_value), ("address", no_address)] {
+    let mut negative_value = r.coin();
+    negative_value["value"] = (-1).into();
+    for (case, coin) in [
+        ("value", other_value),
+        ("address", no_address),
+        ("negative value", negative_value),
+    ] {
         r.node(ready_tip(net), Some(SIGN_MTP), r.info(), Some(coin))
             .await;
         let e = prepare(&r, &price("5")).await.err().expect(case);
@@ -7934,13 +7940,43 @@ async fn cancel_refused_on_node_facts_that_do_not_hold() {
         LISTED_TIP,
         None,
         info.clone(),
-        vec![(lock.0.clone(), lock.1, Some(mined))],
+        vec![(lock.0.clone(), lock.1, Some(mined.clone()))],
     )
     .await;
     decline_if_asked();
     let e = cancel(&l).await.expect_err("no mtp");
     assert!(
         matches!(&e, crate::error::AppError::Rpc(m) if m.contains("median time")),
+        "{e:?}"
+    );
+    assert_no_cancel(&l, ListingState::Listed);
+
+    // No tip at all: hsd's error in place of `getblockchaininfo`, which
+    // `node` mocks first.
+    l.node(
+        LISTED_TIP,
+        Some(LISTED_MTP),
+        info.clone(),
+        vec![(lock.0.clone(), lock.1, Some(mined))],
+    )
+    .await;
+    l.r.mocks.remove(0).remove_async().await;
+    let m =
+        l.r.node
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::PartialJson(
+                json!({ "method": "getblockchaininfo" }),
+            ))
+            .with_status(500)
+            .create_async()
+            .await;
+    l.r.mocks.push(m);
+    decline_if_asked();
+    let e = cancel(&l).await.expect_err("no tip");
+    assert!(
+        matches!(&e, crate::error::AppError::Rpc(m)
+            if m.starts_with("node did not report its tip (")
+                && m.ends_with("): could not check the cancel")),
         "{e:?}"
     );
     assert_no_cancel(&l, ListingState::Listed);
@@ -9619,6 +9655,62 @@ async fn manage_here_adopts_the_other_devices_step_and_clears_the_mark() {
     );
 }
 
+/// R38, R44: a listing marked managed elsewhere whose foreign step is
+/// missing or does not read has no foreign step, and its take-over is
+/// refused in the words that ask for the other device's file.
+#[tokio::test]
+async fn a_foreign_step_that_does_not_read_is_none_and_refuses_the_take_over() {
+    use crate::commands::shakedex::{foreign_step_of, take_over_refusal};
+    let l = listed_fixture().await;
+    marked_listed(&l);
+    let mut row = l.r.listing();
+    for json in [None, Some("{not json".to_string())] {
+        row.foreign_step_json = json.clone();
+        assert!(foreign_step_of(&row).is_none(), "{json:?}");
+        assert!(
+            take_over_refusal(&row).is_some_and(|w| w.contains("cannot be read here")),
+            "{json:?}"
+        );
+    }
+}
+
+/// Every command acting on a listing by id refuses one the active profile
+/// does not have as "not found", before the node is read or anything is
+/// asked.
+#[tokio::test]
+async fn listing_commands_refuse_an_unknown_listing() {
+    let l = listed_fixture().await;
+    let _ = take_test_requests();
+    let state = l.r.app.state();
+    let handle = l.r.app.handle();
+    let errors = [
+        (
+            "cancel",
+            cancel_listing_confirmed(&state, handle, "nope", None)
+                .await
+                .err(),
+        ),
+        (
+            "lower",
+            lower_price_confirmed(&state, handle, "nope", "1")
+                .await
+                .err(),
+        ),
+        ("take over", take_over_confirmed(&state, "nope").await.err()),
+        (
+            "finalize cancel",
+            finalize_cancel(&state, "nope", None).await.err(),
+        ),
+    ];
+    for (what, e) in errors {
+        assert!(
+            matches!(&e, Some(crate::error::AppError::NotFound(m)) if m == "listing nope"),
+            "{what}: {e:?}"
+        );
+    }
+    assert!(take_test_requests().is_empty(), "nothing asked");
+}
+
 /// R44: the take-over refuses, writing nothing and keeping the mark: a
 /// listing not managed elsewhere; a foreign step paying another address
 /// than the listing's (a `0x84` signature commits to its payment output);
@@ -9667,6 +9759,26 @@ async fn manage_here_refuses_and_writes_nothing() {
     mark_with(&l, &step, &pay);
     let before = l.r.listing();
     let e = err_text(manage_here(&l).await.expect_err("does not verify"));
+    assert!(e.contains(TAKE_OVER_NOT_SIGNED), "{e}");
+    assert_not_taken_over(&l, &before);
+
+    // A stored signature that is not 65 bytes of hex is no signature at all.
+    let l = listed_fixture().await;
+    let pay = l.r.listing().payment_address.unwrap();
+    let step = other_devices_step(&l, 3_000_000, NAME_VALUE, &pay);
+    mark_with(&l, &step, &pay);
+    let mut foreign: Value =
+        serde_json::from_str(&l.r.listing().foreign_step_json.unwrap()).unwrap();
+    foreign["signature"] = hex::encode(&step.signature[..64]).into();
+    with_db(&l.r.app, |c| {
+        c.execute(
+            "UPDATE shakedex_listings SET foreign_step_json = ?1",
+            [foreign.to_string()],
+        )
+        .unwrap();
+    });
+    let before = l.r.listing();
+    let e = err_text(manage_here(&l).await.expect_err("short signature"));
     assert!(e.contains(TAKE_OVER_NOT_SIGNED), "{e}");
     assert_not_taken_over(&l, &before);
 
@@ -9942,12 +10054,24 @@ async fn finalize_cancel_cannot_check_a_reply_missing_a_field() {
     let lockup = i64::from(Network::Regtest.name_params().transfer_lockup);
     let tip = LISTED_TIP + lockup - 1;
     type Change = fn(&mut Value, &mut Value);
-    let cases: [(Change, &str); 5] = [
+    let cases: [(Change, &str); 7] = [
         (
             |coin, _| {
                 coin.as_object_mut().unwrap().remove("address");
             },
             "the cancel transfer's address or covenant",
+        ),
+        (
+            |coin, _| {
+                coin["covenant"]["items"][1] = "zz".into();
+            },
+            "a readable name height in the cancel's transfer",
+        ),
+        (
+            |_, info| {
+                info["info"].as_object_mut().unwrap().remove("transfer");
+            },
+            "the cancel transfer's block",
         ),
         (
             |_, info| {
@@ -9999,6 +10123,67 @@ async fn finalize_cancel_cannot_check_a_reply_missing_a_field() {
         );
         assert_no_cancel_finalize(&l);
     }
+}
+
+/// R28, fail closed: a node that does not report its tip leaves the lockup
+/// uncounted: "could not check", and nothing is written.
+#[tokio::test]
+async fn finalize_cancel_cannot_check_without_the_tip() {
+    let lockup = i64::from(Network::Regtest.name_params().transfer_lockup);
+    let tip = LISTED_TIP + lockup - 1;
+    let (mut l, c) = cancel_mined_fixture(LISTED_TIP, tip, None).await;
+    let to = l.r.listing().cancel_address.unwrap();
+    let coin = transfer_at_lock(&c, &to, LISTED_TIP);
+    let mut info = name_info(RENEWAL, 0, &c);
+    info["info"]["transfer"] = LISTED_TIP.into();
+    l.node(tip, Some(LISTED_MTP), info, vec![(c, 0, Some(coin))])
+        .await;
+    // `node` mocks `getblockchaininfo` first: hsd's error in its place.
+    l.r.mocks.remove(0).remove_async().await;
+    let m =
+        l.r.node
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::PartialJson(
+                json!({ "method": "getblockchaininfo" }),
+            ))
+            .with_status(500)
+            .create_async()
+            .await;
+    l.r.mocks.push(m);
+    let e = finalize_cancel(&l.r.app.state(), &l.r.listing_id, None)
+        .await
+        .expect_err("no tip");
+    assert!(
+        matches!(&e, crate::error::AppError::Rpc(m)
+            if m.starts_with("node did not report its tip (")
+                && m.ends_with("): could not check the cancel")),
+        "{e:?}"
+    );
+    assert_no_cancel_finalize(&l);
+}
+
+/// R28, fail closed: a cancel coin whose value is no amount is a node
+/// error, and nothing is written.
+#[tokio::test]
+async fn finalize_cancel_refuses_a_cancel_coin_without_an_amount() {
+    let lockup = i64::from(Network::Regtest.name_params().transfer_lockup);
+    let tip = LISTED_TIP + lockup - 1;
+    let (mut l, c) = cancel_mined_fixture(LISTED_TIP, tip, None).await;
+    let to = l.r.listing().cancel_address.unwrap();
+    let mut coin = transfer_at_lock(&c, &to, LISTED_TIP);
+    coin["value"] = (-1).into();
+    let mut info = name_info(RENEWAL, 0, &c);
+    info["info"]["transfer"] = LISTED_TIP.into();
+    l.node(tip, Some(LISTED_MTP), info, vec![(c, 0, Some(coin))])
+        .await;
+    let e = finalize_cancel(&l.r.app.state(), &l.r.listing_id, None)
+        .await
+        .expect_err("no amount");
+    assert!(
+        matches!(&e, crate::error::AppError::Rpc(m) if m == "bad cancel coin value -1"),
+        "{e:?}"
+    );
+    assert_no_cancel_finalize(&l);
 }
 
 /// R28: the FINALIZE out of the lock is stored only while the listing is

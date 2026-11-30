@@ -136,6 +136,7 @@ mod shakedex_lock_key_tests;
 mod shakedex_my_listings_tests;
 mod shakedex_purchase_state_tests;
 mod shakedex_purchase_store_tests;
+mod shakedex_renew_tests;
 mod shakedex_sell_tests;
 mod shakedex_vector_tests;
 mod shakedex_verify_tests;

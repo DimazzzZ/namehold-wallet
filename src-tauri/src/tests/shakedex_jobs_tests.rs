@@ -34,7 +34,7 @@ use crate::tests::mock_node_rpc::{MockNodeRpc, RpcCall};
 use crate::tests::shakedex_cmd_tests::{seed, seeded, PROFILE};
 
 pub(crate) const NET: Network = Network::Main;
-const NAME: &str = "dexjobs";
+pub(crate) const NAME: &str = "dexjobs";
 pub(crate) const LOCK_VALUE: u64 = 1_000_000;
 pub(crate) const PRICE: u64 = 5_000_000;
 pub(crate) const MTP: u64 = 1_790_000_000;
@@ -243,7 +243,7 @@ pub(crate) async fn market() -> ServerGuard {
     mockito::Server::new_async().await
 }
 
-fn client(s: &ServerGuard) -> LearnHnsClient {
+pub(crate) fn client(s: &ServerGuard) -> LearnHnsClient {
     LearnHnsClient::with_base_url(&s.url())
         .unwrap()
         .for_network(NET)
@@ -4834,7 +4834,7 @@ async fn a_listing_managed_elsewhere_is_not_read_once_the_sync_lock_is_lost() {
 
 // --- Renewing a listing's market expiry ---------------------------------------
 
-fn renew_app(f: Fx, unlocked: bool) -> tauri::App<tauri::test::MockRuntime> {
+pub(crate) fn renew_app(f: Fx, unlocked: bool) -> tauri::App<tauri::test::MockRuntime> {
     use tauri::test::{mock_builder, mock_context, noop_assets};
     let app = mock_builder()
         .manage(crate::AppState {
@@ -4864,13 +4864,13 @@ fn renew_app(f: Fx, unlocked: bool) -> tauri::App<tauri::test::MockRuntime> {
 }
 
 /// Our copy as the market serves it, with the expiry the market holds.
-fn copy_expiring(f: &Fx, expires_at: u64) -> String {
+pub(crate) fn copy_expiring(f: &Fx, expires_at: u64) -> String {
     let mut copy: serde_json::Value = serde_json::from_str(&our_copy(f)).unwrap();
     copy["expiresAt"] = expires_at.into();
     copy.to_string()
 }
 
-async fn renew(
+pub(crate) async fn renew(
     app: &tauri::App<tauri::test::MockRuntime>,
     s: &ServerGuard,
 ) -> Result<crate::commands::shakedex::ListingSummary, crate::error::AppError> {

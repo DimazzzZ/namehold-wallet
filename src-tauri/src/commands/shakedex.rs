@@ -4757,4 +4757,21 @@ mod tests {
             "{e}"
         );
     }
+
+    /// A stored step whose lock time is past R3's 40 bits reads as an
+    /// unreadable price at any median time, never as a price.
+    #[test]
+    fn listing_prices_of_a_step_past_40_bits_is_unreadable() {
+        let steps = [sell::StoredStep {
+            price: 5_000_000,
+            lock_time: 1 << 41,
+            signature: "00".repeat(65),
+        }];
+        match listing_prices(&steps, Some(&Ok(1_790_000_000))) {
+            ListingPrices::Unreadable { reason } => {
+                assert!(reason.contains("lock time"), "{reason}")
+            }
+            other => panic!("not unreadable: {other:?}"),
+        }
+    }
 }
