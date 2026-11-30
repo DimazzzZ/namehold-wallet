@@ -173,6 +173,37 @@ async fn read_balance_falls_back_to_cached_when_no_addresses() {
     assert_eq!(val["confirmed"], serde_json::json!(500_000));
 }
 
+/// With an explorer for the network but no derived address yet, the balance
+/// read derives the receive and change windows from the profile's xpub. An
+/// xpub that does not parse derives nothing: the explorer is not asked about
+/// an empty address list, and the cached balance is returned.
+#[tokio::test]
+async fn read_balance_with_an_unreadable_xpub_and_no_addresses_reads_the_cache() {
+    let mut server = mockito::Server::new_async().await;
+    let any = server
+        .mock("GET", mockito::Matcher::Any)
+        .expect(0)
+        .create_async()
+        .await;
+    let conn = empty_db();
+    add_profile(&conn, "P1", "mainnet");
+    db::queries::set_active_profile(&conn, "P1").unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+
+    let app = app_with(conn);
+    let val = read_balance(app.state(), None).await.unwrap();
+    assert_eq!(
+        val,
+        json!({"confirmed":0,"unconfirmed":0,"locked_confirmed":0,"locked_unconfirmed":0})
+    );
+    any.assert_async().await;
+    let state = app.state::<AppState>();
+    let conn = state.db.lock().unwrap();
+    assert!(db::queries::get_profile_addresses(&conn, "P1")
+        .unwrap()
+        .is_empty());
+}
+
 // ---------------------------------------------------------------------------
 // read_names — no profile returns empty array
 // ---------------------------------------------------------------------------
