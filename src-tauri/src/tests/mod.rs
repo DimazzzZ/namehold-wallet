@@ -92,6 +92,7 @@ mod paid_swaps_cmd_tests;
 mod protected_settings_rows_tests;
 mod protected_settings_tests;
 mod provider_hnsfans_tests;
+mod query_bid_record_tests;
 mod query_extra_tests;
 mod query_tests;
 mod read_cmd_tests;
