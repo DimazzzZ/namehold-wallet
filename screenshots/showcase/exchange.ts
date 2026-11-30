@@ -53,6 +53,7 @@ function offer(
   maxHns: number,
   makerKey: string,
   own = false,
+  total: { total: number; left: number } | null = null,
 ): OfferRow {
   return {
     id: id.repeat(64).slice(0, 64),
@@ -67,10 +68,17 @@ function offer(
     // A Nostr offer event lives 5 minutes and is renewed every minute.
     expiresAt: secs(now) + 4 * MINUTE,
     live: true,
+    // A total is kept on the maker's device only, so only an own offer has one.
+    totalHns: total ? String(total.total) : null,
+    leftHns: total ? String(total.left) : null,
   };
 }
 
-const ownOffer = (now: Date) => offer(now, "a4", "sell", "10.4", 5_000, 50_000, "7c21e9d0", true);
+const ownOffer = (now: Date) =>
+  offer(now, "a4", "sell", "10.4", 5_000, 50_000, "7c21e9d0", true, {
+    total: 200_000,
+    left: 150_000,
+  });
 
 export function exchangeOverview(): ExchangeOverview {
   return {
