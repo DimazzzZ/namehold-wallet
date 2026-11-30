@@ -4095,3 +4095,7 @@ async fn keep_listed(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/shakedex_jobs_private_tests.rs"]
+mod private_tests;
