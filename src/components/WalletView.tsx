@@ -27,7 +27,6 @@ import { useStartHsd } from "../queries/node";
 import { useSyncTriggerStore } from "../stores/syncTrigger";
 import { displayName } from "../lib/idn";
 import { useOpenName } from "../hooks/useOpenName";
-import { BlockInfoModal } from "./BlockInfoModal";
 import { RecentActivityCard } from "./activity/RecentActivityCard";
 import { useSignerToggle } from "../hooks/useSignerToggle";
 import { useNameBatchActions } from "../hooks/useNameBatchActions";
@@ -49,7 +48,7 @@ import { PageHeader } from "./ui/PageHeader";
 import { formatHns, formatHnsShort, isLikelyHnsAddress, hnsAddressPrefix } from "../lib/utils";
 import { doosToHnsDigits, parseHnsAmount } from "../lib/hnsAmount";
 import { mapError, unwrapStaged } from "../lib/errors";
-import { explorerCoversNetwork, GITHUB_REPO_URL, openExternal } from "../lib/openExternal";
+import { GITHUB_REPO_URL, openExternal } from "../lib/openExternal";
 import { useUiStore } from "../stores/ui";
 import type { TxDraftSummary } from "../types";
 import { subscribeAction } from "../lib/actionBus";
@@ -109,7 +108,6 @@ export function WalletView() {
   // path never navigates). Reset whenever the callout is re-attempted.
   const [startNodeFailed, setStartNodeFailed] = useState(false);
   const navigate = useNavigate();
-  const [infoBlock, setInfoBlock] = useState<number | null>(null);
   // Ledger wallets don't use the local signer session — the device signs on
   // demand. Treat them as "unlocked" so the send/action flow doesn't try to
   // prompt for a passphrase that doesn't exist.
@@ -682,15 +680,6 @@ export function WalletView() {
       />
 
       <RecentActivityCard onNameClick={(name) => openNamePage(name)} />
-
-      {infoBlock != null && (
-        <BlockInfoModal
-          height={infoBlock}
-          open={infoBlock != null}
-          onClose={() => setInfoBlock(null)}
-          isMainnet={explorerCoversNetwork(profile.network)}
-        />
-      )}
 
       <ReceiveDialog open={receiveOpen} onClose={() => setReceiveOpen(false)} profile={profile} />
 
