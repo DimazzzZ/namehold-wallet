@@ -163,3 +163,27 @@ fn an_hsd_program_on_a_network_share_is_refused_before_it_is_looked_up() {
     let e = validate_hsd_path("//fileserver/share/hsd").unwrap_err();
     assert!(e.to_string().contains("is a network path"), "{e}");
 }
+
+/// A wallet with no node URL stored talks to the built-in default, this
+/// machine: pointing it at another host sends the stored key there (warned),
+/// another port of this machine does not.
+#[test]
+fn without_a_stored_node_url_the_key_warning_starts_from_this_machine() {
+    let stored = HashMap::from([("node_rpc_api_key".to_owned(), "stored-key".to_owned())]);
+    let v = confirmation_rows(
+        &[change("node_rpc_url", "", "https://node.example")],
+        &stored,
+    );
+    let rows = v["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{v}");
+    assert_eq!(
+        rows[1]["value"],
+        "Your node API key will be sent to node.example."
+    );
+
+    let v = confirmation_rows(
+        &[change("node_rpc_url", "", "http://127.0.0.1:5000")],
+        &stored,
+    );
+    assert_eq!(v["rows"].as_array().unwrap().len(), 1, "{v}");
+}
