@@ -1283,8 +1283,8 @@ pub async fn exchange_commit(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn buyer_commit(
-    app: &tauri::AppHandle,
+async fn buyer_commit<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
     state: &State<'_, AppState>,
     ctx: &Ctx,
     mut t: Trade,
@@ -1428,8 +1428,8 @@ async fn announce(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn seller_commit(
-    app: &tauri::AppHandle,
+async fn seller_commit<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
     state: &State<'_, AppState>,
     ctx: &Ctx,
     mut t: Trade,
@@ -1587,3 +1587,7 @@ async fn seller_commit(
     .await;
     Ok(trade_row(&t))
 }
+
+#[cfg(test)]
+#[path = "../tests/exchange_private_tests.rs"]
+mod private_tests;

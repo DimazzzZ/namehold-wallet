@@ -21,13 +21,13 @@ use crate::noncustodial::sync::{COV_FINALIZE, COV_TRANSFER};
 use crate::tests::mock_node_rpc::{MockNodeRpc, RpcCall};
 use crate::tests::shakedex_cmd_tests::{seed, seeded, PROFILE};
 
-const NET: Network = Network::Regtest;
-const NAME: &str = "dexstate";
-const NAME_HEIGHT: u32 = 50;
-const TIP: i64 = 3_000;
-const PRICE: i64 = 5_000_000;
+pub(crate) const NET: Network = Network::Regtest;
+pub(crate) const NAME: &str = "dexstate";
+pub(crate) const NAME_HEIGHT: u32 = 50;
+pub(crate) const TIP: i64 = 3_000;
+pub(crate) const PRICE: i64 = 5_000_000;
 
-fn txid(byte: &str) -> String {
+pub(crate) fn txid(byte: &str) -> String {
     byte.repeat(32)
 }
 
@@ -35,19 +35,19 @@ fn txid(byte: &str) -> String {
 /// `(f1…, 0)` at the lock address of the seed's key for NAME, its lock
 /// TRANSFER `e1…`, a confirmed FINALIZE draft, a listing file, and reserved
 /// payment and cancel addresses of ours.
-struct Fx {
-    conn: Connection,
-    id: String,
-    lock: String,
-    lock_txid: String,
-    lock_vout: u32,
-    transfer_txid: String,
-    payment: String,
-    cancel: String,
-    buyer: String,
+pub(crate) struct Fx {
+    pub(crate) conn: Connection,
+    pub(crate) id: String,
+    pub(crate) lock: String,
+    pub(crate) lock_txid: String,
+    pub(crate) lock_vout: u32,
+    pub(crate) transfer_txid: String,
+    pub(crate) payment: String,
+    pub(crate) cancel: String,
+    pub(crate) buyer: String,
 }
 
-fn fx(state: ListingState) -> Fx {
+pub(crate) fn fx(state: ListingState) -> Fx {
     let conn = seeded("regtest", "mnemonic_hot", "http://127.0.0.1:9");
     let payment = derivation::reserve_receive_address(&conn, PROFILE).unwrap();
     let cancel = derivation::reserve_receive_address(&conn, PROFILE).unwrap();
@@ -117,7 +117,7 @@ fn fx(state: ListingState) -> Fx {
     }
 }
 
-fn listing(fx: &Fx) -> ShakedexListing {
+pub(crate) fn listing(fx: &Fx) -> ShakedexListing {
     queries::get_shakedex_listing(&fx.conn, &fx.id)
         .unwrap()
         .unwrap()
@@ -135,7 +135,7 @@ fn set_state(fx: &Fx, state: ListingState) {
 /// Our coin of `txid` at the payment address, as the wallet's sync records
 /// it: `height` -1 while it is in the mempool; `spent` once a later sync no
 /// longer finds it.
-fn paid(fx: &Fx, txid: &str, vout: u32, height: i64, spent: bool) {
+pub(crate) fn paid(fx: &Fx, txid: &str, vout: u32, height: i64, spent: bool) {
     fx.conn
         .execute(
             "INSERT OR REPLACE INTO tracked_utxos
@@ -1286,16 +1286,16 @@ fn after_lock_job_rechecks_sold_listings_only_within_the_window() {
     );
 }
 
-fn name_hash() -> String {
+pub(crate) fn name_hash() -> String {
     hex::encode(names::hash_name(NAME).unwrap())
 }
 
-fn height_item(h: u32) -> String {
+pub(crate) fn height_item(h: u32) -> String {
     hex::encode(h.to_le_bytes())
 }
 
 /// A coin as hsd's `GET /coin` sends it.
-fn coin(
+pub(crate) fn coin(
     txid: &str,
     vout: u32,
     address: &str,
@@ -1324,7 +1324,7 @@ fn lock_coin(f: &Fx, height: i64) -> NodeCoin {
 }
 
 /// Output 0 of `txid`: a TRANSFER of NAME at our lock committing to `to`.
-fn transfer_out_of_lock(f: &Fx, txid: &str, to: &str, height: i64) -> NodeCoin {
+pub(crate) fn transfer_out_of_lock(f: &Fx, txid: &str, to: &str, height: i64) -> NodeCoin {
     let (v, h) = address::decode(NET, to).unwrap();
     coin(
         txid,
@@ -1342,7 +1342,7 @@ fn transfer_out_of_lock(f: &Fx, txid: &str, to: &str, height: i64) -> NodeCoin {
 }
 
 /// `getnameinfo` with `owner` the name's owner outpoint.
-fn info(owner: (&str, u32)) -> Value {
+pub(crate) fn info(owner: (&str, u32)) -> Value {
     json!({ "info": {
         "name": NAME, "state": "CLOSED", "height": NAME_HEIGHT, "renewal": 1_000,
         "renewals": 0, "claimed": 0, "weak": false, "transfer": 0, "revoked": 0,
@@ -1353,7 +1353,7 @@ fn info(owner: (&str, u32)) -> Value {
 /// The purchase `txid` as hsd's `GET /tx` sends it (`height` -1 in the
 /// mempool): input 0 our lock coin, output 0 the TRANSFER at the lock
 /// committing to the buyer, output 1 change, output 2 the price to `pay`.
-fn purchase_rest(f: &Fx, txid: &str, height: i64, pay: &str) -> Value {
+pub(crate) fn purchase_rest(f: &Fx, txid: &str, height: i64, pay: &str) -> Value {
     let (_, h) = address::decode(NET, &f.buyer).unwrap();
     json!({
         "hash": txid, "height": height, "hex": "00",
@@ -1373,7 +1373,7 @@ fn purchase_rest(f: &Fx, txid: &str, height: i64, pay: &str) -> Value {
 
 /// A node answering `info`, `GET /coin` from `coins` (hsd's empty 404 for
 /// any other outpoint), and `GET /tx` with `tx` (`null`: hsd's not-found).
-fn node(info: Value, coins: Vec<NodeCoin>, tx: Value) -> MockNodeRpc {
+pub(crate) fn node(info: Value, coins: Vec<NodeCoin>, tx: Value) -> MockNodeRpc {
     MockNodeRpc::new()
         .with_name_info(info)
         .with_tx_by_hash(tx)
@@ -1386,7 +1386,7 @@ fn node(info: Value, coins: Vec<NodeCoin>, tx: Value) -> MockNodeRpc {
 }
 
 /// Run the listing step's body on the fixture's database; it sends nothing.
-async fn run(f: &Fx, rpc: &MockNodeRpc) {
+pub(crate) async fn run(f: &Fx, rpc: &MockNodeRpc) {
     crate::shakedex_jobs::refresh_listings_with_client(&f.conn, rpc, PROFILE)
         .await
         .expect("listing step runs");
@@ -1758,7 +1758,7 @@ async fn payment_alone_is_not_sold() {
 
 /// hsd's `getblock <hash> true true` holding the one transaction `rest`
 /// (hsd's `GET /tx` shape), at `height`.
-fn block_with(rest: &Value, height: i64) -> Value {
+pub(crate) fn block_with(rest: &Value, height: i64) -> Value {
     let vin: Vec<_> = rest["inputs"]
         .as_array()
         .unwrap()
@@ -2719,7 +2719,7 @@ async fn dead_cancel_returns_the_listing() {
 /// `transfer` with the lock script's FINALIZE witness `[lockScript]`,
 /// output 0 the FINALIZE of NAME at `to` (hsd's items: name hash, height,
 /// raw name, flags, claimed, renewals, block hash).
-fn home_rest(txid: &str, transfer: (&str, u32), to: &str, height: i64) -> Value {
+pub(crate) fn home_rest(txid: &str, transfer: (&str, u32), to: &str, height: i64) -> Value {
     json!({
         "hash": txid, "height": height, "hex": "00",
         "inputs": [
@@ -2881,7 +2881,7 @@ fn tip_at(tip: i64) -> crate::noncustodial::rpc::BlockchainInfo {
 }
 
 /// The fixture cancelled: its cancel `c1…:0` mined, CancelAwaitingFinalize.
-fn cancel_mined_at(f: &Fx) -> (String, u32) {
+pub(crate) fn cancel_mined_at(f: &Fx) -> (String, u32) {
     let c1 = txid("c1");
     assert_eq!(
         queries::mark_listing_cancel_mined(&f.conn, &f.id, (&c1, 0), (&f.lock_txid, f.lock_vout))

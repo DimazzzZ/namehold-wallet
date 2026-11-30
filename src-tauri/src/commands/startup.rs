@@ -185,6 +185,7 @@ fn current_version(state: &StartupState) -> String {
 /// Run the pending migrations on a thread of their own, then finish setup on
 /// the main thread. Does nothing while a run is going or once the app is
 /// ready, so a second call (a retry clicked twice) is harmless.
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub fn spawn_migrations(app: AppHandle, db_path: PathBuf) {
     if !app.state::<StartupState>().begin() {
         return;
@@ -231,6 +232,7 @@ pub fn startup_status(state: State<'_, StartupState>) -> StartupStatus {
 }
 
 /// Try the database update again after it failed.
+#[cfg_attr(coverage_nightly, coverage(off))]
 #[tauri::command]
 pub fn retry_startup(app: AppHandle) {
     let path = crate::db_file_path(&app);
@@ -308,5 +310,53 @@ mod tests {
         ));
         drop(conn);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_step_reported_outside_a_run_changes_nothing() {
+        let state = StartupState::default();
+        state.step(1, 2, "042", 1000);
+        assert_eq!(state.status(), StartupStatus::Starting);
+        state.set_ready();
+        state.step(1, 2, "042", 1000);
+        assert_eq!(state.status(), StartupStatus::Ready);
+    }
+
+    #[test]
+    fn a_failure_names_the_running_migration_and_none_outside_a_run() {
+        let state = StartupState::default();
+        assert_eq!(current_version(&state), "");
+        assert!(state.begin());
+        state.step(2, 3, "043", 0);
+        assert_eq!(current_version(&state), "043");
+        state.set_failed("x");
+        assert_eq!(current_version(&state), "");
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_database_fails_the_update() {
+        let dir = crate::tests::command_helpers::TempDir::new();
+        let path = dir.path().join("portfolio.db");
+        std::fs::write(&path, vec![b'x'; 4096]).unwrap();
+        let state = StartupState::default();
+        let e = migrate(&state, &path).unwrap_err();
+        assert!(e.contains("not a database"), "{e}");
+    }
+
+    #[test]
+    fn the_window_reads_the_status_through_the_command() {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        let app = mock_builder()
+            .manage(StartupState::default())
+            .build(mock_context(noop_assets()))
+            .expect("mock app");
+        assert_eq!(startup_status(app.state()), StartupStatus::Starting);
+        app.state::<StartupState>().set_failed("disk full");
+        assert_eq!(
+            startup_status(app.state()),
+            StartupStatus::Failed {
+                error: "disk full".into()
+            }
+        );
     }
 }

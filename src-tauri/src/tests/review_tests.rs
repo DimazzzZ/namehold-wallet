@@ -378,3 +378,268 @@ fn a_plan_acting_on_no_name_is_refused() {
     let err = covenant_rows(&claims("renew", &n, None), &p, &no_bids).unwrap_err();
     assert!(err.to_string().contains("acts on no name"), "{err}");
 }
+
+#[test]
+fn a_transfer_covenant_of_the_wrong_shape_is_refused() {
+    let good = out(1, &addr(9), &transfer_to("alice", 7));
+    let mut three = good.clone();
+    three.covenant_items_hex.pop();
+    let mut version_not_hex = good.clone();
+    version_not_hex.covenant_items_hex[2] = "zz".into();
+    let mut hash_not_hex = good.clone();
+    hash_not_hex.covenant_items_hex[3] = "zz".into();
+    let cases = [
+        (three, "four covenant items"),
+        (version_not_hex, "version not hex"),
+        (hash_not_hex, "hash not hex"),
+        (
+            out(
+                1,
+                &addr(9),
+                &covenants::transfer(&nh("alice"), 100, 0, &[7; 25]),
+            ),
+            "a length no address has",
+        ),
+    ];
+    for (o, want) in cases {
+        let err = transfer_recipient(Network::Main, &o).unwrap_err();
+        assert!(err.to_string().contains(want), "{err}");
+    }
+}
+
+#[test]
+fn a_batch_reveal_of_two_bids_on_one_name_shows_the_name_once_and_the_total() {
+    let p = plan(
+        vec![
+            input(1, 2_000_000),
+            input(2, 3_000_000),
+            input(3, 1_000_000),
+        ],
+        vec![
+            out(
+                2_000_000,
+                &addr(9),
+                &covenants::reveal(&nh("alice"), 100, &[1; 32]),
+            ),
+            out(
+                3_000_000,
+                &addr(9),
+                &covenants::reveal(&nh("alice"), 100, &[2; 32]),
+            ),
+            plain(990_000, &addr(8)),
+        ],
+    );
+    let n = names(&["alice"]);
+    let rows = covenant_rows(&claims("batch-reveal", &n, None), &p, &no_bids).unwrap();
+    assert_eq!(value(&rows, "Action"), Some("Reveal bid"));
+    assert_eq!(value(&rows, "Name"), Some("alice"));
+    assert_eq!(value(&rows, "Reveals"), Some("5.000000 HNS"));
+    assert_eq!(value(&rows, "Reclaims"), None);
+}
+
+#[test]
+fn a_redeem_shows_what_it_reclaims() {
+    let p = plan(
+        vec![input(1, 4_000_000), input(2, 1_000_000)],
+        vec![
+            out(4_000_000, &addr(9), &covenants::redeem(&nh("alice"), 100)),
+            plain(990_000, &addr(8)),
+        ],
+    );
+    let n = names(&["alice"]);
+    let rows = covenant_rows(&claims("redeem", &n, None), &p, &no_bids).unwrap();
+    assert_eq!(value(&rows, "Reclaims"), Some("4.000000 HNS"));
+    assert_eq!(value(&rows, "Reveals"), None);
+}
+
+#[test]
+fn an_update_shows_only_its_name_fee_and_txid() {
+    let p = plan(
+        vec![input(1, 1), input(2, 1_000_000)],
+        vec![
+            out(1, &addr(9), &covenants::update(&nh("alice"), 100, &[0])),
+            plain(990_000, &addr(8)),
+        ],
+    );
+    let n = names(&["alice"]);
+    let rows = covenant_rows(&claims("update", &n, None), &p, &no_bids).unwrap();
+    let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
+    assert_eq!(labels, ["Action", "Name", "Fee", "Txid"]);
+    assert_eq!(value(&rows, "Fee"), Some("0.010000 HNS"));
+}
+
+#[test]
+fn a_batch_bid_lists_each_recorded_bid_and_the_total_lockup() {
+    let (na, nb) = ([5u8; 32], [6u8; 32]);
+    let blind_a = compute_blind(1_000_000, &na);
+    let blind_b = compute_blind(2_500_000, &nb);
+    let p = plan(
+        vec![input(1, 10_000_000)],
+        vec![
+            out(
+                2_000_000,
+                &addr(9),
+                &covenants::bid(&nh("alice"), 100, b"alice", &blind_a),
+            ),
+            out(
+                3_000_000,
+                &addr(9),
+                &covenants::bid(&nh("bob"), 100, b"bob", &blind_b),
+            ),
+            plain(4_990_000, &addr(8)),
+        ],
+    );
+    let rec = |blind: &str| {
+        if blind == hex::encode(blind_a) {
+            Some(BidOnRecord {
+                value: 1_000_000,
+                nonce: na,
+            })
+        } else if blind == hex::encode(blind_b) {
+            Some(BidOnRecord {
+                value: 2_500_000,
+                nonce: nb,
+            })
+        } else {
+            None
+        }
+    };
+    let n = names(&["alice", "bob"]);
+    let rows = covenant_rows(&claims("batch-bid", &n, None), &p, &rec).unwrap();
+    assert_eq!(
+        value(&rows, "Bids (2)"),
+        Some("alice 1.000000 HNS, bob 2.500000 HNS")
+    );
+    assert_eq!(value(&rows, "Bid"), None);
+    assert_eq!(value(&rows, "Locked until reveal"), Some("5.000000 HNS"));
+    assert_eq!(
+        rows.iter()
+            .filter(|r| r.label == "Warning" && r.value == BID_REVEAL_WARNING)
+            .count(),
+        1,
+        "one reveal warning for the whole batch"
+    );
+}
+
+#[test]
+fn every_draft_action_has_its_window_title() {
+    use crate::noncustodial::review::action_label;
+    for (action, title) in [
+        ("open", "Open an auction"),
+        ("bid", "Bid"),
+        ("batch-bid", "Bid"),
+        ("reveal", "Reveal bid"),
+        ("batch-reveal", "Reveal bid"),
+        ("redeem", "Reclaim a losing bid"),
+        ("batch-redeem", "Reclaim a losing bid"),
+        ("register", "Register name"),
+        ("update", "Update DNS records"),
+        ("renew", "Renew"),
+        ("batch-renew", "Renew"),
+        ("transfer", "Transfer to another wallet"),
+        ("batch-transfer", "Transfer to another wallet"),
+        ("finalize", "Finalize transfer"),
+        ("batch-finalize", "Finalize transfer"),
+        ("cancel", "Cancel transfer"),
+        ("revoke", "Revoke name (burns it)"),
+        ("swap", "Name action: swap"),
+    ] {
+        assert_eq!(action_label(action), title, "{action}");
+    }
+}
+
+#[test]
+fn a_plan_whose_values_overflow_is_refused() {
+    let ins = plan(
+        vec![input(1, u64::MAX), input(2, 1)],
+        vec![
+            out(1, &addr(9), &transfer_to("alice", 7)),
+            plain(1, &addr(8)),
+        ],
+    );
+    assert!(plan_fee(&ins)
+        .unwrap_err()
+        .to_string()
+        .contains("input values overflow"));
+    let outs = plan(
+        vec![input(1, 5)],
+        vec![
+            out(u64::MAX, &addr(9), &transfer_to("alice", 7)),
+            plain(1, &addr(8)),
+        ],
+    );
+    assert!(plan_fee(&outs)
+        .unwrap_err()
+        .to_string()
+        .contains("output values overflow"));
+    // The window refuses it too rather than show a fee.
+    let n = names(&["alice"]);
+    assert!(covenant_rows(&claims("transfer", &n, None), &outs, &no_bids).is_err());
+}
+
+#[test]
+fn a_draft_that_cannot_be_shown_truthfully_is_refused() {
+    let n = names(&["alice"]);
+    let transfer = || {
+        plan(
+            vec![input(1, 1), input(2, 5_000_000)],
+            vec![
+                out(1, &addr(9), &transfer_to("alice", 7)),
+                plain(4_990_000, &addr(8)),
+            ],
+        )
+    };
+    let mut unknown_network = transfer();
+    unknown_network.network = "dogecoin".into();
+    let mut no_name_hash = transfer();
+    no_name_hash.outputs[0].covenant_items_hex.clear();
+    let mut bad_transfer = transfer();
+    bad_transfer.outputs[0].covenant_items_hex.pop();
+    let mut bad_address = transfer();
+    bad_address.outputs[1].address = "not an address".into();
+    let mut bid = bid_plan(2_000_000, 5_000_000, [5; 32]);
+    bid.outputs[0].covenant_items_hex.truncate(3);
+    let cases = [
+        (unknown_network, "unknown network"),
+        (no_name_hash, "without its name hash"),
+        (bad_transfer, "four covenant items"),
+        (bid, "a BID without its blind"),
+    ];
+    for (p, want) in cases {
+        let action = if want.contains("BID") {
+            "bid"
+        } else {
+            "transfer"
+        };
+        let err = covenant_rows(&claims(action, &n, None), &p, &no_bids).unwrap_err();
+        assert!(err.to_string().contains(want), "{want}: {err}");
+    }
+    // A plan no transaction can be rebuilt from has no txid to show.
+    assert!(covenant_rows(&claims("transfer", &n, None), &bad_address, &no_bids).is_err());
+    // A name that is not a valid name is never shown.
+    let bad = names(&["Not A Name!"]);
+    let err = covenant_rows(&claims("transfer", &bad, None), &transfer(), &no_bids).unwrap_err();
+    assert!(err.to_string().contains("an invalid name"), "{err}");
+}
+
+#[test]
+fn the_drafts_own_warnings_are_shown_after_the_rows_computed_from_the_plan() {
+    let p = plan(
+        vec![input(1, 1), input(2, 5_000_000)],
+        vec![
+            out(1, &addr(9), &transfer_to("alice", 7)),
+            plain(4_990_000, &addr(8)),
+        ],
+    );
+    let n = names(&["alice"]);
+    let warnings = vec!["first".to_string(), "second".to_string()];
+    let mut c = claims("transfer", &n, None);
+    c.warnings = &warnings;
+    let rows = covenant_rows(&c, &p, &no_bids).unwrap();
+    let tail: Vec<&str> = rows[rows.len() - 2..]
+        .iter()
+        .map(|r| r.value.as_str())
+        .collect();
+    assert_eq!(tail, ["first", "second"]);
+    assert!(rows[rows.len() - 2..].iter().all(|r| r.label == "Warning"));
+}

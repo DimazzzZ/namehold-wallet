@@ -39,6 +39,7 @@ const MAX_BYTES_PER_RELAY: usize = 4 << 20;
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
+#[cfg_attr(coverage_nightly, coverage(off))]
 fn tls_config() -> Result<Arc<rustls::ClientConfig>, AppError> {
     static CONFIG: OnceLock<Result<Arc<rustls::ClientConfig>, String>> = OnceLock::new();
     CONFIG

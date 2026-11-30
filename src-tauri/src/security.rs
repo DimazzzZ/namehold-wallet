@@ -137,6 +137,7 @@ pub(crate) fn navigation_allowed(url: &url::Url, dev: bool) -> bool {
 }
 
 /// Holds every webview of the app to [`navigation_allowed`].
+#[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("navigation-guard")
         .on_navigation(|_, url| {
@@ -193,6 +194,17 @@ mod tests {
     #[test]
     fn the_app_installs_the_navigation_guard() {
         assert!(include_str!("lib.rs").contains(".plugin(security::navigation_guard())"));
+    }
+
+    /// The guard builds as a plugin an app takes. Its navigation hook runs
+    /// only in a real webview; the rule it applies is the test above.
+    #[test]
+    fn the_navigation_guard_plugs_into_an_app() {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        let app = mock_builder()
+            .plugin(navigation_guard())
+            .build(mock_context(noop_assets()));
+        assert!(app.is_ok());
     }
 
     /// The hard limit too: a soft limit alone a process can raise back.

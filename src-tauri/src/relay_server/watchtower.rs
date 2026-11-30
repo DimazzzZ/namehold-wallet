@@ -153,12 +153,8 @@ pub async fn tick(
         .await;
         out.errors.extend(report.errors);
         out.sent = report.sent;
-        out.status = report.step.map(|s| s.status);
-
-        let status_json = match &out.status {
-            Some(s) => Some(serde_json::to_string(s)?),
-            None => None,
-        };
+        let status = report.step.status;
+        let status_json = serde_json::to_string(&status)?;
         let sent_json = serde_json::to_string(&h.sent)?;
         let last_error = (!out.errors.is_empty()).then(|| out.errors.join("; "));
         {
@@ -167,18 +163,15 @@ pub async fn tick(
                 &c,
                 &row.id,
                 &JobUpdate {
-                    status_json: status_json.as_deref(),
+                    status_json: Some(&status_json),
                     sent_json: &sent_json,
-                    // A step that decided nothing leaves the job as it was.
-                    finished: match &out.status {
-                        Some(s) => s.is_terminal(),
-                        None => row.finished_at.is_some(),
-                    },
+                    finished: status.is_terminal(),
                     last_error: last_error.as_deref(),
                 },
                 now,
             )?;
         }
+        out.status = Some(status);
         outcomes.push(out);
     }
     Ok(outcomes)

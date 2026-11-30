@@ -134,8 +134,8 @@ fn no_command_calls_load_ctx_while_holding_the_db_lock() {
 fn each_commit_rechecks_its_deadline_after_the_window_and_before_storing() {
     let src = include_str!("../commands/exchange.rs");
     for (name, deadline) in [
-        ("async fn buyer_commit(", "> terms.buyer_fund_deadline"),
-        ("async fn seller_commit(", "> terms.seller_fund_deadline"),
+        ("async fn buyer_commit<", "> terms.buyer_fund_deadline"),
+        ("async fn seller_commit<", "> terms.seller_fund_deadline"),
     ] {
         let body = &src[src.find(name).unwrap()..];
         let window = body.find("confirm_rows(").unwrap();
