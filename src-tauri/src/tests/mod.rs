@@ -126,6 +126,7 @@ mod speed_up_cmd_tests;
 mod speed_up_tests;
 mod sync_race_tests;
 mod sync_spv_tests;
+mod tx_fee_rate_tests;
 mod tx_lifecycle_tests;
 mod update_notify_cmd_tests;
 mod wallet_delete_tests;
