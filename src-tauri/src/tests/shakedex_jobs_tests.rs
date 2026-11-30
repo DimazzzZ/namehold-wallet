@@ -33,25 +33,25 @@ use crate::tests::learnhns_tests::{
 use crate::tests::mock_node_rpc::{MockNodeRpc, RpcCall};
 use crate::tests::shakedex_cmd_tests::{seed, seeded, PROFILE};
 
-const NET: Network = Network::Main;
+pub(crate) const NET: Network = Network::Main;
 const NAME: &str = "dexjobs";
-const LOCK_VALUE: u64 = 1_000_000;
-const PRICE: u64 = 5_000_000;
-const MTP: u64 = 1_790_000_000;
+pub(crate) const LOCK_VALUE: u64 = 1_000_000;
+pub(crate) const PRICE: u64 = 5_000_000;
+pub(crate) const MTP: u64 = 1_790_000_000;
 /// The job's wall clock: ten minutes past the node's median time.
-const NOW: i64 = 1_790_000_600;
+pub(crate) const NOW: i64 = 1_790_000_600;
 const TIP: i64 = 400_000;
 
-fn txid(b: &str) -> String {
+pub(crate) fn txid(b: &str) -> String {
     b.repeat(32)
 }
 
-struct Fx {
-    conn: Connection,
-    id: String,
-    key: LockKey,
-    lock: String,
-    payment: String,
+pub(crate) struct Fx {
+    pub(crate) conn: Connection,
+    pub(crate) id: String,
+    pub(crate) key: LockKey,
+    pub(crate) lock: String,
+    pub(crate) payment: String,
 }
 
 /// A mainnet profile with one listing of NAME in `state`, `publish` as
@@ -60,7 +60,7 @@ struct Fx {
 /// that coin worth LOCK_VALUE (lock time MTP − 512) paying a reserved
 /// address of ours, and the listing file Finalize & sign writes (expiry MTP
 /// + 365 days). Its lock TRANSFER `e1…` was sent (`lockd`, broadcasted).
-fn fx(state: ListingState, publish: bool) -> Fx {
+pub(crate) fn fx(state: ListingState, publish: bool) -> Fx {
     fx_at(state, publish, MTP)
 }
 
@@ -147,7 +147,7 @@ fn fx_at(state: ListingState, publish: bool, mtp: u64) -> Fx {
     }
 }
 
-fn signed_step(key: &LockKey, payment: &str, price: u64, lock_time: u64) -> PriceStep {
+pub(crate) fn signed_step(key: &LockKey, payment: &str, price: u64, lock_time: u64) -> PriceStep {
     let mut lock_txid = [0u8; 32];
     hex::decode_to_slice(txid("f1"), &mut lock_txid).unwrap();
     let t = StepTemplate {
@@ -180,7 +180,12 @@ fn stored(steps: &[PriceStep]) -> String {
     .unwrap()
 }
 
-fn file_of(key: &LockKey, payment: &str, steps: &[PriceStep], expires_at: u64) -> String {
+pub(crate) fn file_of(
+    key: &LockKey,
+    payment: &str,
+    steps: &[PriceStep],
+    expires_at: u64,
+) -> String {
     let mut lock_txid = [0u8; 32];
     hex::decode_to_slice(txid("f1"), &mut lock_txid).unwrap();
     write_listing_file(
@@ -199,7 +204,7 @@ fn file_of(key: &LockKey, payment: &str, steps: &[PriceStep], expires_at: u64) -
     .unwrap()
 }
 
-fn listing(f: &Fx) -> ShakedexListing {
+pub(crate) fn listing(f: &Fx) -> ShakedexListing {
     queries::get_shakedex_listing(&f.conn, &f.id)
         .unwrap()
         .unwrap()
@@ -234,7 +239,7 @@ fn tip() -> BlockchainInfo {
     .unwrap()
 }
 
-async fn market() -> ServerGuard {
+pub(crate) async fn market() -> ServerGuard {
     mockito::Server::new_async().await
 }
 
@@ -267,7 +272,7 @@ fn upload_accepted() -> &'static str {
     )
 }
 
-async fn upload_mock(s: &mut ServerGuard, hits: usize) -> (mockito::Mock, Seen) {
+pub(crate) async fn upload_mock(s: &mut ServerGuard, hits: usize) -> (mockito::Mock, Seen) {
     let (m, seen) = recording(s.mock("POST", "/api/upload-proof"), 201, upload_accepted());
     (m.expect(hits).create_async().await, seen)
 }
@@ -997,7 +1002,7 @@ async fn expiry_refreshed_only_near_its_end_and_only_later() {
 }
 
 /// `f`'s stored file and `expires_at` moved to `at`.
-fn set_expiry(f: &Fx, at: u64) {
+pub(crate) fn set_expiry(f: &Fx, at: u64) {
     let file = crate::noncustodial::shakedex::listing_file::with_expiry(
         listing(f).listing_file_json.as_deref().unwrap(),
         at,
@@ -1155,7 +1160,7 @@ fn rfc3339(secs: i64) -> String {
 
 /// A Listed, published listing the market already took (an upload of it
 /// accepted: accepted and told), due for its hourly check.
-fn listed_on_market(status: MarketStatus) -> Fx {
+pub(crate) fn listed_on_market(status: MarketStatus) -> Fx {
     let f = fx(ListingState::Listed, true);
     f.conn
         .execute(
@@ -1168,15 +1173,15 @@ fn listed_on_market(status: MarketStatus) -> Fx {
 }
 
 /// Our copy, as the market would serve it (the stored file cut to its step).
-fn our_copy(f: &Fx) -> String {
+pub(crate) fn our_copy(f: &Fx) -> String {
     listing_file_market_copy(listing(f).listing_file_json.as_deref().unwrap())
 }
 
-fn listing_file_market_copy(stored: &str) -> String {
+pub(crate) fn listing_file_market_copy(stored: &str) -> String {
     crate::noncustodial::shakedex::listing_file::market_copy(stored, 0, NET).unwrap()
 }
 
-async fn keep(f: &Fx, s: &ServerGuard, now: i64) {
+pub(crate) async fn keep(f: &Fx, s: &ServerGuard, now: i64) {
     keep_listed_with_client(
         &f.conn,
         &node(f, TIP),
@@ -1190,7 +1195,7 @@ async fn keep(f: &Fx, s: &ServerGuard, now: i64) {
 }
 
 /// The market serves `body` (200) as its copy of NAME.
-async fn copy_mock(s: &mut ServerGuard, body: String, hits: usize) -> mockito::Mock {
+pub(crate) async fn copy_mock(s: &mut ServerGuard, body: String, hits: usize) -> mockito::Mock {
     s.mock("GET", format!("/listing/{NAME}/proof.json").as_str())
         .with_body(body)
         .expect(hits)
