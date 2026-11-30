@@ -159,6 +159,10 @@ pub struct OwnOffer {
     pub live: bool,
     pub last_published_at: Option<u64>,
     pub last_error: Option<String>,
+    /// The most this profile trades on the offer over all its trades, in
+    /// doos (None: no total). Kept here only: the relay's offer message does
+    /// not carry it, so other order books never show it.
+    pub total_hns: Option<u64>,
 }
 
 pub fn insert_offer(
@@ -168,8 +172,9 @@ pub fn insert_offer(
     now: u64,
 ) -> Result<(), AppError> {
     conn.execute(
-        "INSERT INTO exchange_offers (id, profile_id, network, side, signed_json, relay_key_hex, state, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'live', ?7)",
+        "INSERT INTO exchange_offers (id, profile_id, network, side, signed_json, relay_key_hex, state, created_at,
+            total_hns)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'live', ?7, ?8)",
         params![
             o.id,
             profile_id,
@@ -177,7 +182,8 @@ pub fn insert_offer(
             side_str(o.side),
             serde_json::to_string(&o.signed).expect("offers serialize"),
             hex::encode(o.relay_key.secret_bytes()),
-            now as i64
+            now as i64,
+            o.total_hns.map(|v| v as i64)
         ],
     )
     .map_err(db)?;
@@ -200,7 +206,8 @@ fn key_from_hex(s: &str) -> Result<secp256k1::SecretKey, AppError> {
 pub fn offers(conn: &Connection, profile_id: &str) -> Result<Vec<OwnOffer>, AppError> {
     let mut st = conn
         .prepare(
-            "SELECT id, network, side, signed_json, relay_key_hex, state, last_published_at, last_error
+            "SELECT id, network, side, signed_json, relay_key_hex, state, last_published_at, last_error,
+                total_hns
              FROM exchange_offers WHERE profile_id = ?1 ORDER BY created_at DESC",
         )
         .map_err(db)?;
@@ -215,12 +222,13 @@ pub fn offers(conn: &Connection, profile_id: &str) -> Result<Vec<OwnOffer>, AppE
                 r.get::<_, String>(5)?,
                 r.get::<_, Option<i64>>(6)?,
                 r.get::<_, Option<String>>(7)?,
+                r.get::<_, Option<i64>>(8)?,
             ))
         })
         .map_err(db)?;
     let mut out = Vec::new();
     for r in rows {
-        let (id, network, side, json, key, state, published, err) = r.map_err(db)?;
+        let (id, network, side, json, key, state, published, err, total) = r.map_err(db)?;
         let signed: SignedOffer = serde_json::from_str(&json).map_err(|_| corrupt("offer json"))?;
         out.push(OwnOffer {
             id,
@@ -235,6 +243,7 @@ pub fn offers(conn: &Connection, profile_id: &str) -> Result<Vec<OwnOffer>, AppE
             live: state == "live",
             last_published_at: published.map(|v| v as u64),
             last_error: err,
+            total_hns: total.map(|v| v as u64),
         });
     }
     Ok(out)

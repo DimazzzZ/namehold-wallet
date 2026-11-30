@@ -646,6 +646,10 @@ pub struct OfferRow {
     pub maker_key: String,
     pub expires_at: u64,
     pub live: bool,
+    /// This profile's own offer only: its total and what is left of it
+    /// (None without a total, and for other makers' offers).
+    pub total_hns: Option<String>,
+    pub left_hns: Option<String>,
 }
 
 /// Whole HNS with six decimals and no unit, as the bridge carries amounts
@@ -670,6 +674,34 @@ pub fn offer_row(o: &SignedOffer, own: bool, live: bool) -> OfferRow {
         maker_key: f.maker_relay_pubkey.chars().take(8).collect(),
         expires_at: f.expires_at,
         live,
+        total_hns: None,
+        left_hns: None,
+    }
+}
+
+/// A row of My offers: [`offer_row`] with the offer's total and what is left
+/// of it (`trades` are this profile's).
+pub fn own_offer_row(o: &store::OwnOffer, trades: &[store::Trade], live: bool) -> OfferRow {
+    let mut row = offer_row(&o.signed, true, live);
+    if let Some(total) = o.total_hns {
+        row.total_hns = Some(hns_text(total));
+        row.left_hns = Some(hns_text(crate::exchange_io::job::offer_hns_left(
+            total, trades, &o.id,
+        )));
+    }
+    row
+}
+
+/// Refuse an offer's total below its smallest trade. A total above the
+/// largest trade is the point of it (the offer is taken many times), and it
+/// is not held to the per-trade BTC limits.
+pub fn check_offer_total(min: u64, total: Option<u64>) -> Result<(), AppError> {
+    match total {
+        Some(t) if t < min => Err(AppError::InvalidInput(format!(
+            "the total is below the smallest trade ({})",
+            crate::noncustodial::types::doos_to_hns_string(min)
+        ))),
+        _ => Ok(()),
     }
 }
 
@@ -738,6 +770,7 @@ pub async fn exchange_create_offer(
     price: String,
     min_hns: String,
     max_hns: String,
+    total_hns: Option<String>,
 ) -> Result<OfferRow, AppError> {
     let ctx = trading_ctx(&state)?;
     // Unlocked before the secure window opens, not after it.
@@ -752,6 +785,13 @@ pub async fn exchange_create_offer(
             "the largest trade is below the smallest".into(),
         ));
     }
+    let total = total_hns
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(parse_hns)
+        .transpose()?;
+    check_offer_total(min, total)?;
     let p = env::policy(ctx.network);
     let (lo, hi) = (price::btc_for(min, msat)?, price::btc_for(max, msat)?);
     check_trade_worth(lo, hi, &p)?;
@@ -766,17 +806,23 @@ pub async fn exchange_create_offer(
         Side::Sell => "Sell HNS for BTC",
         Side::Buy => "Buy HNS with BTC",
     };
+    let mut rows = vec![
+        serde_json::json!({ "label": "Offer", "value": what }),
+        serde_json::json!({ "label": "Price", "value": format!("{} sats per HNS", price::format_sats_per_hns(msat)) }),
+        serde_json::json!({ "label": "Each trade", "value": format!("{} to {} ({} to {} sats)",
+            crate::noncustodial::types::doos_to_hns_string(min), crate::noncustodial::types::doos_to_hns_string(max), lo, hi) }),
+    ];
+    if let Some(t) = total {
+        rows.push(serde_json::json!({ "label": "In total",
+            "value": crate::noncustodial::types::doos_to_hns_string(t) }));
+    }
+    rows.push(serde_json::json!({ "label": "Published on",
+        "value": env::meeting_point_text(&cfg, ctx.network) }));
     crate::commands::secure_confirm::confirm_rows(
         &app,
         "Publish an offer",
         "Nothing is signed or locked now. Each trade someone starts on this offer asks you to confirm it here, and needs Namehold open.",
-        serde_json::json!({ "rows": [
-            { "label": "Offer", "value": what },
-            { "label": "Price", "value": format!("{} sats per HNS", price::format_sats_per_hns(msat)) },
-            { "label": "Each trade", "value": format!("{} to {} ({} to {} sats)",
-                crate::noncustodial::types::doos_to_hns_string(min), crate::noncustodial::types::doos_to_hns_string(max), lo, hi) },
-            { "label": "Published on", "value": env::meeting_point_text(&cfg, ctx.network) },
-        ]}),
+        serde_json::json!({ "rows": rows }),
     )
     .await?;
     if side == Side::Buy {
@@ -826,6 +872,7 @@ pub async fn exchange_create_offer(
         live: true,
         last_published_at: None,
         last_error: None,
+        total_hns: total,
     };
     {
         let conn = lock(&state)?;
@@ -845,7 +892,7 @@ pub async fn exchange_create_offer(
             "the offer is saved but the relay refused it: {e}"
         )));
     }
-    Ok(offer_row(&signed, true, true))
+    Ok(own_offer_row(&own, &[], true))
 }
 
 fn parse_hns(text: &str) -> Result<u64, AppError> {
@@ -898,6 +945,7 @@ pub async fn exchange_my_offers(state: State<'_, AppState>) -> Result<Vec<OfferR
     let ctx = draft_ctx::load_ctx(&state)?;
     let conn = lock(&state)?;
     let t = now();
+    let trades = store::trades(&conn, &ctx.profile_id)?;
     Ok(store::offers(&conn, &ctx.profile_id)?
         .iter()
         .filter(|o| o.network == ctx.network.as_str() && o.live)
@@ -905,7 +953,7 @@ pub async fn exchange_my_offers(state: State<'_, AppState>) -> Result<Vec<OfferR
             let live = o.live
                 && o.last_error.is_none()
                 && o.last_published_at.is_some_and(|p| p + 180 > t);
-            offer_row(&o.signed, true, live)
+            own_offer_row(o, &trades, live)
         })
         .collect())
 }

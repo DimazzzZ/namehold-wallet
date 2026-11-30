@@ -82,6 +82,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "045",
         include_str!("../sql/045_exchange_forget_secrets.sql"),
     ),
+    ("046", include_str!("../sql/046_exchange_offer_total.sql")),
 ];
 
 pub fn run(conn: &Connection) -> Result<(), rusqlite::Error> {
@@ -285,7 +286,7 @@ mod tests {
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(count, 45, "expected 45 migrations, got {count}");
+        assert_eq!(count, 46, "expected 46 migrations, got {count}");
     }
 
     /// An in-memory database with every migration before `version` applied
@@ -635,7 +636,7 @@ mod tests {
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(count, 45);
+        assert_eq!(count, 46);
     }
 
     #[test]

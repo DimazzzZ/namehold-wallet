@@ -537,3 +537,66 @@ fn a_trade_outside_the_limits_is_refused_with_its_worth() {
     assert!(e.contains("worth 12,000,000 sats;"), "{e}");
     assert!(check_trade_worth(50_000, 10_000_000, &p).is_ok());
 }
+
+/// An offer's total (kept on this device only) may be any amount from one
+/// smallest trade up: above the largest trade is the point of it, and it is
+/// not held to the per-trade BTC limits.
+#[test]
+fn an_offers_total_below_its_smallest_trade_is_refused() {
+    use crate::commands::exchange::check_offer_total;
+    let hns = 1_000_000u64;
+    let e = check_offer_total(1_000 * hns, Some(999 * hns))
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        e,
+        "Invalid input: the total is below the smallest trade (1000.000000 HNS)"
+    );
+    assert!(check_offer_total(1_000 * hns, Some(1_000 * hns)).is_ok());
+    assert!(check_offer_total(1_000 * hns, Some(416_000 * hns)).is_ok());
+    assert!(check_offer_total(1_000 * hns, None).is_ok());
+}
+
+/// My offers carries the total and what is left of it; an offer without a
+/// total carries neither.
+#[test]
+fn my_offers_row_says_how_much_is_left() {
+    use crate::commands::exchange::own_offer_row;
+    use crate::exchange_io::store::OwnOffer;
+    use crate::noncustodial::exchange::relay_msg::{self, Offer, Side};
+    let key = relay_msg::new_relay_key();
+    let signed = Offer {
+        version: relay_msg::MSG_VERSION,
+        network: "regtest".into(),
+        side: Side::Sell,
+        price_msat_per_hns: 20_000,
+        min_hns: 1_000_000_000,
+        max_hns: 10_000_000_000,
+        maker_relay_pubkey: relay_msg::relay_pubkey_hex(&key),
+        created_at: 1,
+        expires_at: 2,
+        nonce: relay_msg::random_hex16(),
+    }
+    .sign(&key)
+    .unwrap();
+    let mut o = OwnOffer {
+        id: signed.offer.id(),
+        network: "regtest".into(),
+        side: Side::Sell,
+        signed,
+        relay_key: key,
+        live: true,
+        last_published_at: None,
+        last_error: None,
+        total_hns: None,
+    };
+    let row = serde_json::to_value(own_offer_row(&o, &[], true)).unwrap();
+    assert!(
+        row["totalHns"].is_null() && row["leftHns"].is_null(),
+        "{row}"
+    );
+    o.total_hns = Some(416_000_000_000);
+    let row = serde_json::to_value(own_offer_row(&o, &[], true)).unwrap();
+    assert_eq!(row["totalHns"], "416000.000000");
+    assert_eq!(row["leftHns"], "416000.000000");
+}
