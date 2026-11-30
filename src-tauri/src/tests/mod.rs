@@ -108,6 +108,7 @@ mod settings_tests;
 mod shakedex_cmd_tests;
 mod shakedex_discover_tests;
 mod shakedex_finalize_tests;
+mod shakedex_jobs_edge_tests;
 pub(crate) mod shakedex_jobs_tests;
 mod shakedex_layering_tests;
 mod shakedex_listing_file_tests;

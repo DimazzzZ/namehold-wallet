@@ -234,7 +234,7 @@ fn tip() -> BlockchainInfo {
     .unwrap()
 }
 
-async fn market() -> ServerGuard {
+pub(crate) async fn market() -> ServerGuard {
     mockito::Server::new_async().await
 }
 
@@ -267,7 +267,7 @@ fn upload_accepted() -> &'static str {
     )
 }
 
-async fn upload_mock(s: &mut ServerGuard, hits: usize) -> (mockito::Mock, Seen) {
+pub(crate) async fn upload_mock(s: &mut ServerGuard, hits: usize) -> (mockito::Mock, Seen) {
     let (m, seen) = recording(s.mock("POST", "/api/upload-proof"), 201, upload_accepted());
     (m.expect(hits).create_async().await, seen)
 }
@@ -997,7 +997,7 @@ async fn expiry_refreshed_only_near_its_end_and_only_later() {
 }
 
 /// `f`'s stored file and `expires_at` moved to `at`.
-fn set_expiry(f: &Fx, at: u64) {
+pub(crate) fn set_expiry(f: &Fx, at: u64) {
     let file = crate::noncustodial::shakedex::listing_file::with_expiry(
         listing(f).listing_file_json.as_deref().unwrap(),
         at,
@@ -1155,7 +1155,7 @@ fn rfc3339(secs: i64) -> String {
 
 /// A Listed, published listing the market already took (an upload of it
 /// accepted: accepted and told), due for its hourly check.
-fn listed_on_market(status: MarketStatus) -> Fx {
+pub(crate) fn listed_on_market(status: MarketStatus) -> Fx {
     let f = fx(ListingState::Listed, true);
     f.conn
         .execute(
@@ -1168,15 +1168,15 @@ fn listed_on_market(status: MarketStatus) -> Fx {
 }
 
 /// Our copy, as the market would serve it (the stored file cut to its step).
-fn our_copy(f: &Fx) -> String {
+pub(crate) fn our_copy(f: &Fx) -> String {
     listing_file_market_copy(listing(f).listing_file_json.as_deref().unwrap())
 }
 
-fn listing_file_market_copy(stored: &str) -> String {
+pub(crate) fn listing_file_market_copy(stored: &str) -> String {
     crate::noncustodial::shakedex::listing_file::market_copy(stored, 0, NET).unwrap()
 }
 
-async fn keep(f: &Fx, s: &ServerGuard, now: i64) {
+pub(crate) async fn keep(f: &Fx, s: &ServerGuard, now: i64) {
     keep_listed_with_client(
         &f.conn,
         &node(f, TIP),
@@ -1190,7 +1190,7 @@ async fn keep(f: &Fx, s: &ServerGuard, now: i64) {
 }
 
 /// The market serves `body` (200) as its copy of NAME.
-async fn copy_mock(s: &mut ServerGuard, body: String, hits: usize) -> mockito::Mock {
+pub(crate) async fn copy_mock(s: &mut ServerGuard, body: String, hits: usize) -> mockito::Mock {
     s.mock("GET", format!("/listing/{NAME}/proof.json").as_str())
         .with_body(body)
         .expect(hits)
