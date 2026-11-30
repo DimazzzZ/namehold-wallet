@@ -33,25 +33,25 @@ use crate::tests::learnhns_tests::{
 use crate::tests::mock_node_rpc::{MockNodeRpc, RpcCall};
 use crate::tests::shakedex_cmd_tests::{seed, seeded, PROFILE};
 
-const NET: Network = Network::Main;
-const NAME: &str = "dexjobs";
+pub(crate) const NET: Network = Network::Main;
+pub(crate) const NAME: &str = "dexjobs";
 const LOCK_VALUE: u64 = 1_000_000;
 const PRICE: u64 = 5_000_000;
 const MTP: u64 = 1_790_000_000;
 /// The job's wall clock: ten minutes past the node's median time.
-const NOW: i64 = 1_790_000_600;
+pub(crate) const NOW: i64 = 1_790_000_600;
 const TIP: i64 = 400_000;
 
 fn txid(b: &str) -> String {
     b.repeat(32)
 }
 
-struct Fx {
-    conn: Connection,
-    id: String,
-    key: LockKey,
-    lock: String,
-    payment: String,
+pub(crate) struct Fx {
+    pub(crate) conn: Connection,
+    pub(crate) id: String,
+    pub(crate) key: LockKey,
+    pub(crate) lock: String,
+    pub(crate) payment: String,
 }
 
 /// A mainnet profile with one listing of NAME in `state`, `publish` as
@@ -60,7 +60,7 @@ struct Fx {
 /// that coin worth LOCK_VALUE (lock time MTP − 512) paying a reserved
 /// address of ours, and the listing file Finalize & sign writes (expiry MTP
 /// + 365 days). Its lock TRANSFER `e1…` was sent (`lockd`, broadcasted).
-fn fx(state: ListingState, publish: bool) -> Fx {
+pub(crate) fn fx(state: ListingState, publish: bool) -> Fx {
     fx_at(state, publish, MTP)
 }
 
@@ -199,7 +199,7 @@ fn file_of(key: &LockKey, payment: &str, steps: &[PriceStep], expires_at: u64) -
     .unwrap()
 }
 
-fn listing(f: &Fx) -> ShakedexListing {
+pub(crate) fn listing(f: &Fx) -> ShakedexListing {
     queries::get_shakedex_listing(&f.conn, &f.id)
         .unwrap()
         .unwrap()
@@ -234,11 +234,11 @@ fn tip() -> BlockchainInfo {
     .unwrap()
 }
 
-async fn market() -> ServerGuard {
+pub(crate) async fn market() -> ServerGuard {
     mockito::Server::new_async().await
 }
 
-fn client(s: &ServerGuard) -> LearnHnsClient {
+pub(crate) fn client(s: &ServerGuard) -> LearnHnsClient {
     LearnHnsClient::with_base_url(&s.url())
         .unwrap()
         .for_network(NET)
@@ -1155,7 +1155,7 @@ fn rfc3339(secs: i64) -> String {
 
 /// A Listed, published listing the market already took (an upload of it
 /// accepted: accepted and told), due for its hourly check.
-fn listed_on_market(status: MarketStatus) -> Fx {
+pub(crate) fn listed_on_market(status: MarketStatus) -> Fx {
     let f = fx(ListingState::Listed, true);
     f.conn
         .execute(
@@ -1168,7 +1168,7 @@ fn listed_on_market(status: MarketStatus) -> Fx {
 }
 
 /// Our copy, as the market would serve it (the stored file cut to its step).
-fn our_copy(f: &Fx) -> String {
+pub(crate) fn our_copy(f: &Fx) -> String {
     listing_file_market_copy(listing(f).listing_file_json.as_deref().unwrap())
 }
 
@@ -1190,7 +1190,7 @@ async fn keep(f: &Fx, s: &ServerGuard, now: i64) {
 }
 
 /// The market serves `body` (200) as its copy of NAME.
-async fn copy_mock(s: &mut ServerGuard, body: String, hits: usize) -> mockito::Mock {
+pub(crate) async fn copy_mock(s: &mut ServerGuard, body: String, hits: usize) -> mockito::Mock {
     s.mock("GET", format!("/listing/{NAME}/proof.json").as_str())
         .with_body(body)
         .expect(hits)
@@ -4829,7 +4829,7 @@ async fn a_listing_managed_elsewhere_is_not_read_once_the_sync_lock_is_lost() {
 
 // --- Renewing a listing's market expiry ---------------------------------------
 
-fn renew_app(f: Fx, unlocked: bool) -> tauri::App<tauri::test::MockRuntime> {
+pub(crate) fn renew_app(f: Fx, unlocked: bool) -> tauri::App<tauri::test::MockRuntime> {
     use tauri::test::{mock_builder, mock_context, noop_assets};
     let app = mock_builder()
         .manage(crate::AppState {
@@ -4859,13 +4859,13 @@ fn renew_app(f: Fx, unlocked: bool) -> tauri::App<tauri::test::MockRuntime> {
 }
 
 /// Our copy as the market serves it, with the expiry the market holds.
-fn copy_expiring(f: &Fx, expires_at: u64) -> String {
+pub(crate) fn copy_expiring(f: &Fx, expires_at: u64) -> String {
     let mut copy: serde_json::Value = serde_json::from_str(&our_copy(f)).unwrap();
     copy["expiresAt"] = expires_at.into();
     copy.to_string()
 }
 
-async fn renew(
+pub(crate) async fn renew(
     app: &tauri::App<tauri::test::MockRuntime>,
     s: &ServerGuard,
 ) -> Result<crate::commands::shakedex::ListingSummary, crate::error::AppError> {
