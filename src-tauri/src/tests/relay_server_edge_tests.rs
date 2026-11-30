@@ -404,7 +404,7 @@ async fn a_poisoned_store_lock_is_an_error_not_a_panic() {
         });
         assert!(held.join().is_err());
     });
-    let e = s.lock().err().expect("the lock is poisoned");
+    let e = s.lock().expect_err("the lock is poisoned");
     assert!(matches!(e, crate::error::AppError::Lock(_)), "{e:?}");
     assert!(e
         .to_string()
