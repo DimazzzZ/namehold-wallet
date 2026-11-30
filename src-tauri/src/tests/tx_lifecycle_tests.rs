@@ -3669,6 +3669,59 @@ async fn signing_refuses_a_draft_built_for_another_wallet_or_with_no_such_change
     }
 }
 
+/// A send whose reserved coin no longer covers it (its stored value changed
+/// since the review) does not build again: refused as not the reviewed
+/// transaction. A profile whose account index is no account is a corrupted
+/// profile. Neither signs anything.
+#[tokio::test]
+async fn signing_refuses_a_send_that_no_longer_builds_or_a_corrupted_profile() {
+    for (sql, want) in [
+        (
+            "UPDATE tracked_utxos SET value_doos = 1000",
+            "no longer builds the transaction you reviewed",
+        ),
+        (
+            "UPDATE wallet_profiles SET account_index = -1",
+            "corrupted profile: account index",
+        ),
+    ] {
+        let app = app_with(seeded_conn("http://127.0.0.1:1", 5_000_000));
+        unlock(&app, PROFILE);
+        let draft = build_send_hns_draft(app.state(), recv_addr(), 500_000, Some(1), None)
+            .await
+            .expect("build draft");
+        {
+            let state = app.state::<AppState>();
+            let c = state.db.lock().unwrap();
+            c.execute(sql, []).unwrap();
+        }
+        let err = sign_tx_draft_inner(&app.state(), &draft.id)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains(want), "{sql}: {err}");
+        let row = draft_row(&app, &draft.id);
+        assert_eq!(row.status, "draft", "{sql}");
+        assert!(row.signed_tx_hex.is_none(), "{sql}");
+    }
+}
+
+/// The confirmation rows of a send whose stored build parameters do not
+/// read are a corrupted-draft refusal, not rows guessed from the summary.
+#[tokio::test]
+async fn confirm_details_refuse_a_send_whose_build_does_not_read() {
+    let app = app_with(seeded_conn("http://127.0.0.1:1", 5_000_000));
+    let draft = build_send_hns_draft(app.state(), recv_addr(), 500_000, Some(1), None)
+        .await
+        .expect("build draft");
+    let mut row = draft_row(&app, &draft.id);
+    row.signing_inputs_json = "{}".into();
+    let err = crate::commands::tx::confirm_details_for_draft(&row).unwrap_err();
+    assert!(
+        matches!(&err, AppError::Other(m) if m.starts_with("corrupted draft: unreadable send plan")),
+        "{err:?}"
+    );
+}
+
 /// A name draft whose change output is not the wallet's own change address
 /// is refused for every signer, as the Ledger path always did.
 #[tokio::test]
