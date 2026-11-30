@@ -1587,3 +1587,7 @@ async fn seller_commit(
     .await;
     Ok(trade_row(&t))
 }
+
+#[cfg(test)]
+#[path = "../tests/exchange_private_tests.rs"]
+mod private_tests;
