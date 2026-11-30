@@ -79,6 +79,56 @@ async fn a_listing_managed_elsewhere_is_not_renewed_here() {
     get.assert_async().await;
 }
 
+/// Before the market is asked: a listing this profile does not have is "not
+/// found", a row without its lock coin is a corrupted row, and a clock
+/// before 1970 renews nothing.
+#[tokio::test]
+async fn renewing_refuses_before_the_market_is_asked() {
+    use crate::commands::shakedex::{renew_on_market, software_writer_ctx};
+    use crate::tests::shakedex_jobs_tests::client;
+    let f = listed_on_market(MarketStatus::Listed);
+    let mut s = market().await;
+    let get = copy_mock(&mut s, our_copy(&f), 0).await;
+    let app = renew_app(f, true);
+    let state = app.state::<crate::AppState>();
+    let ctx = software_writer_ctx(&state).unwrap();
+    let e = renew_on_market(&state, &ctx, &client(&s), "nope", NOW)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&e, AppError::NotFound(m) if m == "listing nope"),
+        "{e:?}"
+    );
+    get.assert_async().await;
+
+    let f = listed_on_market(MarketStatus::Listed);
+    f.conn
+        .execute("UPDATE shakedex_listings SET lock_txid = NULL", [])
+        .unwrap();
+    let mut s = market().await;
+    let get = copy_mock(&mut s, our_copy(&f), 0).await;
+    let app = renew_app(f, true);
+    let e = text(renew(&app, &s).await);
+    assert!(e.contains("corrupted listing"), "{e}");
+    get.assert_async().await;
+
+    let f = listed_on_market(MarketStatus::Listed);
+    let mut s = market().await;
+    let _get = copy_mock(&mut s, short_copy(&f), 1).await;
+    let post = renew_mock(&mut s, 200, "{}", 0).await;
+    let app = renew_app(f, true);
+    let state = app.state::<crate::AppState>();
+    let ctx = software_writer_ctx(&state).unwrap();
+    let e = renew_on_market(&state, &ctx, &client(&s), "l1", -1)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&e, AppError::Other(m) if m == "clock before 1970"),
+        "{e:?}"
+    );
+    post.assert_async().await;
+}
+
 /// The market's own 404 for the name: nothing to renew, nothing sent.
 #[tokio::test]
 async fn a_name_the_market_no_longer_lists_is_not_renewed() {

@@ -9674,6 +9674,43 @@ async fn a_foreign_step_that_does_not_read_is_none_and_refuses_the_take_over() {
     }
 }
 
+/// Every command acting on a listing by id refuses one the active profile
+/// does not have as "not found", before the node is read or anything is
+/// asked.
+#[tokio::test]
+async fn listing_commands_refuse_an_unknown_listing() {
+    let l = listed_fixture().await;
+    let _ = take_test_requests();
+    let state = l.r.app.state();
+    let handle = l.r.app.handle();
+    let errors = [
+        (
+            "cancel",
+            cancel_listing_confirmed(&state, handle, "nope", None)
+                .await
+                .err(),
+        ),
+        (
+            "lower",
+            lower_price_confirmed(&state, handle, "nope", "1")
+                .await
+                .err(),
+        ),
+        ("take over", take_over_confirmed(&state, "nope").await.err()),
+        (
+            "finalize cancel",
+            finalize_cancel(&state, "nope", None).await.err(),
+        ),
+    ];
+    for (what, e) in errors {
+        assert!(
+            matches!(&e, Some(crate::error::AppError::NotFound(m)) if m == "listing nope"),
+            "{what}: {e:?}"
+        );
+    }
+    assert!(take_test_requests().is_empty(), "nothing asked");
+}
+
 /// R44: the take-over refuses, writing nothing and keeping the mark: a
 /// listing not managed elsewhere; a foreign step paying another address
 /// than the listing's (a `0x84` signature commits to its payment output);
