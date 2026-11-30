@@ -316,3 +316,62 @@ async fn a_message_to_no_public_key_is_refused_and_not_sent() {
     );
     assert!(r.received().is_empty());
 }
+
+/// Two versions of one address with the same time: NIP-01 keeps the lowest
+/// id, whichever it is (here an offer and its withdrawal).
+#[tokio::test]
+async fn of_two_versions_at_the_same_time_the_lowest_id_wins() {
+    let r = FakeRelay::start(Mode::Accept).await;
+    let k = relay_msg::new_relay_key();
+    let o = offer_at(&k, 1_800_000_000);
+    let version = |content: String| {
+        event::sign(
+            &k,
+            1_800_000_000,
+            OFFER_KIND,
+            vec![
+                vec!["d".into(), o.offer.id()],
+                vec!["n".into(), "regtest".into()],
+            ],
+            content,
+        )
+    };
+    let live = version(serde_json::to_string(&o).unwrap());
+    let gone = version(json!({"withdrawn": o.offer.id()}).to_string());
+    r.put(live.clone());
+    r.put(gone.clone());
+    let point = NostrMeetingPoint::with_clock(client(&[&r.url]), || 1_800_000_000);
+    let (listed, dropped) = point.offers("regtest", 1_800_000_000).await.unwrap();
+    assert_eq!(dropped, 0);
+    if live.id < gone.id {
+        assert_eq!(listed, vec![o]);
+    } else {
+        assert!(listed.is_empty());
+    }
+}
+
+/// A message for another network is not handed over on this one.
+#[tokio::test]
+async fn the_inbox_drops_a_message_of_another_network() {
+    let r = FakeRelay::start(Mode::Accept).await;
+    let (a, b) = (relay_msg::new_relay_key(), relay_msg::new_relay_key());
+    let m = Message {
+        version: MSG_VERSION,
+        network: "regtest".into(),
+        offer_id: "ab".repeat(32),
+        trade_id: "cd".repeat(16),
+        from: relay_msg::relay_pubkey_hex(&a),
+        to: relay_msg::relay_pubkey_hex(&b),
+        sent_at: 1_800_000_000,
+        body: Body::Decline { reason: "x".into() },
+    }
+    .sign(&a)
+    .unwrap();
+    let point = NostrMeetingPoint::with_clock(client(&[&r.url]), || 1_800_000_000);
+    point.send(&m, &a).await.unwrap();
+    let (got, cursor) = point.inbox(&b, "testnet", None).await.unwrap();
+    assert!(got.is_empty());
+    assert_eq!(cursor, None);
+    let (got, _) = point.inbox(&b, "regtest", None).await.unwrap();
+    assert_eq!(got, vec![m]);
+}

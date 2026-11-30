@@ -616,3 +616,93 @@ fn a_branch_leads_to_the_root_for_every_position_and_block_size() {
         Some((Vec::new(), 0))
     );
 }
+
+// ------------------------------------------------- more malformed replies
+
+#[test]
+fn a_source_spec_that_is_no_url_or_remote_http_is_refused() {
+    use crate::exchange_io::btc_source::source_from_spec;
+    let e = Esplora::new("not a url").err().unwrap().to_string();
+    assert!(e.contains("is not a URL"), "{e}");
+    let e = Esplora::new("http://esplora.example")
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(e.contains("must be https, or http to this machine"), "{e}");
+    assert!(source_from_spec("http://esplora.example").is_err());
+    assert!(source_from_spec("bitcoind+http://esplora.example").is_err());
+    assert_eq!(
+        source_from_spec("https://mempool.space/api")
+            .unwrap()
+            .label(),
+        "mempool.space"
+    );
+}
+
+/// Hex that is no transaction, a Merkle node that is no hash or no string,
+/// a coin whose txid is no hash.
+#[tokio::test]
+async fn esplora_well_formed_text_of_the_wrong_kind_is_an_error() {
+    let mut server = Server::new_async().await;
+    let _hex = server
+        .mock("GET", format!("/tx/{PIZZA}/hex").as_str())
+        .with_body("00ff")
+        .create_async()
+        .await;
+    let _proof = server
+        .mock("GET", format!("/tx/{PIZZA}/merkle-proof").as_str())
+        .with_body(r#"{"block_height":57043,"merkle":["zz"],"pos":1}"#)
+        .create_async()
+        .await;
+    let _utxo = server
+        .mock("GET", format!("/address/{ADDRESS}/utxo").as_str())
+        .with_body(r#"[{"txid":"zz","vout":0,"status":{"confirmed":false},"value":1}]"#)
+        .create_async()
+        .await;
+    let src = Esplora::new(&server.url()).unwrap();
+    let e = src.raw_tx(&txid()).await.unwrap_err().to_string();
+    assert!(e.starts_with("Bitcoin source "), "{e}");
+    let e = src.merkle(&txid(), &block()).await.unwrap_err().to_string();
+    assert!(e.contains("'zz' is not a hash"), "{e}");
+    let e = src.utxos(&address()).await.unwrap_err().to_string();
+    assert!(e.contains("'zz' is not a hash"), "{e}");
+
+    let mut server = Server::new_async().await;
+    let _proof = server
+        .mock("GET", format!("/tx/{PIZZA}/merkle-proof").as_str())
+        .with_body(r#"{"block_height":57043,"merkle":[7],"pos":1}"#)
+        .create_async()
+        .await;
+    let e = Esplora::new(&server.url())
+        .unwrap()
+        .merkle(&txid(), &block())
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("bad merkle node"), "{e}");
+}
+
+/// A node that is down, and an answer that is not JSON-RPC.
+#[tokio::test]
+async fn core_unreachable_or_answering_html_is_an_error() {
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("bitcoind+http://u:p@{}", closed.local_addr().unwrap());
+    drop(closed);
+    let e = BitcoinCore::new(&url)
+        .unwrap()
+        .tip()
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.starts_with("Bitcoin source "), "{e}");
+    assert!(!e.contains("u:p"), "{e}");
+
+    let mut server = Server::new_async().await;
+    let _m = server
+        .mock("POST", "/")
+        .with_body("<html>proxy</html>")
+        .create_async()
+        .await;
+    let e = core(&server).tip().await.unwrap_err().to_string();
+    assert!(e.starts_with("Bitcoin source "), "{e}");
+}

@@ -432,6 +432,23 @@ async fn replies_of_another_shape_are_errors() {
     assert!(e.contains("watch without id"), "{e}");
 }
 
+/// A relay that runs no watchtower refuses the job; the refusal is passed on.
+#[tokio::test]
+async fn a_refused_watch_job_is_an_error() {
+    let mut server = Server::new_async().await;
+    let _m = server
+        .mock("POST", "/v1/watch")
+        .with_status(400)
+        .with_body(r#"{"error":"this server runs no watchtower for 'regtest'"}"#)
+        .create_async()
+        .await;
+    let client = RelayClient::new(&server.url()).unwrap();
+    let job = WatchJob::from_holdings(&fx::trade().seller());
+    let e = client.watch(&job).await.unwrap_err().to_string();
+    assert!(e.contains("/v1/watch: 400"), "{e}");
+    assert!(e.contains("runs no watchtower"), "{e}");
+}
+
 /// The status reads, the sent log does not: still an error.
 #[tokio::test]
 async fn a_watch_status_with_an_unreadable_sent_log_is_an_error() {
