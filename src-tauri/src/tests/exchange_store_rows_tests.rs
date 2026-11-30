@@ -359,6 +359,11 @@ fn a_trade_row_with_a_value_it_could_not_have_written_is_refused() {
     for (sql, why) in [
         ("UPDATE exchange_trades SET hns_lock_vout = -1", "vout"),
         ("UPDATE exchange_trades SET trade_index = -1", "trade index"),
+        ("UPDATE exchange_trades SET relay_key_hex = 'zz'", "relay key"),
+        (
+            "UPDATE exchange_trades SET relay_key_hex = '0000000000000000000000000000000000000000000000000000000000000000'",
+            "relay key",
+        ),
         ("UPDATE exchange_trades SET offer_json = '{}'", "offer json"),
         ("UPDATE exchange_trades SET terms_json = '{}'", "terms json"),
         (
