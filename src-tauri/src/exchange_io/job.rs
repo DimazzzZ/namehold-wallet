@@ -168,7 +168,14 @@ async fn heartbeat(
     relay: &dyn MeetingPoint,
     until: tokio::time::Instant,
 ) -> Result<(), AppError> {
-    let trades = store::trades(ctx.conn, ctx.profile_id)?;
+    // Only trades past the Buyer's Commit sell an offer out for good: takes
+    // still negotiating or awaiting the Commit cost a stranger nothing, and
+    // counting them would let a few unfunded takes withdraw the offer and
+    // then expire. They still refuse a take above what is left (`on_take`).
+    let settled: Vec<Trade> = store::trades(ctx.conn, ctx.profile_id)?
+        .into_iter()
+        .filter(|t| !holds_a_slot(t))
+        .collect();
     for o in store::offers(ctx.conn, ctx.profile_id)? {
         if !o.live || o.network != ctx.network.as_str() {
             continue;
@@ -178,7 +185,7 @@ async fn heartbeat(
             continue;
         }
         if let Some(total) = o.total_hns {
-            if offer_hns_left(total, &trades, &o.id) < o.signed.offer.min_hns {
+            if offer_hns_left(total, &settled, &o.id) < o.signed.offer.min_hns {
                 // Sold: no whole trade is left. Withdrawn here, and on the
                 // meeting point as the Withdraw command does (best effort,
                 // and skipped once the tick's budget is spent: an offer that

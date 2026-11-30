@@ -401,7 +401,11 @@ async fn a_maker_trade_of_a_withdrawn_offer_still_reads_its_messages() {
     };
     tick(&ctx).await;
     assert!(
-        store::trade(&c, "p", &t.trade_id).unwrap().unwrap().status.is_none(),
+        store::trade(&c, "p", &t.trade_id)
+            .unwrap()
+            .unwrap()
+            .status
+            .is_none(),
         "still negotiating"
     );
     assert!(
@@ -412,4 +416,58 @@ async fn a_maker_trade_of_a_withdrawn_offer_still_reads_its_messages() {
             .contains(&relay_msg::relay_pubkey_hex(&o.relay_key)),
         "the trade's inbox was read"
     );
+}
+
+/// Takes nobody has funded yet must not end an offer for good: a stranger
+/// could take what is left in a few unfunded takes, let the offer be
+/// withdrawn, and let the takes expire. The heartbeat counts only trades
+/// past the Buyer's Commit; uncommitted takes still refuse larger takes.
+#[tokio::test]
+async fn uncommitted_takes_do_not_sell_an_offer_out_but_committed_ones_do() {
+    let c = conn();
+    account(&c);
+    let o = offer(Some(11_000 * HNS));
+    store::insert_offer(&c, "p", &o, fx::START).unwrap();
+    let mut ids = Vec::new();
+    for (n, hns) in [(0x51u8, 6_000 * HNS), (0x52, 4_500 * HNS)] {
+        let mut t = trade_of(&o.signed, n, hns, None);
+        t.relay_key = o.relay_key;
+        t.terms = Some(fx::trade().terms.clone());
+        t.holdings = Some(crate::exchange_io::job::uncommitted(
+            Role::Seller,
+            &fx::trade().terms,
+        ));
+        assert!(crate::exchange_io::job::holds_a_slot(&t));
+        store_trade(&c, &t);
+        ids.push(t.trade_id);
+    }
+    let relay = FakeRelay::default();
+    relay.offers.lock().unwrap().push(o.signed.clone());
+    tick(&ctx(&c, &relay, fx::START + 10)).await;
+    let live = || {
+        store::offers(&c, "p")
+            .unwrap()
+            .iter()
+            .find(|x| x.id == o.id)
+            .unwrap()
+            .live
+    };
+    assert!(live(), "500 HNS left only by uncommitted takes: kept");
+    assert_eq!(relay.offers.lock().unwrap().len(), 1, "still listed");
+    // The same takes, now committed and under way.
+    for id in &ids {
+        let mut t = store::trade(&c, "p", id).unwrap().unwrap();
+        let mut h = fx::trade().seller();
+        h.committed = true;
+        t.holdings = Some(h);
+        t.status = Some(Status::AwaitingHnsLock {
+            confirmations: 0,
+            needed: 1,
+        });
+        assert!(store::commit_trade(&c, &mut t, fx::START + 20).unwrap());
+        assert!(!crate::exchange_io::job::holds_a_slot(&t));
+    }
+    tick(&ctx(&c, &relay, fx::START + 30)).await;
+    assert!(!live(), "500 HNS left after committed trades: sold");
+    assert!(relay.offers.lock().unwrap().is_empty(), "left the relay");
 }
