@@ -47,7 +47,7 @@ export function NamebaseHistoryImport() {
     }),
     [familyFilter, nameFilter],
   );
-  const { data: rows = [] } = useNamebaseHistory(showTable ? filters : undefined);
+  const { data: rows = [] } = useNamebaseHistory(filters, { enabled: showTable });
 
   const importFile = useImportNamebaseHistoryFile();
   const importLive = useImportNamebaseHistoryLive();

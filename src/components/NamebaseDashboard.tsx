@@ -951,7 +951,7 @@ function RecentActivity() {
                     >
                       <td className="py-1 pr-4 text-xs font-mono">.{displayName(t.domain)}</td>
                       <td className="py-1 pr-4 font-mono text-xs text-gray-500">
-                        {truncate(t.destination_address, 16)}
+                        {t.destination_address ? truncate(t.destination_address, 16) : "—"}
                         {!!myAddress && t.destination_address === myAddress && (
                           <span className="ml-1 text-gray-400">(your wallet)</span>
                         )}
@@ -1037,7 +1037,7 @@ function HnsWithdrawals() {
                       {formatHnsAmount(Number(w.amount) || 0)} HNS
                     </td>
                     <td className="py-1 pr-4 font-mono text-xs text-gray-500">
-                      {truncate(w.destination_address, 16)}
+                      {w.destination_address ? truncate(w.destination_address, 16) : "—"}
                       {!!myAddress && w.destination_address === myAddress && (
                         <span className="ml-1 text-gray-400">(your wallet)</span>
                       )}

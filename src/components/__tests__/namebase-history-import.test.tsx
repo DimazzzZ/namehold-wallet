@@ -315,17 +315,14 @@ describe("NamebaseHistoryImport", () => {
       expect(screen.queryByText(".alpha")).not.toBeInTheDocument();
     });
 
-    it("asks for unfiltered rows while the table is still closed", async () => {
+    it("does not load any rows while the table is closed", async () => {
       route();
       renderCard();
       await screen.findByRole("button", { name: "Show details" });
-      await waitFor(() =>
-        expect(invokeMock).toHaveBeenCalledWith("get_namebase_history", {
-          name: undefined,
-          family: undefined,
-          search: undefined,
-        }),
-      );
+      // The summary read has gone out by now; the rows read must not have.
+      const commands = invokeMock.mock.calls.map((c) => c[0]);
+      expect(commands).toContain("get_namebase_history_summary");
+      expect(commands).not.toContain("get_namebase_history");
     });
 
     it("passes the name and family filters to the backend", async () => {

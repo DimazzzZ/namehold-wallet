@@ -206,6 +206,15 @@ describe("history queries", () => {
     });
   });
 
+  it("does not ask the backend while disabled", async () => {
+    const { result } = renderHook(() => useNamebaseHistory(undefined, { enabled: false }), {
+      wrapper: setup().wrapper,
+    });
+    await waitFor(() => expect(result.current.fetchStatus).toBe("idle"));
+    expect(result.current.data).toBeUndefined();
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
   it("returns the rows it gets", async () => {
     invokeMock.mockResolvedValueOnce([{ id: 1 }]);
     const { result } = renderHook(() => useNamebaseHistory(), { wrapper: setup().wrapper });

@@ -230,6 +230,25 @@ describe("NamebaseDashboard — HNS withdrawals", () => {
   });
 });
 
+describe("NamebaseDashboard — history without a destination address", () => {
+  it("shows a dash instead of crashing when Namebase sends no address", async () => {
+    overrides.fetch_namebase_domain_withdrawals = () =>
+      Promise.resolve([transfer(1, { destination_address: null })]);
+    overrides.fetch_namebase_withdrawals = () =>
+      Promise.resolve([withdrawal(1, { destination_address: null })]);
+    renderDashboard();
+
+    await screen.findByText("Recent activity (1)");
+    await screen.findByText("HNS withdrawals (1)");
+    const transferRow = within(card(/^Recent activity/)).getAllByRole("row")[1]!;
+    expect(within(transferRow).getByText(".name01")).toBeInTheDocument();
+    expect(within(transferRow).getByText("—")).toBeInTheDocument();
+    const withdrawalRow = within(card(/^HNS withdrawals/)).getAllByRole("row")[1]!;
+    expect(within(withdrawalRow).getByText("—")).toBeInTheDocument();
+    expect(screen.queryByText("(your wallet)")).toBeNull();
+  });
+});
+
 describe("NamebaseDashboard — history without a wallet", () => {
   it("never marks an address as the wallet's when no profile is active", async () => {
     overrides.list_wallet_profiles = () => Promise.resolve([]);
