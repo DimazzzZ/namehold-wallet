@@ -192,6 +192,30 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A file the default VFS cannot open leaves no method table, so there is
+    /// nothing to wrap, and the open fails as it would without the meter.
+    #[test]
+    fn a_file_that_cannot_be_opened_fails_as_without_the_meter() {
+        register().unwrap();
+        let missing = std::env::temp_dir()
+            .join(format!(
+                "namehold_read_meter_missing_{}",
+                std::process::id()
+            ))
+            .join("no-such-dir")
+            .join("t.db");
+        let metered = Connection::open_with_flags_and_vfs(
+            &missing,
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+            VFS_NAME,
+        );
+        let plain = Connection::open_with_flags(&missing, OpenFlags::SQLITE_OPEN_READ_ONLY);
+        let code =
+            |r: Result<Connection, rusqlite::Error>| r.err().and_then(|e| e.sqlite_error_code());
+        assert_eq!(code(metered), Some(rusqlite::ErrorCode::CannotOpen));
+        assert_eq!(code(plain), Some(rusqlite::ErrorCode::CannotOpen));
+    }
+
     #[test]
     fn registering_twice_is_fine() {
         register().unwrap();
