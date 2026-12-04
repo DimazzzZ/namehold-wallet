@@ -1213,6 +1213,55 @@ pub(crate) async fn restart_stuck_own_node(state: State<'_, AppState>) -> Result
     Ok(true)
 }
 
+/// The exited-node watchdog: start the active wallet's own node again when
+/// this session's node exited on its own and the network starts its node on
+/// its own. At most [`EXIT_RESTARTS_MAX`](crate::commands::local_node::EXIT_RESTARTS_MAX)
+/// times in thirty minutes, so a node that dies at once leaves its start
+/// error for the user instead of spinning. `Ok(true)` when a start was made.
+/// A node an earlier session left is not covered: its pid record cannot tell
+/// an exit from a stop.
+pub(crate) async fn restart_exited_own_node(state: State<'_, AppState>) -> Result<bool, AppError> {
+    use crate::commands::local_node as ln;
+    let Some(network) = active_profile_network_opt(&state) else {
+        return Ok(false);
+    };
+    // Reaps a child that exited, which records the exit.
+    if ln::own_node(&state, network).is_some() {
+        return Ok(false);
+    }
+    let autostart = {
+        let db = state.db.lock().map_err(|e| AppError::Lock(e.to_string()))?;
+        crate::noncustodial::rpc::autostart_hsd_for(&db::queries::get_settings(&db)?, network)
+    };
+    if !autostart {
+        return Ok(false);
+    }
+    match ln::take_exit_restart(network) {
+        None => return Ok(false),
+        Some(false) => {
+            eprintln!(
+                "hsd watchdog: the {} node keeps exiting; leaving it to the user",
+                network.as_str()
+            );
+            return Ok(false);
+        }
+        Some(true) => {}
+    }
+    // Something else may answer on the port by now: never start over it.
+    if probe_node(&state).await.is_some() {
+        return Ok(false);
+    }
+    {
+        let db = state.db.lock().map_err(|e| AppError::Lock(e.to_string()))?;
+        db.execute(
+            "INSERT INTO audit_log (action, detail) VALUES ('restart_exited_hsd', ?1)",
+            [serde_json::json!({ "network": network.as_str() }).to_string()],
+        )?;
+    }
+    start_hsd(state).await?;
+    Ok(true)
+}
+
 /// What quit does with the app's own nodes (spec 2026-10-24 R9), by one rule
 /// for every network. With background sync on, every own node is left
 /// running for the daemon, which syncs every profile, and keeps its pid file

@@ -1823,6 +1823,63 @@ async fn the_watchdog_restarts_an_own_node_that_stopped_answering() {
     stop_hsd(app.state()).await.expect("cleanup");
 }
 
+/// An own node that exits on its own (hsd threw, the disk dropped) is started
+/// again by the watchdog's loop: before, it stayed down until the user came.
+#[tokio::test]
+#[serial(hsd_home)]
+async fn the_watchdog_starts_again_an_own_node_that_exited() {
+    let (server, _fail, _up) = spawn_then_up_server_after(2, 9).await;
+    let h = Harness::new(FakeMode::StayAlive, "8.5.0");
+    let app = app_with(conn_for(&h, &server.url()));
+    let mut died = std::process::Command::new("sh")
+        .args(["-c", "exit 1"])
+        .spawn()
+        .unwrap();
+    while died.try_wait().unwrap().is_none() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    app.state::<AppState>()
+        .hsd_children
+        .lock()
+        .unwrap()
+        .insert(Network::Main, died);
+
+    let restarted = crate::commands::node::restart_exited_own_node(app.state())
+        .await
+        .expect("restart");
+
+    assert!(restarted);
+    assert!(child_alive(&app, Network::Main), "a new node runs");
+    assert_eq!(audit_count(&app, "restart_exited_hsd"), 1);
+    stop_hsd(app.state()).await.expect("cleanup");
+}
+
+/// A node the user stopped is gone on purpose: it is never started again.
+#[tokio::test]
+#[serial(hsd_home)]
+async fn a_node_the_user_stopped_is_not_restarted() {
+    let h = Harness::new(FakeMode::StayAlive, "8.5.0");
+    let app = app_with(conn_for(&h, NO_RPC));
+    let own = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    app.state::<AppState>()
+        .hsd_children
+        .lock()
+        .unwrap()
+        .insert(Network::Main, own);
+    stop_hsd(app.state()).await.expect("stop");
+
+    let restarted = crate::commands::node::restart_exited_own_node(app.state())
+        .await
+        .expect("no error");
+
+    assert!(!restarted);
+    assert!(!child_alive(&app, Network::Main));
+    assert_eq!(audit_count(&app, "restart_exited_hsd"), 0);
+}
+
 #[tokio::test]
 #[serial(hsd_home)]
 async fn the_watchdog_kills_a_stuck_node_that_ignores_sigterm() {

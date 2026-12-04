@@ -403,6 +403,71 @@ pub(crate) enum OwnNode {
     Left(u32),
 }
 
+/// How many times in [`EXIT_RESTART_WINDOW`] the watchdog starts again an
+/// own node that exited on its own, before leaving it to the user.
+pub(crate) const EXIT_RESTARTS_MAX: usize = 3;
+pub(crate) const EXIT_RESTART_WINDOW: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// Per network: whether this session's own node exited on its own since the
+/// watchdog last looked, and when the watchdog started one again. In memory
+/// only, like [`LAST_ANSWER`]: a stop removes the child before it exits, so
+/// only an exit nobody asked for is recorded.
+#[derive(Default)]
+struct Exits {
+    pending: bool,
+    restarts: Vec<std::time::Instant>,
+}
+
+static EXITS: std::sync::Mutex<Option<std::collections::HashMap<Network, Exits>>> =
+    std::sync::Mutex::new(None);
+
+fn with_exits<T>(network: Network, f: impl FnOnce(&mut Exits) -> T) -> T {
+    let mut guard = match EXITS.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    f(guard
+        .get_or_insert_with(Default::default)
+        .entry(network)
+        .or_default())
+}
+
+/// Whether an exit is to be followed by a start: one is pending and fewer
+/// than [`EXIT_RESTARTS_MAX`] restarts happened in the last
+/// [`EXIT_RESTART_WINDOW`].
+pub(crate) fn exit_restart_due(
+    pending: bool,
+    restarts: &[std::time::Instant],
+    now: std::time::Instant,
+) -> bool {
+    pending
+        && restarts
+            .iter()
+            .filter(|t| now.saturating_duration_since(**t) < EXIT_RESTART_WINDOW)
+            .count()
+            < EXIT_RESTARTS_MAX
+}
+
+/// Take `network`'s pending exit: `Some(true)` when a start is due (and is
+/// counted now), `Some(false)` when one exited but the limit is reached,
+/// `None` when none exited.
+pub(crate) fn take_exit_restart(network: Network) -> Option<bool> {
+    with_exits(network, |e| {
+        if !e.pending {
+            return None;
+        }
+        e.pending = false;
+        let now = std::time::Instant::now();
+        let due = exit_restart_due(true, &e.restarts, now);
+        if due {
+            e.restarts
+                .retain(|t| now.saturating_duration_since(*t) < EXIT_RESTART_WINDOW);
+            e.restarts.push(now);
+        }
+        Some(due)
+    })
+}
+
 /// The one rule for "`network`'s own node", read by start, status, the tray,
 /// stop and quit alike: a live child of this session (a child that has
 /// exited is reaped and does not count), else the node a pid file names.
@@ -413,8 +478,11 @@ pub(crate) fn own_node(state: &AppState, network: Network) -> Option<OwnNode> {
             Err(poisoned) => poisoned.into_inner(),
         };
         if let Some(child) = children.get_mut(&network) {
-            if matches!(child.try_wait(), Ok(None)) {
-                return Some(OwnNode::Child);
+            match child.try_wait() {
+                Ok(None) => return Some(OwnNode::Child),
+                // Still in the map, so nobody stopped it: it exited on its own.
+                Ok(Some(_)) => with_exits(network, |e| e.pending = true),
+                Err(_) => {}
             }
             children.remove(&network);
         }

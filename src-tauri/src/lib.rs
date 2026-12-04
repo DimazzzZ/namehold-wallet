@@ -365,8 +365,14 @@ pub(crate) fn finish_setup(
                 interval.tick().await;
                 let state = handle.state::<AppState>();
                 if !commands::node::probe_and_update(&state).await {
-                    if let Err(e) = commands::node::restart_stuck_own_node(state).await {
-                        eprintln!("hsd watchdog: {e}");
+                    match commands::node::restart_stuck_own_node(handle.state::<AppState>()).await {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            if let Err(e) = commands::node::restart_exited_own_node(state).await {
+                                eprintln!("hsd watchdog: {e}");
+                            }
+                        }
+                        Err(e) => eprintln!("hsd watchdog: {e}"),
                     }
                 }
             }

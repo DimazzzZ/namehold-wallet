@@ -121,3 +121,22 @@ fn has_chain_data_counts_a_resync_backup() {
     assert!(!has_chain_data(&dir.join("missing")), "no dir");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// An exit is restarted at most three times in thirty minutes: a node that
+/// dies at once (a full disk, a bad data dir) must not spin.
+#[test]
+fn exited_node_is_restarted_at_most_three_times_in_thirty_minutes() {
+    use crate::commands::local_node::exit_restart_due;
+    use std::time::{Duration, Instant};
+    let now = Instant::now() + Duration::from_secs(3600);
+    let recent = [now - Duration::from_secs(60); 3];
+    let old = [now - Duration::from_secs(31 * 60); 3];
+    assert!(!exit_restart_due(false, &[], now), "no exit");
+    assert!(exit_restart_due(true, &[], now), "first exit");
+    assert!(exit_restart_due(true, &recent[..2], now), "third restart");
+    assert!(
+        !exit_restart_due(true, &recent, now),
+        "fourth in the window"
+    );
+    assert!(exit_restart_due(true, &old, now), "the window has passed");
+}
