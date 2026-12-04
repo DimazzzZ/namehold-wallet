@@ -598,6 +598,10 @@ pub(crate) fn hsd_command(
     } else {
         cmd.arg("--index-address");
         cmd.arg("--index-tx");
+        // The name tree is the largest part of the data (56 of ~125 GB on
+        // mainnet, 2026-12-04) and no Namehold path reads its old roots;
+        // hsd compacts it at start once 10,000 blocks passed since the last.
+        cmd.arg("--compact-tree-on-init");
     }
     // Select the network with the canonical `--network=<name>` form. hsd 8.x
     // treats bare positional flags like `--regtest` as unknown and SILENTLY
