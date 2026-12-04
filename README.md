@@ -174,7 +174,7 @@ Once installed, the app updates itself (see [Auto-update](#auto-update-since-v02
   through it is off until you tick **"Allow sending via remote node"**. Your keys
   never leave the device either way.
 - **SPV** — a **lightweight alternative** to the full node: it downloads only
-  block headers (~tens of MB vs ~15GB), enabling fast first launch and minimal disk
+  block headers (about 150 MB vs about 125 GB), enabling fast first launch and minimal disk
   usage. **Balance and name data come from the explorer** — sending is blocked in SPV
   mode (read-only). hsd then runs with `--spv` instead of `--index-address
   --index-tx`.
