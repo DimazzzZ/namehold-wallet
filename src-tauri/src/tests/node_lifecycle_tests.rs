@@ -75,6 +75,10 @@ impl Harness {
         let unique = format!("namehold-fakehsd-{}-{seq}", std::process::id());
         let dir = std::env::temp_dir().join(unique);
         std::fs::create_dir_all(&dir).unwrap();
+        // A mainnet node that has synced before: these tests are about the
+        // process, and a first start is refused on a disk with less room than
+        // a mainnet chain needs, which the machine running them may have.
+        std::fs::create_dir_all(dir.join("chain")).unwrap();
 
         let spawn_body = match mode {
             // Sleep long enough that the test finishes and kills us; if the test

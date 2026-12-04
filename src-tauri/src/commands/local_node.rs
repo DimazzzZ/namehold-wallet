@@ -214,6 +214,54 @@ pub(crate) fn own_node_pid_of(state: &AppState, network: Network) -> Option<u32>
     own_node_pid(std::path::Path::new(&data_dir))
 }
 
+/// Free space a first mainnet full-node start asks for: the measured data
+/// size with the tree compacted, plus room to grow.
+pub(crate) const MAINNET_NODE_DISK_BYTES: u64 = 100 * 1_000_000_000;
+
+/// Bytes free to an unprivileged user on the disk holding `path`, read on
+/// its nearest existing ancestor (a first start's data dir may not exist
+/// yet). `None` when no ancestor can be read.
+#[cfg(unix)]
+pub(crate) fn free_bytes(path: &std::path::Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let existing = path.ancestors().find(|p| p.exists())?;
+    let c_path = std::ffi::CString::new(existing.as_os_str().as_bytes()).ok()?;
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: a valid NUL-terminated path and a zeroed out-struct.
+    if unsafe { libc::statvfs(c_path.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    #[allow(clippy::unnecessary_cast)] // the field widths differ by platform
+    Some(st.f_bavail as u64 * st.f_frsize as u64)
+}
+
+/// shortcut: no free-space read on Windows, so the check never blocks there;
+/// add `GetDiskFreeSpaceExW` if Windows users hit full disks.
+#[cfg(not(unix))]
+pub(crate) fn free_bytes(_path: &std::path::Path) -> Option<u64> {
+    None
+}
+
+/// Whether `data_dir` holds chain data: a chain, or the backup a re-sync
+/// moved one into (`_noindex-backup-*`). Only a dir with neither is a first
+/// start.
+pub(crate) fn has_chain_data(data_dir: &std::path::Path) -> bool {
+    data_dir.join("chain").exists()
+        || std::fs::read_dir(data_dir).is_ok_and(|entries| {
+            entries.filter_map(Result::ok).any(|e| {
+                e.file_name()
+                    .to_str()
+                    .is_some_and(|n| n.starts_with("_noindex-backup-"))
+            })
+        })
+}
+
+/// Whether a start must be refused for want of disk: only a first start
+/// (no chain yet) on a disk known to hold less than `need`.
+pub(crate) fn disk_too_small(free: Option<u64>, need: u64, chain_exists: bool) -> bool {
+    !chain_exists && free.is_some_and(|f| f < need)
+}
+
 /// How long an own node may go without answering its RPC and still count as
 /// starting. hsd answers within a minute or two of its start, its chain
 /// opening included; a node silent much longer is not starting but stuck

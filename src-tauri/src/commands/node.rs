@@ -884,6 +884,24 @@ pub async fn start_hsd(state: State<'_, AppState>) -> Result<serde_json::Value, 
         }
     }
 
+    // A newcomer learns the disk is too small now, not halfway through a
+    // day-long sync. Mainnet full nodes only: the others are small.
+    if network == Network::Main && !node_mode.is_spv() {
+        use crate::commands::local_node::{
+            disk_too_small, free_bytes, has_chain_data, MAINNET_NODE_DISK_BYTES,
+        };
+        let dir = std::path::Path::new(&data_dir);
+        let free = free_bytes(dir);
+        if disk_too_small(free, MAINNET_NODE_DISK_BYTES, has_chain_data(dir)) {
+            return Err(AppError::InvalidInput(format!(
+                "The mainnet node needs about {} GB free and this disk has {} GB. Choose a folder \
+                 on a larger disk in Settings → Node data directory.",
+                MAINNET_NODE_DISK_BYTES / 1_000_000_000,
+                free.unwrap_or(0) / 1_000_000_000,
+            )));
+        }
+    }
+
     // hsd derives the *chain* location from `--prefix` **plus** `--network`:
     // given `--prefix=<base> --network=regtest` it writes the chain to
     // `<base>/regtest`. So we hand hsd the un-scoped *base* as the prefix and
