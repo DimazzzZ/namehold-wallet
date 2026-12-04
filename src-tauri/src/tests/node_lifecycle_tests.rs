@@ -589,6 +589,69 @@ async fn start_hsd_refuses_too_old_version_before_spawn() {
     assert!(state.hsd_children.lock().unwrap().is_empty());
 }
 
+/// A start refused in the background (the autostart loop, a watchdog) has
+/// no button to show its error on: Settings shows it as the node's last
+/// error, since the refusal comes before hsd writes any log.
+#[tokio::test]
+#[serial(hsd_home)]
+async fn a_background_start_refusal_is_the_nodes_last_error() {
+    let h = Harness::new(FakeMode::DieLock, "7.99.0");
+    let app = app_with(conn_for(&h, NO_RPC));
+
+    crate::commands::node::autostart_network_node(app.state(), Network::Main)
+        .await
+        .expect_err("refused");
+
+    let status = crate::commands::node::node_status(app.state())
+        .await
+        .expect("status");
+    let last = status["last_error"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        last.contains("older than the minimum supported"),
+        "{status}"
+    );
+}
+
+/// An exit recorded earlier must not outlive the node started after it: the
+/// user's Stop of that new node is not undone by the watchdog.
+#[tokio::test]
+#[serial(hsd_home)]
+async fn an_old_exit_does_not_undo_a_later_stop() {
+    let mocks = spawn_then_up_server_after(1, 9).await;
+    let h = Harness::new(FakeMode::StayAlive, "8.5.0");
+    let app = app_with(conn_for(&h, &mocks.0.url()));
+    let mut died = std::process::Command::new("sh")
+        .args(["-c", "exit 1"])
+        .spawn()
+        .unwrap();
+    while died.try_wait().unwrap().is_none() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    app.state::<AppState>()
+        .hsd_children
+        .lock()
+        .unwrap()
+        .insert(Network::Main, died);
+    // A status read reaps it: the exit is recorded.
+    assert!(
+        crate::commands::local_node::own_node(&app.state::<AppState>(), Network::Main).is_none()
+    );
+
+    start_hsd(app.state()).await.expect("start");
+    stop_hsd(app.state()).await.expect("the user stops it");
+    // Nothing answers any more: only the stale exit could start a node now.
+    drop(mocks);
+
+    let restarted = crate::commands::node::restart_exited_own_node(app.state())
+        .await
+        .expect("no error");
+    assert!(!restarted);
+    assert!(!child_alive(&app, Network::Main));
+}
+
 // ===========================================================================
 // stop_hsd: kills the child we spawned and clears the handle + alive flag.
 // ===========================================================================

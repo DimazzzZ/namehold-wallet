@@ -345,7 +345,11 @@ pub async fn node_status(state: State<'_, AppState>) -> Result<serde_json::Value
     let err = match (&probe, &binary) {
         (Some(_), _) => None,
         (None, Err(refused)) => Some((refused.to_string(), false)),
-        (None, Ok(_)) => node_start_error(&data_dir)
+        // A refused start comes before hsd writes a log, and is newer than it.
+        (None, Ok(_)) => active_profile_network_opt(&state)
+            .and_then(crate::commands::local_node::start_failure)
+            .map(|msg| (msg, false))
+            .or_else(|| node_start_error(&data_dir))
             .or_else(|| not_answering.then(|| (not_answering_sentence(&state), false))),
     };
     let (last_error, index_mismatch) = match err {
@@ -733,8 +737,20 @@ pub(crate) fn create_hsd_log(path: &std::path::Path) -> std::io::Result<std::fs:
 // unit-tested (mockito); the spawn/wait/log-tail paths are covered by the
 // fake-hsd integration tests in tests/node_lifecycle_tests.rs.
 #[tauri::command]
-#[cfg_attr(coverage_nightly, coverage(off))]
 pub async fn start_hsd(state: State<'_, AppState>) -> Result<serde_json::Value, AppError> {
+    let network = active_profile_network_opt(&state);
+    let result = start_hsd_inner(state).await;
+    if let Some(network) = network {
+        crate::commands::local_node::note_start_result(
+            network,
+            result.as_ref().err().map(|e| e.to_string()),
+        );
+    }
+    result
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+async fn start_hsd_inner(state: State<'_, AppState>) -> Result<serde_json::Value, AppError> {
     // Refuse rather than default. Spawning hsd is the one place where guessing
     // mainnet is an action with consequences: it starts a full mainnet chain
     // sync into a data dir the user prepared for another network, and the
@@ -951,6 +967,7 @@ pub async fn start_hsd(state: State<'_, AppState>) -> Result<serde_json::Value, 
             }
         }
         children.insert(network, child);
+        crate::commands::local_node::forget_exit(network);
     }
     // Record the child as this network's own node, so a later session still
     // knows it started it (spec 2026-10-24 R6), and so that the wallet may send
@@ -1225,6 +1242,9 @@ pub(crate) async fn restart_exited_own_node(state: State<'_, AppState>) -> Resul
     if ln::own_node(&state, network).is_some() {
         return Ok(false);
     }
+    // Taken first, so an exit not acted on (autostart off) is dropped rather
+    // than kept for a later look.
+    let due = ln::take_exit_restart(network);
     let autostart = {
         let db = state.db.lock().map_err(|e| AppError::Lock(e.to_string()))?;
         crate::noncustodial::rpc::autostart_hsd_for(&db::queries::get_settings(&db)?, network)
@@ -1232,7 +1252,7 @@ pub(crate) async fn restart_exited_own_node(state: State<'_, AppState>) -> Resul
     if !autostart {
         return Ok(false);
     }
-    match ln::take_exit_restart(network) {
+    match due {
         None => return Ok(false),
         Some(false) => {
             eprintln!(

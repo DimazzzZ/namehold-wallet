@@ -449,6 +449,38 @@ pub(crate) fn exit_restart_due(
             < EXIT_RESTARTS_MAX
 }
 
+/// Forget `network`'s pending exit: a node was started or stopped since, so
+/// the exit no longer describes the network's node.
+pub(crate) fn forget_exit(network: Network) {
+    with_exits(network, |e| e.pending = false);
+}
+
+/// Why the last start of each network's node was refused, until a start
+/// succeeds. A refusal comes before hsd writes its log, and a start the
+/// autostart loop or a watchdog made has no button to show its error on.
+static START_FAILURE: std::sync::Mutex<Option<std::collections::HashMap<Network, String>>> =
+    std::sync::Mutex::new(None);
+
+pub(crate) fn note_start_result(network: Network, failure: Option<String>) {
+    let mut guard = match START_FAILURE.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    let map = guard.get_or_insert_with(Default::default);
+    match failure {
+        Some(msg) => map.insert(network, msg),
+        None => map.remove(&network),
+    };
+}
+
+pub(crate) fn start_failure(network: Network) -> Option<String> {
+    let guard = match START_FAILURE.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    guard.as_ref()?.get(&network).cloned()
+}
+
 /// Take `network`'s pending exit: `Some(true)` when a start is due (and is
 /// counted now), `Some(false)` when one exited but the limit is reached,
 /// `None` when none exited.
@@ -509,7 +541,10 @@ pub(crate) enum Stopped {
 /// is never held up by a node; a caller that must know the node is gone
 /// (re-sync) waits with [`until_no_own_node`].
 pub(crate) fn stop_own_node(state: &AppState, network: Network) -> Stopped {
-    match own_node(state, network) {
+    let found = own_node(state, network);
+    // A stop is the user's (or the app's) word on this network's node.
+    forget_exit(network);
+    match found {
         None => Stopped::NoOwnNode,
         Some(OwnNode::Child) => {
             let child = match state.hsd_children.lock() {
