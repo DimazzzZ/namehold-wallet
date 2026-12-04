@@ -135,6 +135,40 @@ describe("Node status (truthful, RPC-based)", () => {
     ).toBeInTheDocument();
   });
 
+  it("Settings estimates the sync time left from two heights a minute apart", async () => {
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    let height = 40000;
+    invokeMock.mockImplementation((cmd: string) =>
+      cmd === "node_status"
+        ? Promise.resolve(
+            nodeStatus({
+              connected: true,
+              process_alive: true,
+              height,
+              headers: 100000,
+              verification_progress: height / 100000,
+              synced: false,
+            }),
+          )
+        : route(nodeStatus())(cmd),
+    );
+    render(<Settings />, { wrapper: settingsWrapper("node") });
+    expect(await screen.findByText(/Syncing · 40%/i)).toBeInTheDocument();
+    expect(screen.queryByText(/left \(estimate\)/i)).not.toBeInTheDocument();
+
+    // A minute later the node is 1,000 blocks further: 59,000 left at that
+    // rate is about an hour.
+    now += 60_000;
+    height = 41000;
+    expect(
+      await screen.findByText(/Syncing · 41% · ~59 min left \(estimate\)/i, undefined, {
+        timeout: 5000,
+      }),
+    ).toBeInTheDocument();
+    clock.mockRestore();
+  });
+
   it("Settings shows Syncing without denominator when blocks == headers but progress < 0.9999 (early IBD)", async () => {
     // hsd in early IBD reports headers == height (hasn't learned peers' higher headers yet).
     // This is 19% complete, so it's not synced. Must NOT show the confusing "/ 65027" denominator.

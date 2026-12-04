@@ -13,6 +13,7 @@ import { useActiveProfile, useSaveBidBackup } from "../queries/wallet";
 import { open, save } from "../lib/dialog";
 import { isTauri } from "../lib/runtime";
 import { defaultNodeRpcUrl } from "../lib/utils";
+import { syncEtaText, type SyncSample } from "../lib/syncEta";
 import { invoke } from "../lib/invoke";
 import { requestNotificationPermission } from "../lib/notifications";
 import { Input } from "./ui/Input";
@@ -1130,6 +1131,15 @@ function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConf
   // re-derived here from height/headers/progress with a comment asking whoever
   // changed one to remember the other — which is the drift, written down.
   const synced = status?.synced ?? false;
+  // Heights seen on recent polls, for the time-left estimate.
+  const [samples, setSamples] = useState<SyncSample[]>([]);
+  useEffect(() => {
+    if (height == null) return;
+    const now = Date.now();
+    setSamples((prev) => [...prev.filter((s) => now - s.at <= 10 * 60_000), { height, at: now }]);
+  }, [height]);
+  const eta = connected && !synced ? syncEtaText(samples, headers) : null;
+  const etaSuffix = eta ? ` · ${eta}` : "";
   const pct =
     progress != null
       ? Math.floor(progress * 1000) / 10
@@ -1149,7 +1159,7 @@ function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConf
   const label = connected
     ? synced
       ? `Connected · block ${status?.height ?? "?"}${processAlive ? "" : " (external node)"}`
-      : `Syncing · ${pct}%`
+      : `Syncing · ${pct}%${etaSuffix}`
     : stuck
       ? nodeNotAnsweringLabel(network)
       : (status?.starting ?? processAlive)
@@ -1232,8 +1242,8 @@ function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConf
             ) : (
               <>
                 Syncing the chain — {pct}% · block {status?.height ?? "?"}
-                {headers != null && height != null && headers > height ? ` / ${headers}` : ""}.
-                Spendable balance and sending become available once it finishes.
+                {headers != null && height != null && headers > height ? ` / ${headers}` : ""}
+                {etaSuffix}. Spendable balance and sending become available once it finishes.
               </>
             )}
           </div>
