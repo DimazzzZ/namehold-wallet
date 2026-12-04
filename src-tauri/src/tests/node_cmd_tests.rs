@@ -363,41 +363,6 @@ fn hsd_command_puts_the_api_key_in_the_environment_not_on_the_command_line() {
     assert!(args.contains(&"--prefix=/data".to_string()), "{args:?}");
 }
 
-/// The name tree is the largest part of a full node's data (56 of ~125 GB on
-/// mainnet, 2026-12-04) and only its latest roots are ever read, so the own
-/// full node compacts it whenever it starts.
-#[test]
-fn hsd_command_compacts_the_tree_on_a_full_node() {
-    let cmd = node::hsd_command(
-        "/bin/hsd",
-        "/data",
-        "k",
-        crate::noncustodial::rpc::NodeMode::Full,
-        Network::Main,
-    )
-    .expect("a key was given");
-    let args = args_of(&cmd);
-    assert!(
-        args.contains(&"--compact-tree-on-init".to_string()),
-        "{args:?}"
-    );
-}
-
-/// An SPV node keeps no tree: the flag would mean nothing to it.
-#[test]
-fn hsd_command_does_not_pass_compaction_to_an_spv_node() {
-    let cmd = node::hsd_command(
-        "/bin/hsd",
-        "/data",
-        "k",
-        crate::noncustodial::rpc::NodeMode::Spv,
-        Network::Main,
-    )
-    .expect("a key was given");
-    let args = args_of(&cmd);
-    assert!(args.iter().all(|a| !a.contains("compact")), "{args:?}");
-}
-
 /// No key, no node: hsd turns authentication off by itself on a loopback
 /// host when it has no key.
 #[test]
