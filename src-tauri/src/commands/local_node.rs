@@ -214,9 +214,10 @@ pub(crate) fn own_node_pid_of(state: &AppState, network: Network) -> Option<u32>
     own_node_pid(std::path::Path::new(&data_dir))
 }
 
-/// Free space a first mainnet full-node start asks for: the measured data
-/// size with the tree compacted, plus room to grow.
-pub(crate) const MAINNET_NODE_DISK_BYTES: u64 = 100 * 1_000_000_000;
+/// Free space a first mainnet full-node start asks for: the data measured on
+/// 2026-12-04 at height 358,650 (tree 56 + chain with indexes 38 + blocks
+/// 31 GB = 125 GB), plus a fifth to grow.
+pub(crate) const MAINNET_NODE_DISK_BYTES: u64 = 150 * 1_000_000_000;
 
 /// Bytes free to an unprivileged user on the disk holding `path`, read on
 /// its nearest existing ancestor (a first start's data dir may not exist
