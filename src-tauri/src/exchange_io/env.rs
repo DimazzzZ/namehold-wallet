@@ -56,9 +56,9 @@ pub const MAX_SOURCES: usize = 5;
 /// R17: the sentences every entry point shows (`src/lib/exchangeText.ts`).
 pub const NEEDS_RECOVERY_PHRASE: &str =
     "The exchange needs a wallet whose recovery phrase is on this computer: a Ledger or watch-only wallet cannot sign a trade.";
-pub const NEEDS_NODE: &str = "The exchange needs a node: an explorer cannot check a lock.";
+pub const NEEDS_NODE: &str = "The exchange needs a node: an explorer cannot check a lock. A full node takes about 125 GB and a day or more to sync the first time.";
 pub const NEEDS_LOCAL_NODE: &str =
-    "The exchange needs a node on this computer: a remote node could show a fake lock and learn your secret.";
+    "The exchange needs a node on this computer: a remote node could show a fake lock and learn your secret. A full node takes about 125 GB and a day or more to sync the first time.";
 pub const NEEDS_SENDING_NODE: &str =
     "The exchange needs Namehold's local node, or your own hsd on this computer, able to send.";
 
