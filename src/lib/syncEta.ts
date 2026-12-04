@@ -15,11 +15,10 @@ const TIP = 0.9999;
  * cannot be counted; progress is the one figure that moves towards the end.
  */
 export function syncEtaText(samples: SyncSample[]): string | null {
-  if (samples.length < 2) return null;
   const newest = samples[samples.length - 1];
-  if (newest.progress >= TIP) return null;
-  const recent = samples.filter((s) => newest.at - s.at <= RATE_WINDOW_MS);
-  const oldest = recent[0];
+  if (samples.length < 2 || newest === undefined || newest.progress >= TIP) return null;
+  const oldest = samples.find((s) => newest.at - s.at <= RATE_WINDOW_MS);
+  if (oldest === undefined) return null;
   const gained = newest.progress - oldest.progress;
   const ms = newest.at - oldest.at;
   if (gained <= 0 || ms <= 0) return null;
