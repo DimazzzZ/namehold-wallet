@@ -73,7 +73,12 @@ console.log(`Building namehold-syncd (${rawProfile}, target=${triple})`);
 // --locked: build the dependency versions Cargo.lock pins, or fail.
 execSync(`cargo build --locked${cargoFlag} --bin namehold-syncd`, { stdio: "inherit" });
 
-const src = resolve("target", targetDir, `namehold-syncd${ext}`);
+// Ask cargo where it built: a CARGO_TARGET_DIR or a `build.target-dir` in a
+// .cargo/config.toml moves the artifacts out of src-tauri/target.
+const cargoTarget = JSON.parse(
+  execSync("cargo metadata --format-version 1 --no-deps", { encoding: "utf8" }),
+).target_directory;
+const src = resolve(cargoTarget, targetDir, `namehold-syncd${ext}`);
 copyFileSync(src, dest);
 // The bundles copy the sidecar with its mode; never ship one that cannot run.
 if (!isWin) chmodSync(dest, 0o755);
