@@ -18,3 +18,7 @@ src-tauri/src/tests/fixtures/esplora/
 # A Nostr event read from a public relay and the official NIP-44 test
 # vectors: kept byte for byte, the tests recompute ids and checksums from them.
 src-tauri/src/tests/fixtures/nostr/
+# Replies recorded from Rosen's and Ergo's APIs, and the Rosen events the
+# bridge vectors come from: kept as served.
+src-tauri/src/tests/fixtures/rosen_*.json
+src-tauri/tests/vectors/rosen/*.json
