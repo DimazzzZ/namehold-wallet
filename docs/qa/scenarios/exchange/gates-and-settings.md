@@ -20,8 +20,8 @@ The Exchange page (sidebar `Exchange`, hotkey `4`, route `/exchange`) asks the b
 The R17 sentences (`src-tauri/src/commands/exchange.rs::refusal`), checked in this order:
 
 - `NEEDS_RECOVERY_PHRASE`: "The exchange needs a wallet whose recovery phrase is on this computer: a Ledger or watch-only wallet cannot sign a trade."
-- `NEEDS_NODE` (the Explorer chain source): "The exchange needs a node: an explorer cannot check a lock."
-- `NEEDS_LOCAL_NODE` (any remote node, sending allowed or not): "The exchange needs a node on this computer: a remote node could show a fake lock and learn your secret."
+- `NEEDS_NODE` (the Explorer chain source): "The exchange needs a node: an explorer cannot check a lock. A full node takes about 125 GB and a day or more to sync the first time."
+- `NEEDS_LOCAL_NODE` (any remote node, sending allowed or not): "The exchange needs a node on this computer: a remote node could show a fake lock and learn your secret. A full node takes about 125 GB and a day or more to sync the first time."
 - `NEEDS_SENDING_NODE` (a node that cannot send, i.e. SPV now that a remote node is refused first): "The exchange needs Namehold's local node, or your own hsd on this computer, able to send."
 
 So the exchange profiles connect with Chain source `Local full node (this device runs hsd)` to the regtest node ([exchange-setup](../../procedures/exchange-setup.md) step 6).
@@ -68,7 +68,7 @@ Steps:
 
 Expected:
 
-- Step 2: the amber banner "The exchange needs a node: an explorer cannot check a lock."; `Refresh`, `Make an offer…`, `Settings`, `Withdraw…`, every `Take`, and on My trades every `Confirm and sign` and `Cancel` disabled with it. No Enable banner (the profile is already enabled). The cards of existing trades are still shown.
+- Step 2: the amber banner "The exchange needs a node: an explorer cannot check a lock. A full node takes about 125 GB and a day or more to sync the first time."; `Refresh`, `Make an offer…`, `Settings`, `Withdraw…`, every `Take`, and on My trades every `Confirm and sign` and `Cancel` disabled with it. No Enable banner (the profile is already enabled). The cards of existing trades are still shown.
 - Step 3: record whether the Seller is refused too.
 - Step 4: no banner; the buttons enabled again.
 - Passes if the Explorer source refuses every trading button with that sentence and the refusal lifts with the node back.
@@ -94,7 +94,7 @@ Steps:
 Expected:
 
 - Read the Exchange page right after each `Save settings`: it must show the new gate at once (the old state lingering for about 30 s is exchange QA finding 26 again). The Connections secure window is `Change connection settings`, its row `Chain source` "<old> → <new>", its button `Save settings`.
-- Steps 1 and 2: the amber banner "The exchange needs a node on this computer: a remote node could show a fake lock and learn your secret." (a remote node is refused whatever its sending setting); every trading button disabled with it (as E2).
+- Steps 1 and 2: the amber banner "The exchange needs a node on this computer: a remote node could show a fake lock and learn your secret. A full node takes about 125 GB and a day or more to sync the first time." (a remote node is refused whatever its sending setting); every trading button disabled with it (as E2).
 - Step 3: "The exchange needs Namehold's local node, or your own hsd on this computer, able to send." (SPV cannot send).
 - Step 4: no banner; buttons enabled.
 - Passes if only a node on this computer that can send lets the exchange act.

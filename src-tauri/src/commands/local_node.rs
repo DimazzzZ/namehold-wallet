@@ -214,6 +214,55 @@ pub(crate) fn own_node_pid_of(state: &AppState, network: Network) -> Option<u32>
     own_node_pid(std::path::Path::new(&data_dir))
 }
 
+/// Free space a first mainnet full-node start asks for: the data measured on
+/// 2026-12-04 at height 358,650 (tree 56 + chain with indexes 38 + blocks
+/// 31 GB = 125 GB), plus a fifth to grow.
+pub(crate) const MAINNET_NODE_DISK_BYTES: u64 = 150 * 1_000_000_000;
+
+/// Bytes free to an unprivileged user on the disk holding `path`, read on
+/// its nearest existing ancestor (a first start's data dir may not exist
+/// yet). `None` when no ancestor can be read.
+#[cfg(unix)]
+pub(crate) fn free_bytes(path: &std::path::Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let existing = path.ancestors().find(|p| p.exists())?;
+    let c_path = std::ffi::CString::new(existing.as_os_str().as_bytes()).ok()?;
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: a valid NUL-terminated path and a zeroed out-struct.
+    if unsafe { libc::statvfs(c_path.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    #[allow(clippy::unnecessary_cast)] // the field widths differ by platform
+    Some(st.f_bavail as u64 * st.f_frsize as u64)
+}
+
+/// shortcut: no free-space read on Windows, so the check never blocks there;
+/// add `GetDiskFreeSpaceExW` if Windows users hit full disks.
+#[cfg(not(unix))]
+pub(crate) fn free_bytes(_path: &std::path::Path) -> Option<u64> {
+    None
+}
+
+/// Whether `data_dir` holds chain data: a chain, or the backup a re-sync
+/// moved one into (`_noindex-backup-*`). Only a dir with neither is a first
+/// start.
+pub(crate) fn has_chain_data(data_dir: &std::path::Path) -> bool {
+    data_dir.join("chain").exists()
+        || std::fs::read_dir(data_dir).is_ok_and(|entries| {
+            entries.filter_map(Result::ok).any(|e| {
+                e.file_name()
+                    .to_str()
+                    .is_some_and(|n| n.starts_with("_noindex-backup-"))
+            })
+        })
+}
+
+/// Whether a start must be refused for want of disk: only a first start
+/// (no chain yet) on a disk known to hold less than `need`.
+pub(crate) fn disk_too_small(free: Option<u64>, need: u64, chain_exists: bool) -> bool {
+    !chain_exists && free.is_some_and(|f| f < need)
+}
+
 /// How long an own node may go without answering its RPC and still count as
 /// starting. hsd answers within a minute or two of its start, its chain
 /// opening included; a node silent much longer is not starting but stuck
@@ -355,6 +404,103 @@ pub(crate) enum OwnNode {
     Left(u32),
 }
 
+/// How many times in [`EXIT_RESTART_WINDOW`] the watchdog starts again an
+/// own node that exited on its own, before leaving it to the user.
+pub(crate) const EXIT_RESTARTS_MAX: usize = 3;
+pub(crate) const EXIT_RESTART_WINDOW: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// Per network: whether this session's own node exited on its own since the
+/// watchdog last looked, and when the watchdog started one again. In memory
+/// only, like [`LAST_ANSWER`]: a stop removes the child before it exits, so
+/// only an exit nobody asked for is recorded.
+#[derive(Default)]
+struct Exits {
+    pending: bool,
+    restarts: Vec<std::time::Instant>,
+}
+
+static EXITS: std::sync::Mutex<Option<std::collections::HashMap<Network, Exits>>> =
+    std::sync::Mutex::new(None);
+
+fn with_exits<T>(network: Network, f: impl FnOnce(&mut Exits) -> T) -> T {
+    let mut guard = match EXITS.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    f(guard
+        .get_or_insert_with(Default::default)
+        .entry(network)
+        .or_default())
+}
+
+/// Whether an exit is to be followed by a start: one is pending and fewer
+/// than [`EXIT_RESTARTS_MAX`] restarts happened in the last
+/// [`EXIT_RESTART_WINDOW`].
+pub(crate) fn exit_restart_due(
+    pending: bool,
+    restarts: &[std::time::Instant],
+    now: std::time::Instant,
+) -> bool {
+    pending
+        && restarts
+            .iter()
+            .filter(|t| now.saturating_duration_since(**t) < EXIT_RESTART_WINDOW)
+            .count()
+            < EXIT_RESTARTS_MAX
+}
+
+/// Forget `network`'s pending exit: a node was started or stopped since, so
+/// the exit no longer describes the network's node.
+pub(crate) fn forget_exit(network: Network) {
+    with_exits(network, |e| e.pending = false);
+}
+
+/// Why the last start of each network's node was refused, until a start
+/// succeeds. A refusal comes before hsd writes its log, and a start the
+/// autostart loop or a watchdog made has no button to show its error on.
+static START_FAILURE: std::sync::Mutex<Option<std::collections::HashMap<Network, String>>> =
+    std::sync::Mutex::new(None);
+
+pub(crate) fn note_start_result(network: Network, failure: Option<String>) {
+    let mut guard = match START_FAILURE.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    let map = guard.get_or_insert_with(Default::default);
+    match failure {
+        Some(msg) => map.insert(network, msg),
+        None => map.remove(&network),
+    };
+}
+
+pub(crate) fn start_failure(network: Network) -> Option<String> {
+    let guard = match START_FAILURE.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    guard.as_ref()?.get(&network).cloned()
+}
+
+/// Take `network`'s pending exit: `Some(true)` when a start is due (and is
+/// counted now), `Some(false)` when one exited but the limit is reached,
+/// `None` when none exited.
+pub(crate) fn take_exit_restart(network: Network) -> Option<bool> {
+    with_exits(network, |e| {
+        if !e.pending {
+            return None;
+        }
+        e.pending = false;
+        let now = std::time::Instant::now();
+        let due = exit_restart_due(true, &e.restarts, now);
+        if due {
+            e.restarts
+                .retain(|t| now.saturating_duration_since(*t) < EXIT_RESTART_WINDOW);
+            e.restarts.push(now);
+        }
+        Some(due)
+    })
+}
+
 /// The one rule for "`network`'s own node", read by start, status, the tray,
 /// stop and quit alike: a live child of this session (a child that has
 /// exited is reaped and does not count), else the node a pid file names.
@@ -365,8 +511,11 @@ pub(crate) fn own_node(state: &AppState, network: Network) -> Option<OwnNode> {
             Err(poisoned) => poisoned.into_inner(),
         };
         if let Some(child) = children.get_mut(&network) {
-            if matches!(child.try_wait(), Ok(None)) {
-                return Some(OwnNode::Child);
+            match child.try_wait() {
+                Ok(None) => return Some(OwnNode::Child),
+                // Still in the map, so nobody stopped it: it exited on its own.
+                Ok(Some(_)) => with_exits(network, |e| e.pending = true),
+                Err(_) => {}
             }
             children.remove(&network);
         }
@@ -392,7 +541,10 @@ pub(crate) enum Stopped {
 /// is never held up by a node; a caller that must know the node is gone
 /// (re-sync) waits with [`until_no_own_node`].
 pub(crate) fn stop_own_node(state: &AppState, network: Network) -> Stopped {
-    match own_node(state, network) {
+    let found = own_node(state, network);
+    // A stop is the user's (or the app's) word on this network's node.
+    forget_exit(network);
+    match found {
         None => Stopped::NoOwnNode,
         Some(OwnNode::Child) => {
             let child = match state.hsd_children.lock() {

@@ -345,7 +345,11 @@ pub async fn node_status(state: State<'_, AppState>) -> Result<serde_json::Value
     let err = match (&probe, &binary) {
         (Some(_), _) => None,
         (None, Err(refused)) => Some((refused.to_string(), false)),
-        (None, Ok(_)) => node_start_error(&data_dir)
+        // A refused start comes before hsd writes a log, and is newer than it.
+        (None, Ok(_)) => active_profile_network_opt(&state)
+            .and_then(crate::commands::local_node::start_failure)
+            .map(|msg| (msg, false))
+            .or_else(|| node_start_error(&data_dir))
             .or_else(|| not_answering.then(|| (not_answering_sentence(&state), false))),
     };
     let (last_error, index_mismatch) = match err {
@@ -733,8 +737,20 @@ pub(crate) fn create_hsd_log(path: &std::path::Path) -> std::io::Result<std::fs:
 // unit-tested (mockito); the spawn/wait/log-tail paths are covered by the
 // fake-hsd integration tests in tests/node_lifecycle_tests.rs.
 #[tauri::command]
-#[cfg_attr(coverage_nightly, coverage(off))]
 pub async fn start_hsd(state: State<'_, AppState>) -> Result<serde_json::Value, AppError> {
+    let network = active_profile_network_opt(&state);
+    let result = start_hsd_inner(state).await;
+    if let Some(network) = network {
+        crate::commands::local_node::note_start_result(
+            network,
+            result.as_ref().err().map(|e| e.to_string()),
+        );
+    }
+    result
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+async fn start_hsd_inner(state: State<'_, AppState>) -> Result<serde_json::Value, AppError> {
     // Refuse rather than default. Spawning hsd is the one place where guessing
     // mainnet is an action with consequences: it starts a full mainnet chain
     // sync into a data dir the user prepared for another network, and the
@@ -880,6 +896,24 @@ pub async fn start_hsd(state: State<'_, AppState>) -> Result<serde_json::Value, 
         }
     }
 
+    // A newcomer learns the disk is too small now, not halfway through a
+    // day-long sync. Mainnet full nodes only: the others are small.
+    if network == Network::Main && !node_mode.is_spv() {
+        use crate::commands::local_node::{
+            disk_too_small, free_bytes, has_chain_data, MAINNET_NODE_DISK_BYTES,
+        };
+        let dir = std::path::Path::new(&data_dir);
+        let free = free_bytes(dir);
+        if disk_too_small(free, MAINNET_NODE_DISK_BYTES, has_chain_data(dir)) {
+            return Err(AppError::InvalidInput(format!(
+                "The mainnet node needs about {} GB free and this disk has {} GB. Choose a folder \
+                 on a larger disk in Settings → Node data directory.",
+                MAINNET_NODE_DISK_BYTES / 1_000_000_000,
+                free.unwrap_or(0) / 1_000_000_000,
+            )));
+        }
+    }
+
     // hsd derives the *chain* location from `--prefix` **plus** `--network`:
     // given `--prefix=<base> --network=regtest` it writes the chain to
     // `<base>/regtest`. So we hand hsd the un-scoped *base* as the prefix and
@@ -933,6 +967,7 @@ pub async fn start_hsd(state: State<'_, AppState>) -> Result<serde_json::Value, 
             }
         }
         children.insert(network, child);
+        crate::commands::local_node::forget_exit(network);
     }
     // Record the child as this network's own node, so a later session still
     // knows it started it (spec 2026-10-24 R6), and so that the wallet may send
@@ -1187,6 +1222,58 @@ pub(crate) async fn restart_stuck_own_node(state: State<'_, AppState>) -> Result
     state
         .node_rpc_alive
         .store(false, std::sync::atomic::Ordering::Relaxed);
+    start_hsd(state).await?;
+    Ok(true)
+}
+
+/// The exited-node watchdog: start the active wallet's own node again when
+/// this session's node exited on its own and the network starts its node on
+/// its own. At most [`EXIT_RESTARTS_MAX`](crate::commands::local_node::EXIT_RESTARTS_MAX)
+/// times in thirty minutes, so a node that dies at once leaves its start
+/// error for the user instead of spinning. `Ok(true)` when a start was made.
+/// A node an earlier session left is not covered: its pid record cannot tell
+/// an exit from a stop.
+pub(crate) async fn restart_exited_own_node(state: State<'_, AppState>) -> Result<bool, AppError> {
+    use crate::commands::local_node as ln;
+    let Some(network) = active_profile_network_opt(&state) else {
+        return Ok(false);
+    };
+    // Reaps a child that exited, which records the exit.
+    if ln::own_node(&state, network).is_some() {
+        return Ok(false);
+    }
+    // Taken first, so an exit not acted on (autostart off) is dropped rather
+    // than kept for a later look.
+    let due = ln::take_exit_restart(network);
+    let autostart = {
+        let db = state.db.lock().map_err(|e| AppError::Lock(e.to_string()))?;
+        crate::noncustodial::rpc::autostart_hsd_for(&db::queries::get_settings(&db)?, network)
+    };
+    if !autostart {
+        return Ok(false);
+    }
+    match due {
+        None => return Ok(false),
+        Some(false) => {
+            eprintln!(
+                "hsd watchdog: the {} node keeps exiting; leaving it to the user",
+                network.as_str()
+            );
+            return Ok(false);
+        }
+        Some(true) => {}
+    }
+    // Something else may answer on the port by now: never start over it.
+    if probe_node(&state).await.is_some() {
+        return Ok(false);
+    }
+    {
+        let db = state.db.lock().map_err(|e| AppError::Lock(e.to_string()))?;
+        db.execute(
+            "INSERT INTO audit_log (action, detail) VALUES ('restart_exited_hsd', ?1)",
+            [serde_json::json!({ "network": network.as_str() }).to_string()],
+        )?;
+    }
     start_hsd(state).await?;
     Ok(true)
 }

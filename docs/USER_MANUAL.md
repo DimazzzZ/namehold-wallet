@@ -603,9 +603,9 @@ The **Chain source** selector (Settings → Connections) offers SPV beside the
 full node:
 
 - **Full node** (default): hsd runs with `--index-address --index-tx`. Requires
-  ~15GB disk space and initial sync time. Supports sending and full local data.
+  about 125 GB of disk and a day or more for the first sync. Supports sending and full local data.
 - **SPV** (lightweight): hsd runs with `--spv`. Downloads only block headers
-  (tens of MB). Faster initial sync, less disk usage. **Read-only** — cannot send
+  (about 150 MB). Faster initial sync, less disk usage. **Read-only** — cannot send
   transactions. Balance and name data come from the explorer.
 
 When SPV mode is active:
