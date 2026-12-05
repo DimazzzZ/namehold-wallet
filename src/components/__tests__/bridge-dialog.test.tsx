@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import "@testing-library/jest-dom";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import type { ReactNode } from "react";
@@ -143,6 +143,37 @@ describe("BridgeDialog", () => {
       ["ethereum", "Ethereum"],
       ["binance", "BNB Chain"],
     ]);
+  });
+
+  it("estimates in dollars what arrives on a chain whose price was read", async () => {
+    invokeMock.mockImplementation(route({ rosen_markets: () => MARKETS }));
+    renderDialog();
+    fill("20000", "binance");
+    expect(
+      await screen.findByText("≈ $28.43 at the PancakeSwap price, before the pool's slippage"),
+    ).toBeInTheDocument();
+  });
+
+  it("gives no dollar estimate for a chain with no price, or when prices fail", async () => {
+    invokeMock.mockImplementation(route({ rosen_markets: () => MARKETS }));
+    renderDialog();
+    fill("20000", "ergo");
+    await screen.findByText(/You receive ≈ .* HNS on Ergo/);
+    expect(screen.queryByText(/≈ \$/)).toBeNull();
+
+    cleanup();
+    invokeMock.mockImplementation(
+      route({
+        rosen_markets: () => {
+          throw "Rosen markets down";
+        },
+      }),
+    );
+    renderDialog();
+    fill("50", "binance");
+    await screen.findByText(/You receive ≈ .* HNS on BNB Chain/);
+    expect(screen.queryByText(/≈ \$/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Review" })).toBeEnabled();
   });
 
   it("shows the minimum, both fees and what arrives, from the quote", async () => {

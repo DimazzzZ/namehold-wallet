@@ -16,8 +16,10 @@ import { useDraftRunner } from "../queries/useDraftRunner";
 import {
   BRIDGE_TARGETS,
   bridgeChainLabel,
+  dexLabel,
   useBridgeQuote,
   useBuildBridgeDraft,
+  useRosenMarkets,
   type BridgeTarget,
 } from "../queries/rosen";
 import { useUiStore } from "../stores/ui";
@@ -67,6 +69,8 @@ export function BridgeDialog({
   const q =
     quote.data && quote.data.amount === doos && quote.data.target === target ? quote.data : null;
   const chain = bridgeChainLabel(target);
+  // Display only: a price never reaches the transaction.
+  const market = useRosenMarkets().data?.chains.find((c) => c.target === target)?.market ?? null;
   const worstFees = q ? q.worstBridgeFee + q.worstNetworkFee : 0;
 
   const amountError = !amount.trim()
@@ -185,6 +189,16 @@ export function BridgeDialog({
               {q.amount > 0 && !belowMinimum && (
                 <div className="pt-1 border-t border-gray-200 mt-1 font-medium">
                   You receive ≈ {formatHns(q.receive)} HNS on {chain}
+                  {market && (
+                    <div className="text-xs font-normal text-gray-500">
+                      ≈ $
+                      {((q.receive / 1_000_000) * market.priceUsd).toLocaleString("en-US", {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}{" "}
+                      at the {dexLabel(market.dex)} price, before the pool&apos;s slippage
+                    </div>
+                  )}
                 </div>
               )}
               {worstFees > q.bridgeFee + q.networkFee && (
