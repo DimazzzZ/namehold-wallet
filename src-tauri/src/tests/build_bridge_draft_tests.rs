@@ -1,19 +1,24 @@
 //! Tests for `build_bridge_draft_inner`, the part of `build_bridge_hns_draft`
 //! that needs no Tauri State and no network: the live reads (route, fee box,
 //! events, tip) stay in the command and arrive here as a `Quote`. Also the
-//! bridge's confirmation rows, its sign-path check, and the speed-up refusal.
+//! bridge's confirmation rows, its sign-path check, the speed-up refusal and
+//! the Send refusal of Rosen's lock addresses.
 
 use std::collections::HashMap;
 
 use crate::commands::draft_ctx::Ctx;
 use crate::commands::rosen::build_bridge_draft_inner;
-use crate::commands::tx::{confirm_details_for_draft, confirm_details_with, ensure_reviewed};
+use crate::commands::tx::{
+    confirm_details_for_draft, confirm_details_with, ensure_reviewed, refuse_send_to_rosen_lock,
+};
 use crate::db;
 use crate::error::AppError;
 use crate::noncustodial::derivation::{self, BRANCH_CHANGE};
 use crate::noncustodial::hd::ExtendedPubKey;
 use crate::noncustodial::network::Network;
-use crate::noncustodial::rosen::{self, Target, LOCK_ADDRESS, ROSEN_BRIDGE_ACTION};
+use crate::noncustodial::rosen::{
+    self, Target, LOCK_ADDRESS, ROSEN_BRIDGE_ACTION, STAGING_LOCK_ADDRESS,
+};
 use crate::noncustodial::send::SpendableCoin;
 use crate::noncustodial::types::doos_to_hns_string as hns;
 use crate::providers::rosen::{quote, FeeConfig, Quote};
@@ -315,6 +320,24 @@ fn the_bridge_draft_signs_on_the_generic_plan_path() {
         .unwrap()
         .unwrap();
     ensure_reviewed(&draft, &profile, &[]).unwrap();
+}
+
+#[test]
+fn send_refuses_both_rosen_lock_addresses() {
+    let msg = "This is Rosen Bridge's address. A plain send there cannot be bridged and would \
+               likely be lost. Use Bridge HNS.";
+    for addr in [
+        LOCK_ADDRESS.to_string(),
+        STAGING_LOCK_ADDRESS.to_string(),
+        LOCK_ADDRESS.to_ascii_uppercase(),
+    ] {
+        match refuse_send_to_rosen_lock(&addr) {
+            Err(AppError::InvalidInput(m)) => assert_eq!(m, msg),
+            other => panic!("{addr} not refused: {other:?}"),
+        }
+    }
+    let (_, ctx) = setup(1);
+    refuse_send_to_rosen_lock(&ctx.change_address).unwrap();
 }
 
 #[test]

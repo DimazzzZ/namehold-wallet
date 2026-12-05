@@ -766,6 +766,7 @@ pub async fn build_send_hns_draft(
 
     // Validate destination early.
     crate::noncustodial::tx::output_address_from_string(network, &to_address)?;
+    refuse_send_to_rosen_lock(&to_address)?;
 
     let coins = send::load_spendable_coins(&conn, &profile.id, None, network)?;
     // Send Max sweeps all coins (output = inputTotal − fee, no change); otherwise
@@ -846,6 +847,20 @@ pub async fn build_send_hns_draft(
     db::queries::get_tx_draft(&conn, &id)?
         .map(|d| d.to_summary())
         .ok_or_else(|| AppError::Other("draft vanished after insert".to_string()))
+}
+
+/// Refuses a plain send to one of Rosen's lock addresses: Rosen reads where
+/// to bridge from data outputs a plain send does not carry, and has no
+/// refund.
+pub(crate) fn refuse_send_to_rosen_lock(to_address: &str) -> Result<(), AppError> {
+    if crate::noncustodial::rosen::is_rosen_lock(to_address) {
+        return Err(AppError::InvalidInput(
+            "This is Rosen Bridge's address. A plain send there cannot be bridged and would \
+             likely be lost. Use Bridge HNS."
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Preview the fee/change for a prospective send without persisting a draft.
