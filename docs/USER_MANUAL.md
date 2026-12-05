@@ -225,10 +225,10 @@ name goes through four phases:
 
 | Current state | Guided action | What you provide |
 |---------------|---------------|------------------|
-| Available | **Open Auction** | Nothing — just confirm. |
+| Available | **Open** | Nothing — just confirm. |
 | Opening | None: wait for Bidding (a countdown shows) | — |
-| Bidding | **Place Bid** | Bid (HNS) and Lockup (HNS). |
-| Reveal | **Reveal Bid** | Nothing — just confirm. |
+| Bidding | **Bid** | Bid (HNS) and Lockup (HNS). |
+| Reveal | **Reveal** | Nothing — just confirm. |
 | Closed (you won) | **Register** | Optional DNS records. |
 | Closed (you lost) | **Redeem** | Nothing — reclaim your lockup. |
 

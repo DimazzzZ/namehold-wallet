@@ -11,7 +11,7 @@ HNS also trades on decentralized exchanges on other chains. The [Rosen](https://
 
 ## Bridge the HNS
 
-1. Open [Exchange](/exchange). In the **Bridge HNS to other chains** card, check where wrapped HNS trades. Today the only pool is PancakeSwap on BNB Chain.
+1. Open [Exchange](/exchange). In the **Bridge HNS** card, check where wrapped HNS trades. Today the only pool is PancakeSwap on BNB Chain.
 2. Press **Bridge…**.
 3. Pick **To chain**, paste your **Address on that chain** and type the **Amount (HNS)**. The dialog shows the fees, what you receive and about what it is worth in dollars.
 4. Press **Review**, check the rows in the secure window, then **Sign & Broadcast**.

@@ -94,6 +94,20 @@ describe("Help page", () => {
 });
 
 describe("guides", () => {
+  it("are the five task guides, in order, each with a title and summary", () => {
+    expect(GUIDES.map((g) => g.slug)).toEqual([
+      "sell-hns-on-another-chain",
+      "get-a-name-at-auction",
+      "buy-a-listed-name",
+      "sell-a-name",
+      "trade-hns-for-btc",
+    ]);
+    for (const g of GUIDES) {
+      expect(g.title, g.slug).not.toBe(g.slug);
+      expect(g.summary.length, g.slug).toBeGreaterThan(20);
+    }
+  });
+
   it("link only to screens the app has", () => {
     const known = new Set([
       ...PRIMARY_ROUTES.map((r) => r.to),
