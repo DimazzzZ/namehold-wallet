@@ -179,7 +179,13 @@ fn only_a_recovery_phrase_wallet_can_bridge() {
     ctx.profile_kind = "ledger_hardware".into();
     let err =
         build_bridge_draft_inner(&conn, &ctx, &eth_quote(20_000 * HNS), ETH_ADDR, 100).unwrap_err();
-    assert!(matches!(err, AppError::InvalidInput(_)), "{err:?}");
+    match err {
+        AppError::InvalidInput(m) => assert_eq!(
+            m,
+            "Bridging works only from a recovery-phrase wallet for now."
+        ),
+        other => panic!("{other:?}"),
+    }
     assert_eq!(draft_count(&conn), 0);
 }
 
@@ -189,7 +195,15 @@ fn only_mainnet_can_bridge() {
     ctx.network = Network::Regtest;
     let err =
         build_bridge_draft_inner(&conn, &ctx, &eth_quote(20_000 * HNS), ETH_ADDR, 100).unwrap_err();
-    assert!(matches!(err, AppError::InvalidInput(_)), "{err:?}");
+    // The gate's own refusal: without it the build still fails, on the
+    // mainnet addresses under a regtest network.
+    match err {
+        AppError::InvalidInput(m) => assert_eq!(
+            m,
+            "Rosen bridges only mainnet HNS: switch to a mainnet wallet."
+        ),
+        other => panic!("{other:?}"),
+    }
     assert_eq!(draft_count(&conn), 0);
 }
 
