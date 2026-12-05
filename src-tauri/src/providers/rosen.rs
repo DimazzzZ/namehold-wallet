@@ -31,6 +31,9 @@ const BOX_PAGE: usize = 100;
 /// The explorer listed 59 boxes on 2026-12-05; more than this many pages is
 /// not a reply to trust.
 const MAX_BOX_PAGES: usize = 10;
+/// Handshake events read for the fee floor and the status: Rosen's largest
+/// page (it refuses `limit` above 100, checked 2026-12-05).
+const EVENTS_PAGE: u64 = 100;
 /// The largest reply read: the 59-box page was 146 KB.
 const REPLY_MAX_BYTES: usize = 4 * 1024 * 1024;
 
@@ -374,11 +377,35 @@ impl RosenClient {
         self.get_json(&url, STATUS_UNREADABLE).await
     }
 
+    /// The newest [`EVENTS_PAGE`] Handshake events, as `{ "items": [...] }`.
+    /// Rosen lists events oldest first, so the count is read first and then
+    /// the last page.
     pub async fn handshake_events(&self) -> Result<Value, AppError> {
-        let url = format!(
-            "{}/api/v1/events?fromChain=handshake&limit=50",
-            self.rosen_base
-        );
-        self.get_json(&url, STATUS_UNREADABLE).await
+        let page = |offset: u64, limit: u64| {
+            format!(
+                "{}/api/v1/events?fromChain=handshake&offset={offset}&limit={limit}",
+                self.rosen_base
+            )
+        };
+        let bad = |detail: &str| AppError::Other(format!("{STATUS_UNREADABLE}: {detail}"));
+        let head = self.get_json(&page(0, 1), STATUS_UNREADABLE).await?;
+        // Rosen sends the count as a string ("total":"9").
+        let total = head["total"]
+            .as_str()
+            .and_then(|t| t.parse::<u64>().ok())
+            .or_else(|| head["total"].as_u64())
+            .ok_or_else(|| bad("Rosen sent no event count"))?;
+        let offset = total.saturating_sub(EVENTS_PAGE);
+        let last = self
+            .get_json(&page(offset, EVENTS_PAGE), STATUS_UNREADABLE)
+            .await?;
+        let items = last["items"]
+            .as_array()
+            .ok_or_else(|| bad("Rosen sent no event list"))?;
+        // More is fine (events added between the two reads), fewer is not.
+        if (items.len() as u64) < total - offset {
+            return Err(bad("Rosen's event list ended early"));
+        }
+        Ok(serde_json::json!({ "items": items }))
     }
 }

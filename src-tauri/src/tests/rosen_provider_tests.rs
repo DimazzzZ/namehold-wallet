@@ -5,7 +5,8 @@
 //! (`/api/v1/boxes/unspent/byTokenId/e2ed4d64…`, 59 boxes, one of them also
 //! holding the HNS token), `rosen_assets.json` is
 //! `app.rosen.tech/api/v1/assets?chain=handshake` and `rosen_events.json` is
-//! `app.rosen.tech/api/v1/events?fromChain=handshake&limit=50`.
+//! `app.rosen.tech/api/v1/events?fromChain=handshake&limit=50` (all 8 Handshake
+//! events of that day).
 
 use serde_json::{json, Value};
 
@@ -482,4 +483,120 @@ fn rosen_provider_a_forged_fee_box_at_another_address_is_ignored() {
     moved["address"] = forged["address"].clone();
     let err = select_fee_box(&json!({ "items": [moved] })).unwrap_err();
     assert!(err.to_string().contains("fee could not be read"), "{err}");
+}
+
+/// `count` Handshake events numbered from `first`, oldest first as Rosen
+/// lists them; event `i` has source txid `i` as 64 hex digits.
+fn numbered_events(first: u64, count: u64, total: u64) -> String {
+    let items: Vec<Value> = (first..first + count)
+        .map(|i| {
+            json!({
+                "id": i, "fromChain": "handshake", "toChain": "ergo", "height": 1000 + i,
+                "bridgeFee": (i * 10).to_string(), "sourceTxId": format!("{i:064x}"),
+                "status": "COMPLETED", "paymentTxId": null
+            })
+        })
+        .collect();
+    // Rosen sends the count as a string.
+    json!({ "items": items, "total": total.to_string() }).to_string()
+}
+
+fn events_query(offset: &str, limit: &str) -> mockito::Matcher {
+    mockito::Matcher::AllOf(vec![
+        mockito::Matcher::UrlEncoded("fromChain".into(), "handshake".into()),
+        mockito::Matcher::UrlEncoded("offset".into(), offset.into()),
+        mockito::Matcher::UrlEncoded("limit".into(), limit.into()),
+    ])
+}
+
+#[tokio::test]
+async fn rosen_provider_reads_the_newest_events_not_the_oldest() {
+    let mut rosen = mockito::Server::new_async().await;
+    let _head = rosen
+        .mock("GET", "/api/v1/events")
+        .match_query(events_query("0", "1"))
+        .with_body(numbered_events(0, 1, 120))
+        .create_async()
+        .await;
+    let last = rosen
+        .mock("GET", "/api/v1/events")
+        .match_query(events_query("20", "100"))
+        .with_body(numbered_events(20, 100, 120))
+        .create_async()
+        .await;
+    let client = RosenClient::new(&rosen.url(), &rosen.url());
+    let events = client.handshake_events().await.unwrap();
+    last.assert_async().await;
+    let ids: Vec<u64> = events["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["id"].as_u64().unwrap())
+        .collect();
+    assert_eq!(ids, (20..120).collect::<Vec<_>>());
+    // The newest bridge is found, and its declared fee is the floor.
+    let s = event_for_tx(&events, &format!("{:064x}", 119)).unwrap();
+    assert_eq!(s.status, "COMPLETED");
+    assert_eq!(highest_declared_fee(&events, 0), Some(1190));
+}
+
+#[tokio::test]
+async fn rosen_provider_refuses_a_failed_or_short_events_page() {
+    // The last page fails.
+    let mut rosen = mockito::Server::new_async().await;
+    let _head = rosen
+        .mock("GET", "/api/v1/events")
+        .match_query(events_query("0", "1"))
+        .with_body(numbered_events(0, 1, 120))
+        .create_async()
+        .await;
+    let _last = rosen
+        .mock("GET", "/api/v1/events")
+        .match_query(events_query("20", "100"))
+        .with_status(500)
+        .create_async()
+        .await;
+    let err = RosenClient::new(&rosen.url(), &rosen.url())
+        .handshake_events()
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("bridge status could not be read"),
+        "{err}"
+    );
+
+    // No count, or a last page with fewer events than the count promises.
+    for (head, last) in [
+        (
+            json!({ "items": [] }).to_string(),
+            numbered_events(20, 100, 120),
+        ),
+        (numbered_events(0, 1, 120), numbered_events(20, 99, 120)),
+        (
+            numbered_events(0, 1, 120),
+            json!({ "total": 120 }).to_string(),
+        ),
+    ] {
+        let mut rosen = mockito::Server::new_async().await;
+        let _head = rosen
+            .mock("GET", "/api/v1/events")
+            .match_query(events_query("0", "1"))
+            .with_body(head)
+            .create_async()
+            .await;
+        let _last = rosen
+            .mock("GET", "/api/v1/events")
+            .match_query(events_query("20", "100"))
+            .with_body(last)
+            .create_async()
+            .await;
+        let err = RosenClient::new(&rosen.url(), &rosen.url())
+            .handshake_events()
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("bridge status could not be read"),
+            "{err}"
+        );
+    }
 }
