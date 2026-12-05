@@ -241,7 +241,8 @@ fn corrupted(what: &str) -> AppError {
 /// The secure window's rows for a bridge draft, from its record, after
 /// checking that the record describes the transaction that is signed: the
 /// plan's outputs, change aside, must be exactly the chunks the record's
-/// target, fees and address encode, then the record's amount to the lock.
+/// target, fees and address encode, then the record's amount to the lock,
+/// none of them carrying covenant items, and change (if any) last.
 pub(crate) fn confirm_details_for_bridge(
     draft: &TxDraftRow,
     rec: &RosenBridgeRow,
@@ -270,17 +271,27 @@ pub(crate) fn confirm_details_for_bridge(
         &rosen::encode_address(target, &rec.to_address)?,
     )?;
     let chunks = rosen::chunk_outputs(network, &payload)?;
-    let paid: Vec<(u64, &str, u8)> = plan
+    // Change goes last: Rosen reads chunks only before the lock.
+    if plan
+        .change_output_index
+        .is_some_and(|i| i + 1 != plan.outputs.len())
+    {
+        return Err(mismatch());
+    }
+    let paid: Vec<(u64, &str, u8, bool)> = plan
         .outputs
         .iter()
         .enumerate()
         .filter(|(i, _)| Some(*i) != plan.change_output_index)
-        .map(|(_, o)| (o.value, o.address.as_str(), o.covenant_type))
+        .map(|(_, o)| {
+            let no_items = o.covenant_items_hex.is_empty();
+            (o.value, o.address.as_str(), o.covenant_type, no_items)
+        })
         .collect();
-    let expected: Vec<(u64, &str, u8)> = chunks
+    let expected: Vec<(u64, &str, u8, bool)> = chunks
         .iter()
-        .map(|c| (c.value, c.address.as_str(), 0))
-        .chain(std::iter::once((amount, LOCK_ADDRESS, 0)))
+        .map(|c| (c.value, c.address.as_str(), 0, true))
+        .chain(std::iter::once((amount, LOCK_ADDRESS, 0, true)))
         .collect();
     if paid != expected {
         return Err(mismatch());
@@ -294,7 +305,10 @@ pub(crate) fn confirm_details_for_bridge(
         row("To address", rec.to_address.clone()),
         row("Amount locked", doos_to_hns_string(amount)),
         row("Bridge fee", doos_to_hns_string(bridge_fee)),
-        row("Network fee", doos_to_hns_string(network_fee)),
+        row(
+            &format!("Network fee on {}", target.label()),
+            doos_to_hns_string(network_fee),
+        ),
         row(
             "You receive ≈",
             format!("{} on {}", doos_to_hns_string(receive), target.label()),
@@ -307,7 +321,10 @@ pub(crate) fn confirm_details_for_bridge(
                 doos_to_hns_string(data_total)
             ),
         ),
-        row("Fee", doos_to_hns_string(summary.fee_doos)),
+        row(
+            "Handshake transaction fee",
+            doos_to_hns_string(summary.fee_doos),
+        ),
         row("Txid", txid.to_string()),
         row("Warning", MAY_CHARGE_MORE.into()),
     ];

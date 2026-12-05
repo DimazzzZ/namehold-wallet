@@ -330,7 +330,7 @@ fn confirm_rows_name_the_chain_address_fees_and_receive() {
     assert_eq!(value(&rows, "To address"), ETH_ADDR);
     assert_eq!(value(&rows, "Amount locked"), hns(q.amount));
     assert_eq!(value(&rows, "Bridge fee"), hns(q.bridge_fee));
-    assert_eq!(value(&rows, "Network fee"), hns(q.network_fee));
+    assert_eq!(value(&rows, "Network fee on Ethereum"), hns(q.network_fee));
     assert_eq!(
         value(&rows, "You receive ≈"),
         format!("{} on Ethereum", hns(q.receive))
@@ -340,9 +340,10 @@ fn confirm_rows_name_the_chain_address_fees_and_receive() {
         "2 × 0.001 HNS (0.002001 HNS, not spendable)"
     );
     assert_eq!(
-        value(&rows, "Fee"),
+        value(&rows, "Handshake transaction fee"),
         hns(s.summary["feeDoos"].as_i64().unwrap())
     );
+    assert!(!rows.iter().any(|(l, _)| l == "Fee" || l == "Network fee"));
     assert_eq!(value(&rows, "Txid"), s.summary["txid"].as_str().unwrap());
     assert!(rows.iter().any(|(l, v)| l == "Warning"
         && v == "The bridge may charge more if Rosen changes its fee before it processes \
@@ -368,6 +369,37 @@ fn a_bridge_is_not_confirmed_without_a_record_matching_its_plan() {
         .unwrap();
     rec.amount_doos += 1;
     assert!(confirm_details_with(&draft, &|_| None, &|_| Some(rec.clone())).is_err());
+
+    let rec = db::queries::get_rosen_bridge(&conn, &s.id)
+        .unwrap()
+        .unwrap();
+    let with_plan = |edit: &dyn Fn(&mut crate::noncustodial::actions::DraftPlan)| {
+        let mut plan = plan_of(&conn, &s.id);
+        edit(&mut plan);
+        let mut d = draft.clone();
+        d.signing_inputs_json = serde_json::to_string(&plan).unwrap();
+        confirm_details_with(&d, &|_| None, &|_| Some(rec.clone()))
+    };
+    with_plan(&|_| {}).unwrap();
+    // Change anywhere but last: the outputs other than change still read as
+    // chunks then lock, but Rosen would read the change as a chunk.
+    let err = with_plan(&|p| {
+        let change = p.outputs.pop().unwrap();
+        p.outputs.insert(0, change);
+        p.change_output_index = Some(0);
+    })
+    .unwrap_err();
+    assert!(err.to_string().contains("does not match"), "{err}");
+    // A chunk carrying covenant items, though its type is NONE.
+    let err = with_plan(&|p| p.outputs[0].covenant_items_hex = vec!["00".into()]).unwrap_err();
+    assert!(err.to_string().contains("does not match"), "{err}");
+    // So does the lock.
+    let err = with_plan(&|p| {
+        let lock = p.outputs.len() - 2;
+        p.outputs[lock].covenant_items_hex = vec!["00".into()];
+    })
+    .unwrap_err();
+    assert!(err.to_string().contains("does not match"), "{err}");
 }
 
 #[test]
