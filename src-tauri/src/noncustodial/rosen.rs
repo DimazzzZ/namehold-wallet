@@ -24,6 +24,8 @@ use sha3::Keccak256;
 pub const LOCK_ADDRESS: &str = "hs1qmkedeud3es5qhs45k7ft64gpddld599t7c79jf";
 /// Rosen's staging (Pandora) lock: never a bridge target, only refused by Send.
 pub const STAGING_LOCK_ADDRESS: &str = "hs1qqcxmzq37dzfhgpdaa2hjf5znm3rssxw5hj9myc";
+/// The draft action of a bridge out through Rosen.
+pub(crate) const ROSEN_BRIDGE_ACTION: &str = "rosen_bridge";
 
 /// Value of chunk 0 in dollarydoos; chunk `i` is worth `CHUNK_BASE_VALUE + i`.
 const CHUNK_BASE_VALUE: u64 = 1000;
@@ -80,7 +82,7 @@ impl Target {
     }
 
     /// The chain's name as a user reads it.
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Target::Ergo => "Ergo",
             Target::Cardano => "Cardano",

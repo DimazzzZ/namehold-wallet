@@ -104,6 +104,11 @@ fn absurd_fee(cap: u64) -> AppError {
     ))
 }
 
+/// A Rosen bridge is not sped up: nothing here has been checked against how
+/// Rosen's watchers treat a bridge whose change a child spends.
+pub const IS_BRIDGE: &str =
+    "Speed up is not offered for a Rosen bridge transaction; wait for it to confirm.";
+
 fn refuse(msg: &str) -> AppError {
     AppError::InvalidInput(msg.to_string())
 }
@@ -504,6 +509,9 @@ pub fn parent_change_index(
     signing_inputs_json: &str,
     summary_json: &str,
 ) -> Result<Option<usize>, AppError> {
+    if action == crate::noncustodial::rosen::ROSEN_BRIDGE_ACTION {
+        return Err(refuse(IS_BRIDGE));
+    }
     if action == "send_hns" {
         let summary: crate::noncustodial::types::TxSummary = serde_json::from_str(summary_json)
             .map_err(|e| AppError::Other(format!("corrupted draft: unreadable summary: {e}")))?;

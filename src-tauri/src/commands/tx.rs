@@ -34,6 +34,7 @@ use crate::db::queries::DraftStatus;
 use crate::error::AppError;
 use crate::noncustodial::network::Network;
 use crate::noncustodial::review::{self, BidOnRecord, DraftClaims};
+use crate::noncustodial::rosen::ROSEN_BRIDGE_ACTION;
 use crate::noncustodial::rpc::{cross_network_refusal, ChainSource, NodeRpcClient};
 use crate::noncustodial::send;
 use crate::noncustodial::session::session_ttl_ms;
@@ -133,15 +134,23 @@ fn compute_send_summary(
 pub(crate) fn confirm_details_for_draft(
     draft: &db::queries::TxDraftRow,
 ) -> Result<serde_json::Value, AppError> {
-    confirm_details_with(draft, &|_| None)
+    confirm_details_with(draft, &|_| None, &|_| None)
 }
 
 /// [`confirm_details_for_draft`], with `bids` answering the wallet's record
-/// of the bid whose blind is the given hex.
+/// of the bid whose blind is the given hex, and `bridges` the record of the
+/// Rosen bridge draft of the given id.
 pub(crate) fn confirm_details_with(
     draft: &db::queries::TxDraftRow,
     bids: &dyn Fn(&str) -> Option<BidOnRecord>,
+    bridges: &dyn Fn(&str) -> Option<db::queries::RosenBridgeRow>,
 ) -> Result<serde_json::Value, AppError> {
+    if draft.action == ROSEN_BRIDGE_ACTION {
+        let rec = bridges(&draft.id).ok_or_else(|| {
+            AppError::Other("corrupted draft: a bridge without its record".into())
+        })?;
+        return crate::commands::rosen::confirm_details_for_bridge(draft, &rec);
+    }
     if draft.action == PURCHASE_ACTION {
         return Ok(confirm_details_for_purchase(&read_summary(
             &draft.summary_json,
@@ -927,11 +936,15 @@ pub(crate) async fn sign_tx_draft_confirmed<R: Runtime>(
         let reserved = reserved_send_coins(&conn, &draft)?;
         ensure_reviewed(&draft, &profile, &reserved)?;
         let profile_id = draft.wallet_profile_id.clone();
-        let mut details = confirm_details_with(&draft, &|blind| {
-            db::queries::get_bid_by_blind(&conn, &profile_id, blind)
-                .ok()
-                .flatten()
-        })?;
+        let mut details = confirm_details_with(
+            &draft,
+            &|blind| {
+                db::queries::get_bid_by_blind(&conn, &profile_id, blind)
+                    .ok()
+                    .flatten()
+            },
+            &|id| db::queries::get_rosen_bridge(&conn, id).ok().flatten(),
+        )?;
         warn_of_a_first_send(&conn, &draft, &mut details)?;
         details
     };
@@ -993,7 +1006,7 @@ pub(crate) const NOT_THE_REVIEWED_TX: &str = "This draft no longer builds the tr
 /// re-derived from the profile's xpub rather than read from the draft. Holds
 /// for every signer; the Ledger path checks the txid again after the device
 /// signs.
-fn ensure_reviewed(
+pub(crate) fn ensure_reviewed(
     draft: &db::queries::TxDraftRow,
     profile: &crate::noncustodial::types::WalletProfileSummary,
     reserved: &[send::SpendableCoin],

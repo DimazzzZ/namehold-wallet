@@ -11,6 +11,7 @@ mod build_batch_renew_draft_tests;
 mod build_batch_reveal_draft_tests;
 mod build_batch_transfer_draft_tests;
 mod build_bid_draft_tests;
+mod build_bridge_draft_tests;
 mod build_finalize_draft_tests;
 mod build_open_draft_tests;
 mod build_redeem_draft_tests;

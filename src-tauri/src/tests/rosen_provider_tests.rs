@@ -278,6 +278,11 @@ fn rosen_provider_event_status_is_found_by_source_txid() {
         s.payment_tx_id.as_deref(),
         Some("0xb2117d17f16838d5a7d4144c5327d96a8991d97dcd119d17851a249dbfd596fa")
     );
+    assert!(
+        s.url.starts_with("https://app.rosen.tech/events/") && s.url.len() == 30 + 64,
+        "an event with an id links its own page: {}",
+        s.url
+    );
     let v = serde_json::to_value(&s).unwrap();
     assert_eq!(v["toChain"], "binance");
     assert!(v.get("paymentTxId").is_some());
@@ -287,6 +292,7 @@ fn rosen_provider_event_status_is_found_by_source_txid() {
     let pending = json!({ "items": [{ "sourceTxId": "ab", "status": "PENDING", "toChain": "ergo", "paymentTxId": null }] });
     let s = event_for_tx(&pending, "ab").unwrap();
     assert_eq!(s.payment_tx_id, None);
+    assert_eq!(s.url, "https://app.rosen.tech/events");
 }
 
 #[tokio::test]

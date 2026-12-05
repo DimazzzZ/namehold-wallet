@@ -64,6 +64,9 @@ pub struct EventStatus {
     pub status: String,
     pub to_chain: String,
     pub payment_tx_id: Option<String>,
+    /// The event's page on Rosen's app, or its events list when the event
+    /// carries no id the app can open.
+    pub url: String,
 }
 
 fn fee_err(detail: impl std::fmt::Display) -> AppError {
@@ -276,6 +279,17 @@ pub fn highest_declared_fee(events_json: &Value, since_height: u32) -> Option<u6
         .max()
 }
 
+/// Rosen's app opens an event at `/events/<eventId>`, a 64-hex id (its API
+/// refuses any other); anything else links the events list.
+fn event_url(event_id: &Value) -> String {
+    match event_id.as_str() {
+        Some(id) if id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            format!("https://app.rosen.tech/events/{id}")
+        }
+        _ => "https://app.rosen.tech/events".to_string(),
+    }
+}
+
 /// The status of the Rosen event whose source transaction is `txid`.
 pub fn event_for_tx(events_json: &Value, txid: &str) -> Option<EventStatus> {
     let e = events_json["items"]
@@ -286,6 +300,7 @@ pub fn event_for_tx(events_json: &Value, txid: &str) -> Option<EventStatus> {
         status: e["status"].as_str()?.to_string(),
         to_chain: e["toChain"].as_str()?.to_string(),
         payment_tx_id: e["paymentTxId"].as_str().map(str::to_string),
+        url: event_url(&e["eventId"]),
     })
 }
 

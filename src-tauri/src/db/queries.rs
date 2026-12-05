@@ -6749,6 +6749,69 @@ pub fn get_profile_settings(
     Ok(map)
 }
 
+/// A Rosen bridge draft's record (`rosen_bridges`): the destination and the
+/// fees its payload declares. `target` is the chain's API name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RosenBridgeRow {
+    pub draft_id: String,
+    pub wallet_profile_id: String,
+    pub target: String,
+    pub to_address: String,
+    pub amount_doos: i64,
+    pub bridge_fee_doos: i64,
+    pub network_fee_doos: i64,
+    pub txid: String,
+}
+
+pub fn insert_rosen_bridge(
+    conn: &rusqlite::Connection,
+    r: &RosenBridgeRow,
+) -> Result<(), AppError> {
+    conn.execute(
+        "INSERT INTO rosen_bridges
+            (draft_id, wallet_profile_id, target, to_address, amount_doos,
+             bridge_fee_doos, network_fee_doos, txid)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            r.draft_id,
+            r.wallet_profile_id,
+            r.target,
+            r.to_address,
+            r.amount_doos,
+            r.bridge_fee_doos,
+            r.network_fee_doos,
+            r.txid
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn get_rosen_bridge(
+    conn: &rusqlite::Connection,
+    draft_id: &str,
+) -> Result<Option<RosenBridgeRow>, AppError> {
+    Ok(conn
+        .query_row(
+            "SELECT draft_id, wallet_profile_id, target, to_address, amount_doos,
+                    bridge_fee_doos, network_fee_doos, txid
+             FROM rosen_bridges WHERE draft_id = ?1",
+            params![draft_id],
+            |row| {
+                Ok(RosenBridgeRow {
+                    draft_id: row.get(0)?,
+                    wallet_profile_id: row.get(1)?,
+                    target: row.get(2)?,
+                    to_address: row.get(3)?,
+                    amount_doos: row.get(4)?,
+                    bridge_fee_doos: row.get(5)?,
+                    network_fee_doos: row.get(6)?,
+                    txid: row.get(7)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
 #[cfg(test)]
 mod noncustodial_query_tests {
     use super::*;
