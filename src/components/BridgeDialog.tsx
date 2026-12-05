@@ -217,6 +217,7 @@ export function BridgeDialog({
               onClick={() => void handleReview()}
               disabled={
                 !address.trim() ||
+                quote.isError ||
                 !q ||
                 q.amount <= 0 ||
                 belowMinimum ||
@@ -239,14 +240,6 @@ export function BridgeDialog({
               <span>Transaction fee</span>
               <span className="font-mono">{formatHns(draft.summary?.feeDoos ?? 0)} HNS</span>
             </div>
-            {q && (
-              <div className="flex justify-between text-gray-500">
-                <span>You receive ≈</span>
-                <span className="font-mono">
-                  {formatHns(q.receive)} HNS on {chain}
-                </span>
-              </div>
-            )}
             {/* The full address, never truncated: it is where the HNS ends up. */}
             <div className="pt-1 border-t border-gray-200 mt-1">
               <div className="text-gray-500 mb-0.5">To on {chain}</div>

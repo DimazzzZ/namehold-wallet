@@ -211,6 +211,29 @@ describe("BridgeDialog", () => {
     expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
   });
 
+  it("keeps Review disabled when a fresh read of the quote fails, even with an older quote cached", async () => {
+    let reads50 = 0;
+    invokeMock.mockImplementation(
+      route({
+        rosen_bridge_quote: (args) => {
+          if (args.valueDoos === 50 * HNS && ++reads50 > 1) {
+            throw "Rosen's fee could not be read: HTTP 500";
+          }
+          return quoteFor(args);
+        },
+      }),
+    );
+    renderDialog();
+    fill("50");
+    await screen.findByText(/You receive ≈ 45/);
+    fireEvent.change(screen.getByLabelText("Amount (HNS)"), { target: { value: "60" } });
+    await screen.findByText(/You receive ≈ 55/);
+    fireEvent.change(screen.getByLabelText("Amount (HNS)"), { target: { value: "50" } });
+
+    expect(await screen.findByTestId("bridge-quote-error")).toHaveTextContent("HTTP 500");
+    expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
+  });
+
   it("explains Rosen in the dialog: third party, guards, minimum, an hour, no refund, the way back", () => {
     invokeMock.mockImplementation(route());
     renderDialog();
@@ -239,6 +262,9 @@ describe("BridgeDialog", () => {
       feeRate: null,
     });
     expect(screen.getByTestId("bridge-review")).toHaveTextContent(ETH_ADDRESS);
+    // What arrives is shown by the secure window, from what was built, not
+    // from the quote read before the build.
+    expect(screen.getByTestId("bridge-review")).not.toHaveTextContent(/You receive/);
 
     fireEvent.click(screen.getByRole("button", { name: "Sign & Broadcast" }));
     await waitFor(() => expect(calls("broadcast_tx_draft")).toHaveLength(1));
