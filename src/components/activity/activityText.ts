@@ -39,6 +39,8 @@ export const ACTION_META: Record<
   shakedex_cancel_finalize: { label: "Finalize cancel", variant: "success" },
   // A Speed up child (speed_up.rs::SPEED_UP_ACTION).
   speed_up: { label: "Speed up", variant: "info" },
+  // A bridge out through Rosen (rosen.rs::ROSEN_BRIDGE_ACTION).
+  rosen_bridge: { label: "Bridge HNS", variant: "warning" },
   other: { label: "Other", variant: "default" },
 };
 

@@ -2,7 +2,9 @@ import { CornerDownRight } from "lucide-react";
 import { Icon } from "../ui/Icon";
 /** Cell renderers shared by Activity's lists and the Wallet's Recent activity card. */
 import { useState } from "react";
-import type { MergedRow } from "../../lib/activity";
+import { isWaiting, ROSEN_BRIDGE_ACTION, type MergedRow } from "../../lib/activity";
+import { openExternal } from "../../lib/openExternal";
+import { bridgeChainLabel, useBridgeStatus } from "../../queries/rosen";
 import { displayName } from "../../lib/idn";
 import { amountTone, formatDateShort, formatHns, formatHnsShort } from "../../lib/utils";
 import { shortTxid } from "../SpeedUp";
@@ -123,12 +125,43 @@ export function WhatCell({
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-2">
       <Badge variant={meta.variant}>{meta.label}</Badge>
-      {row.nameList && row.nameList.length > 1 ? (
+      {row.action === ROSEN_BRIDGE_ACTION ? (
+        <BridgeProgress row={row} />
+      ) : row.nameList && row.nameList.length > 1 ? (
         <BatchNames row={row} onNameClick={onNameClick} />
       ) : row.name ? (
         <NameButton name={row.name} onClick={onNameClick} />
       ) : null}
     </span>
+  );
+}
+
+/**
+ * Rosen's progress on a sent bridge, linked to its page on Rosen. Read only
+ * once sent: Rosen has nothing to say about a draft.
+ */
+function BridgeProgress({ row }: { row: MergedRow }) {
+  const sent = row.confirmed || isWaiting(row);
+  const { data, isError } = useBridgeStatus(row.draftId, sent);
+  if (!sent) return null;
+  if (!data) {
+    return (
+      <span className="text-xs text-gray-500">
+        {isError ? "Bridging HNS · Rosen could not be read" : "Bridging HNS · waiting for Rosen"}
+      </span>
+    );
+  }
+  return (
+    <Tooltip content="Open on Rosen" className="inline-flex align-baseline">
+      <button
+        type="button"
+        className="text-xs text-blue-600 hover:text-blue-700 hover:underline cursor-pointer"
+        onClick={() => void openExternal(data.url)}
+        data-testid="activity-bridge-status"
+      >
+        Bridging to {bridgeChainLabel(data.toChain)} · {data.status}
+      </button>
+    </Tooltip>
   );
 }
 

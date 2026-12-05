@@ -10,6 +10,8 @@ import { netSpendDoos } from "./utils";
 
 /** `speed_up.rs::SPEED_UP_ACTION`. */
 const SPEED_UP_ACTION = "speed_up";
+/** `rosen.rs::ROSEN_BRIDGE_ACTION`. */
+export const ROSEN_BRIDGE_ACTION = "rosen_bridge";
 /** The statuses of a child still in play (`find_live_speed_up_child`). */
 const LIVE_CHILD = new Set<string>([
   "draft",
@@ -145,10 +147,13 @@ export function mergeActivity(rows: ActionRow[], drafts: TxDraftSummary[]): Merg
       txid: row.txid,
       draftId: draft?.id ?? null,
       // A Shakedex draft's covenant is a plain TRANSFER, FINALIZE or UPDATE
-      // on chain, and a Speed up child a plain send of our own change; the
-      // draft knows it was a lock, a purchase, a cancel or a Speed up.
+      // on chain, and a Speed up child or a Rosen bridge a plain send; the
+      // draft knows it was a lock, a purchase, a cancel, a Speed up or a bridge.
       action:
-        draft && (draft.action.startsWith("shakedex_") || draft.action === SPEED_UP_ACTION)
+        draft &&
+        (draft.action.startsWith("shakedex_") ||
+          draft.action === SPEED_UP_ACTION ||
+          draft.action === ROSEN_BRIDGE_ACTION)
           ? draft.action
           : row.action,
       covenantAction: row.action,
