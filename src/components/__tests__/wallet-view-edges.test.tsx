@@ -573,7 +573,7 @@ describe("WalletView — send form failures", () => {
     expect(screen.getByLabelText("Amount (HNS)")).toHaveValue("");
   });
 
-  it("stays on the form and toasts the error when Review cannot build", async () => {
+  it("stays on the form and shows the error inline when Review cannot build", async () => {
     await openForm({
       extra: { build_send_hns_draft: () => Promise.reject(new Error("fee too high")) },
     });
@@ -581,7 +581,7 @@ describe("WalletView — send form failures", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Review" }));
 
-    await waitFor(() => expect(toasts().some((m) => /fee too high/.test(m))).toBe(true));
+    expect(await screen.findByTestId("send-build-error")).toHaveTextContent("fee too high");
     expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
   });
 

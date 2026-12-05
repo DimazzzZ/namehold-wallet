@@ -34,6 +34,7 @@ use crate::db::queries::DraftStatus;
 use crate::error::AppError;
 use crate::noncustodial::network::Network;
 use crate::noncustodial::review::{self, BidOnRecord, DraftClaims};
+use crate::noncustodial::rosen::ROSEN_BRIDGE_ACTION;
 use crate::noncustodial::rpc::{cross_network_refusal, ChainSource, NodeRpcClient};
 use crate::noncustodial::send;
 use crate::noncustodial::session::session_ttl_ms;
@@ -133,15 +134,23 @@ fn compute_send_summary(
 pub(crate) fn confirm_details_for_draft(
     draft: &db::queries::TxDraftRow,
 ) -> Result<serde_json::Value, AppError> {
-    confirm_details_with(draft, &|_| None)
+    confirm_details_with(draft, &|_| None, &|_| None)
 }
 
 /// [`confirm_details_for_draft`], with `bids` answering the wallet's record
-/// of the bid whose blind is the given hex.
+/// of the bid whose blind is the given hex, and `bridges` the record of the
+/// Rosen bridge draft of the given id.
 pub(crate) fn confirm_details_with(
     draft: &db::queries::TxDraftRow,
     bids: &dyn Fn(&str) -> Option<BidOnRecord>,
+    bridges: &dyn Fn(&str) -> Option<db::queries::RosenBridgeRow>,
 ) -> Result<serde_json::Value, AppError> {
+    if draft.action == ROSEN_BRIDGE_ACTION {
+        let rec = bridges(&draft.id).ok_or_else(|| {
+            AppError::Other("corrupted draft: a bridge without its record".into())
+        })?;
+        return crate::commands::rosen::confirm_details_for_bridge(draft, &rec);
+    }
     if draft.action == PURCHASE_ACTION {
         return Ok(confirm_details_for_purchase(&read_summary(
             &draft.summary_json,
@@ -757,6 +766,7 @@ pub async fn build_send_hns_draft(
 
     // Validate destination early.
     crate::noncustodial::tx::output_address_from_string(network, &to_address)?;
+    refuse_send_to_rosen_lock(&to_address)?;
 
     let coins = send::load_spendable_coins(&conn, &profile.id, None, network)?;
     // Send Max sweeps all coins (output = inputTotal − fee, no change); otherwise
@@ -839,6 +849,20 @@ pub async fn build_send_hns_draft(
         .ok_or_else(|| AppError::Other("draft vanished after insert".to_string()))
 }
 
+/// Refuses a plain send to one of Rosen's lock addresses: Rosen reads where
+/// to bridge from data outputs a plain send does not carry, and has no
+/// refund.
+pub(crate) fn refuse_send_to_rosen_lock(to_address: &str) -> Result<(), AppError> {
+    if crate::noncustodial::rosen::is_rosen_lock(to_address) {
+        return Err(AppError::InvalidInput(
+            "This is Rosen Bridge's address. A plain send there cannot be bridged and would \
+             likely be lost. Use Bridge HNS."
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Preview the fee/change for a prospective send without persisting a draft.
 #[tauri::command]
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -913,7 +937,7 @@ pub(crate) async fn sign_tx_draft_confirmed<R: Runtime>(
     app: &AppHandle<R>,
     draft_id: &str,
 ) -> Result<TxDraftSummary, AppError> {
-    let details = {
+    let (details, bridge) = {
         let conn = state.db.lock().map_err(|e| AppError::Lock(e.to_string()))?;
         let draft = db::queries::get_tx_draft(&conn, draft_id)?
             .ok_or_else(|| AppError::NotFound(format!("draft {draft_id}")))?;
@@ -927,14 +951,29 @@ pub(crate) async fn sign_tx_draft_confirmed<R: Runtime>(
         let reserved = reserved_send_coins(&conn, &draft)?;
         ensure_reviewed(&draft, &profile, &reserved)?;
         let profile_id = draft.wallet_profile_id.clone();
-        let mut details = confirm_details_with(&draft, &|blind| {
-            db::queries::get_bid_by_blind(&conn, &profile_id, blind)
-                .ok()
-                .flatten()
-        })?;
+        let mut details = confirm_details_with(
+            &draft,
+            &|blind| {
+                db::queries::get_bid_by_blind(&conn, &profile_id, blind)
+                    .ok()
+                    .flatten()
+            },
+            &|id| db::queries::get_rosen_bridge(&conn, id).ok().flatten(),
+        )?;
         warn_of_a_first_send(&conn, &draft, &mut details)?;
-        details
+        let bridge = match bridge_record(&conn, &draft)? {
+            Some(rec) => Some((
+                rec,
+                NodeRpcClient::for_profile(&conn, &draft.wallet_profile_id)?,
+            )),
+            None => None,
+        };
+        (details, bridge)
     };
+    // Rosen's fee is read again before the window: the draft may be old.
+    if let Some((rec, node)) = &bridge {
+        crate::commands::rosen::recheck_bridge(node, rec).await?;
+    }
     let confirm_text = typed_confirmation(&details).map(str::to_string);
     let confirm = prompt_secure(
         app,
@@ -960,6 +999,19 @@ pub(crate) async fn sign_tx_draft_confirmed<R: Runtime>(
         }
     }
     sign_tx_draft_inner(state, draft_id).await
+}
+
+/// The record of a Rosen bridge draft, `None` for any other draft.
+fn bridge_record(
+    conn: &rusqlite::Connection,
+    draft: &db::queries::TxDraftRow,
+) -> Result<Option<db::queries::RosenBridgeRow>, AppError> {
+    if draft.action != ROSEN_BRIDGE_ACTION {
+        return Ok(None);
+    }
+    db::queries::get_rosen_bridge(conn, &draft.id)?
+        .map(Some)
+        .ok_or_else(|| AppError::Other("corrupted draft: a bridge without its record".into()))
 }
 
 /// A send's coins: exactly those it reserved when it was built (I3). A send
@@ -993,7 +1045,7 @@ pub(crate) const NOT_THE_REVIEWED_TX: &str = "This draft no longer builds the tr
 /// re-derived from the profile's xpub rather than read from the draft. Holds
 /// for every signer; the Ledger path checks the txid again after the device
 /// signs.
-fn ensure_reviewed(
+pub(crate) fn ensure_reviewed(
     draft: &db::queries::TxDraftRow,
     profile: &crate::noncustodial::types::WalletProfileSummary,
     reserved: &[send::SpendableCoin],
@@ -2089,7 +2141,17 @@ pub async fn broadcast_tx_draft(
     state: State<'_, AppState>,
     draft_id: String,
 ) -> Result<BroadcastResult, AppError> {
-    let (signed_hex, expected_network, settings, client, purchase, maybe_sent, lock_name, speed_up) = {
+    let (
+        signed_hex,
+        expected_network,
+        settings,
+        client,
+        purchase,
+        maybe_sent,
+        lock_name,
+        speed_up,
+        bridge,
+    ) = {
         let conn = state.db.lock().map_err(|e| AppError::Lock(e.to_string()))?;
         let draft = db::queries::get_tx_draft(&conn, &draft_id)?
             .ok_or_else(|| AppError::NotFound(format!("draft {draft_id}")))?;
@@ -2104,6 +2166,7 @@ pub async fn broadcast_tx_draft(
         };
         refuse_unless_sendable(draft.status)?;
         let maybe_sent = db::queries::may_have_reached_chain(draft.status);
+        let bridge = bridge_record(&conn, &draft)?;
         // A lock TRANSFER, and the FINALIZE into the lock, are judged by R31
         // again before they are sent.
         let lock_send = match draft.action.as_str() {
@@ -2154,7 +2217,7 @@ pub async fn broadcast_tx_draft(
         let client = NodeRpcClient::for_profile(&conn, &draft.wallet_profile_id)?;
         let speed_up = draft.action == SPEED_UP_ACTION;
         (
-            signed, network, settings, client, purchase, maybe_sent, lock_name, speed_up,
+            signed, network, settings, client, purchase, maybe_sent, lock_name, speed_up, bridge,
         )
     };
 
@@ -2164,6 +2227,12 @@ pub async fn broadcast_tx_draft(
     // node the user did not mean to send through.
     crate::noncustodial::rpc::broadcast_gates(&client, &settings, expected_network.as_deref())
         .await?;
+    // A bridge's payload declares the fees read when it was built; it is
+    // sent only while Rosen still declares them (it may have been signed
+    // days ago, or be a retry of a dropped one).
+    if let Some(rec) = &bridge {
+        crate::commands::rosen::recheck_bridge(&client, rec).await?;
+    }
     // A Shakedex purchase pays the step that was current when it was
     // reviewed. Refused before sending (the current step changed, or the
     // price could not be re-checked), the purchase must be reviewed again:

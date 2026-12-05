@@ -4267,3 +4267,174 @@ async fn refresh_confirms_a_dropped_draft_mined_after_all() {
     assert_eq!(row.error_message, None);
     assert_eq!(draft_row(&app, "old").status, "dropped");
 }
+
+// --- Rosen bridge: Rosen's fee is read again at sign and at broadcast -------
+
+const ROSEN_FEE_BOX: &str = include_str!("fixtures/rosen_fee_box.json");
+const ROSEN_ASSETS: &str = include_str!("fixtures/rosen_assets.json");
+const ROSEN_EVENTS: &str = include_str!("fixtures/rosen_events.json");
+const ETH_ADDR: &str = "0x52908400098527886e0f7030069857d2e4169ee7";
+const FEE_CHANGED: &str =
+    "Rosen's fee changed since this bridge was built. Build the bridge again.";
+
+/// The explorer's page of fee boxes, with Ethereum's flat bridge fee in the
+/// config in force (tip 358_700) set to `bridge_fee`.
+fn rosen_box_page(bridge_fee: i64) -> String {
+    let mut page: serde_json::Value = serde_json::from_str(ROSEN_FEE_BOX).unwrap();
+    for b in page["items"].as_array_mut().unwrap() {
+        let r6 = &mut b["additionalRegisters"]["R6"]["renderedValue"];
+        let Ok(mut rows) = serde_json::from_str::<Vec<Vec<i64>>>(r6.as_str().unwrap_or("")) else {
+            continue;
+        };
+        if rows.len() == 2 && rows[0].len() == 6 && rows[0][4] == 9_531_434_672 {
+            rows[0][4] = bridge_fee; // R4 lists ethereum fifth
+            *r6 = serde_json::json!(serde_json::to_string(&rows).unwrap());
+        }
+    }
+    page.to_string()
+}
+
+/// An explorer serving `page` and Rosen's API serving the recorded route and
+/// events, made the Rosen this thread reads.
+async fn rosen_stand(page: &str) -> (mockito::ServerGuard, mockito::ServerGuard) {
+    let mut ergo = mockito::Server::new_async().await;
+    let mut rosen = mockito::Server::new_async().await;
+    ergo.mock("GET", mockito::Matcher::Regex("^/api/v1/boxes/".into()))
+        .with_body(page)
+        .create_async()
+        .await;
+    rosen
+        .mock("GET", "/api/v1/assets")
+        .match_query(mockito::Matcher::Any)
+        .with_body(ROSEN_ASSETS)
+        .create_async()
+        .await;
+    rosen
+        .mock("GET", "/api/v1/events")
+        .match_query(mockito::Matcher::Any)
+        .with_body(ROSEN_EVENTS)
+        .create_async()
+        .await;
+    crate::providers::rosen::set_test_bases(&ergo.url(), &rosen.url());
+    (ergo, rosen)
+}
+
+/// A mainnet node at Handshake height 358_700 holding 50,000 HNS for the
+/// wallet, and a 20,000 HNS bridge to Ethereum built at today's fees.
+async fn built_bridge(
+    node: &mut mockito::ServerGuard,
+) -> (tauri::App<tauri::test::MockRuntime>, String) {
+    node.mock("POST", "/")
+        .match_body(mockito::Matcher::Regex("getblockchaininfo".into()))
+        .with_body(
+            r#"{"result":{"chain":"main","blocks":358700,"headers":358700,"verificationprogress":1},"error":null,"id":1}"#,
+        )
+        .create_async()
+        .await;
+    let app = app_with(seeded_conn(&node.url(), 50_000_000_000));
+    let _rosen = rosen_stand(&rosen_box_page(9_531_434_672)).await;
+    let id = crate::commands::rosen::build_bridge_hns_draft(
+        app.state(),
+        "ethereum".into(),
+        ETH_ADDR.into(),
+        20_000_000_000,
+        Some(1),
+    )
+    .await
+    .expect("build bridge")
+    .id;
+    (app, id)
+}
+
+#[tokio::test]
+async fn bridge_sign_reads_rosens_fee_again_before_the_window() {
+    use crate::commands::secure_prompt::{
+        clear_test_answers, push_test_answer, take_test_requests, SecurePromptResult,
+    };
+    let mut node = mockito::Server::new_async().await;
+    let (app, id) = built_bridge(&mut node).await;
+    unlock(&app, PROFILE);
+    clear_test_answers();
+    let _ = take_test_requests();
+
+    // Rosen raised its fee: refused before any window opens.
+    let _raised = rosen_stand(&rosen_box_page(9_600_000_000)).await;
+    let err = sign_tx_draft_confirmed(&app.state(), app.handle(), &id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, AppError::InvalidInput(m) if m == FEE_CHANGED),
+        "{err:?}"
+    );
+    assert!(take_test_requests().is_empty(), "no window was opened");
+
+    // Rosen unreadable: refused too.
+    let down = mockito::Server::new_async().await;
+    crate::providers::rosen::set_test_bases(&down.url(), &down.url());
+    assert!(sign_tx_draft_confirmed(&app.state(), app.handle(), &id)
+        .await
+        .is_err());
+    assert!(take_test_requests().is_empty(), "no window was opened");
+
+    // Unchanged fees: the window opens (and the user cancels here).
+    let _same = rosen_stand(&rosen_box_page(9_531_434_672)).await;
+    push_test_answer(SecurePromptResult {
+        value: None,
+        confirmed: false,
+    });
+    let err = sign_tx_draft_confirmed(&app.state(), app.handle(), &id)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, AppError::UserRejected), "{err:?}");
+    assert_eq!(take_test_requests().len(), 1);
+    assert!(draft_row(&app, &id).signed_tx_hex.is_none());
+}
+
+#[tokio::test]
+async fn bridge_broadcast_reads_rosens_fee_again_before_sending() {
+    let mut node = mockito::Server::new_async().await;
+    let (app, id) = built_bridge(&mut node).await;
+    unlock(&app, PROFILE);
+    sign_tx_draft_inner(&app.state(), &id).await.expect("sign");
+    let txid = summary_of(&draft_row(&app, &id)).txid.unwrap();
+    let sent = node
+        .mock("POST", "/")
+        .match_body(mockito::Matcher::Regex("sendrawtransaction".into()))
+        .with_body(format!(r#"{{"result":"{txid}","error":null,"id":1}}"#))
+        .expect(1)
+        .create_async()
+        .await;
+    let _taken = node
+        .mock("POST", "/")
+        .match_body(mockito::Matcher::Regex("getrawtransaction".into()))
+        .with_body(format!(
+            r#"{{"result":{{"txid":"{txid}","blockhash":null,"confirmations":0}},"error":null,"id":1}}"#
+        ))
+        .create_async()
+        .await;
+
+    // Rosen raised its fee after signing: nothing is sent.
+    let _raised = rosen_stand(&rosen_box_page(9_600_000_000)).await;
+    let err = broadcast_tx_draft(app.state(), id.clone())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, AppError::InvalidInput(m) if m == FEE_CHANGED),
+        "{err:?}"
+    );
+    assert_eq!(draft_row(&app, &id).status, "signed");
+
+    // Rosen unreadable: nothing is sent either.
+    let down = mockito::Server::new_async().await;
+    crate::providers::rosen::set_test_bases(&down.url(), &down.url());
+    assert!(broadcast_tx_draft(app.state(), id.clone()).await.is_err());
+    assert_eq!(draft_row(&app, &id).status, "signed");
+
+    // Unchanged fees: sent once.
+    let _same = rosen_stand(&rosen_box_page(9_531_434_672)).await;
+    let res = broadcast_tx_draft(app.state(), id.clone())
+        .await
+        .expect("broadcast");
+    assert_eq!(res.status, "broadcasted");
+    sent.assert_async().await;
+}

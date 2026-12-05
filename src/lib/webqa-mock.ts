@@ -1592,6 +1592,52 @@ const handlers: Record<string, Handler> = {
     createdAt: new Date().toISOString(),
   }),
 
+  // Rosen Bridge: a flat quote (2 HNS bridge fee, 3 HNS network fee, 10 HNS
+  // minimum), a bridge draft like Send's, and a pending event.
+  rosen_bridge_quote: (args) => {
+    const amount = (args?.valueDoos as number) ?? 0;
+    return {
+      target: args?.target ?? "ergo",
+      amount,
+      bridgeFee: 2_000_000,
+      networkFee: 3_000_000,
+      worstBridgeFee: 2_000_000,
+      worstNetworkFee: 3_000_000,
+      minimum: 10_000_000,
+      receive: Math.max(0, amount - 5_000_000),
+    };
+  },
+  build_bridge_hns_draft: (args) => {
+    const value = (args?.valueDoos as number) ?? 0;
+    return {
+      id: "draft-mock-bridge",
+      walletProfileId: "webqa-profile",
+      action: "rosen_bridge",
+      status: "draft",
+      summary: {
+        action: "rosen_bridge",
+        sendTotalDoos: value + 4_006,
+        feeDoos: 100_000,
+        changeDoos: 0,
+        inputTotalDoos: value + 104_006,
+        numInputs: 1,
+        recipientAddress: "hs1q...(Rosen lock, mock)",
+        txid: null,
+        warnings: [],
+      },
+      errorMessage: null,
+      txid: null,
+      confirmationHeight: null,
+      createdAt: new Date().toISOString(),
+    };
+  },
+  rosen_bridge_status: () => ({
+    status: "PENDING",
+    toChain: "ergo",
+    paymentTxId: null,
+    url: "https://app.rosen.tech/events",
+  }),
+
   sign_tx_draft: (args) => {
     const listingDraft = chain.listingDrafts.get(args?.draftId as string);
     if (listingDraft) listingDraft.signed = true;

@@ -1,0 +1,80 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { invoke } from "../lib/invoke";
+import type { TxDraftSummary } from "../types";
+
+/** A chain Rosen bridges HNS to, by its name in Rosen's API. */
+export type BridgeTarget = "ergo" | "cardano" | "ethereum" | "binance";
+
+export const BRIDGE_TARGETS: { value: BridgeTarget; label: string }[] = [
+  { value: "ergo", label: "Ergo" },
+  { value: "cardano", label: "Cardano" },
+  { value: "ethereum", label: "Ethereum" },
+  { value: "binance", label: "BNB Chain" },
+];
+
+/** A chain's name as a user reads it; Rosen's own name when it is not one of ours. */
+export const bridgeChainLabel = (chain: string): string =>
+  BRIDGE_TARGETS.find((t) => t.value === chain)?.label ?? chain;
+
+/**
+ * What bridging `amount` costs now, all in doos. Only to show: the build reads it again.
+ * `bridgeFee` and `networkFee` are what the transaction declares; `worst*` are the most
+ * Rosen may charge instead, which only raise `minimum`.
+ */
+export interface BridgeQuote {
+  target: BridgeTarget;
+  amount: number;
+  bridgeFee: number;
+  networkFee: number;
+  worstBridgeFee: number;
+  worstNetworkFee: number;
+  minimum: number;
+  receive: number;
+}
+
+/** Rosen's event for a sent bridge. */
+export interface BridgeStatus {
+  status: string;
+  toChain: string;
+  paymentTxId: string | null;
+  url: string;
+}
+
+export function useBridgeQuote(target: BridgeTarget, valueDoos: number | null) {
+  return useQuery({
+    queryKey: ["rosen", "quote", target, valueDoos],
+    queryFn: () => invoke<BridgeQuote>("rosen_bridge_quote", { target, valueDoos }),
+    enabled: valueDoos != null,
+    retry: false,
+  });
+}
+
+export function useBuildBridgeDraft() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: {
+      target: BridgeTarget;
+      toAddress: string;
+      valueDoos: number;
+      feeRate?: number;
+    }) =>
+      invoke<TxDraftSummary>("build_bridge_hns_draft", {
+        target: a.target,
+        toAddress: a.toAddress,
+        valueDoos: a.valueDoos,
+        feeRate: a.feeRate ?? null,
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["wallet"] }),
+  });
+}
+
+/** Rosen's status of a sent bridge, read every 2 minutes until it completes. */
+export function useBridgeStatus(draftId: string | null, sent: boolean) {
+  return useQuery({
+    queryKey: ["rosen", "status", draftId],
+    queryFn: () => invoke<BridgeStatus | null>("rosen_bridge_status", { draftId }),
+    enabled: sent && draftId != null,
+    refetchInterval: (q) => (q.state.data?.status === "COMPLETED" ? false : 120_000),
+    retry: false,
+  });
+}
