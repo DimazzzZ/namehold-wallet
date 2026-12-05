@@ -13,6 +13,7 @@ import { useActiveProfile, useSaveBidBackup } from "../queries/wallet";
 import { open, save } from "../lib/dialog";
 import { isTauri } from "../lib/runtime";
 import { defaultNodeRpcUrl } from "../lib/utils";
+import { RATE_WINDOW_MS, syncEtaText, type SyncSample } from "../lib/syncEta";
 import { invoke } from "../lib/invoke";
 import { requestNotificationPermission } from "../lib/notifications";
 import { Input } from "./ui/Input";
@@ -1112,7 +1113,7 @@ function SimulateUpdatePanel() {
  * change won't apply until settings are saved.
  */
 function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConfigured: boolean }) {
-  const { data: status } = useNodeStatus();
+  const { data: status, dataUpdatedAt } = useNodeStatus();
   const start = useStartHsd();
   const stop = useStopHsd();
   const resync = useResyncHsd();
@@ -1130,6 +1131,20 @@ function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConf
   // re-derived here from height/headers/progress with a comment asking whoever
   // changed one to remember the other — which is the drift, written down.
   const synced = status?.synced ?? false;
+  // The progress on every poll, for the time-left estimate; another network's
+  // progress is another chain's, so a switch starts over.
+  const [samples, setSamples] = useState<SyncSample[]>([]);
+  useEffect(() => setSamples([]), [network]);
+  useEffect(() => {
+    if (progress == null) return;
+    const now = Date.now();
+    setSamples((prev) => [
+      ...prev.filter((s) => now - s.at <= RATE_WINDOW_MS),
+      { progress, at: now },
+    ]);
+  }, [progress, dataUpdatedAt]);
+  const eta = connected && !synced ? syncEtaText(samples) : null;
+  const etaSuffix = eta ? ` · ${eta}` : "";
   const pct =
     progress != null
       ? Math.floor(progress * 1000) / 10
@@ -1149,7 +1164,7 @@ function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConf
   const label = connected
     ? synced
       ? `Connected · block ${status?.height ?? "?"}${processAlive ? "" : " (external node)"}`
-      : `Syncing · ${pct}%`
+      : `Syncing · ${pct}%${etaSuffix}`
     : stuck
       ? nodeNotAnsweringLabel(network)
       : (status?.starting ?? processAlive)
@@ -1232,8 +1247,8 @@ function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConf
             ) : (
               <>
                 Syncing the chain — {pct}% · block {status?.height ?? "?"}
-                {headers != null && height != null && headers > height ? ` / ${headers}` : ""}.
-                Spendable balance and sending become available once it finishes.
+                {headers != null && height != null && headers > height ? ` / ${headers}` : ""}
+                {etaSuffix}. Spendable balance and sending become available once it finishes.
               </>
             )}
           </div>

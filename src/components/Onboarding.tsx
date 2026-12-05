@@ -158,7 +158,8 @@ function ConnectionChoice({
               Local Full Node <span className="font-normal text-gray-500">(default)</span>
             </h3>
             <p className="text-xs text-gray-600 mt-2">
-              Start hsd on this device. ~15GB chain, full indexes. Best privacy.
+              Start hsd on this device. About 125 GB on disk and a day or more to sync; needs a
+              steady connection. Best privacy.
             </p>
           </button>
 
@@ -206,7 +207,8 @@ function ConnectionChoice({
           >
             <h3 className="font-bold text-gray-900">SPV (Lightweight)</h3>
             <p className="text-xs text-gray-600 mt-2">
-              Headers only, tens of MB. Fast sync. Uses explorer for data. Read-only.
+              Headers only, about 150 MB. Syncs in about an hour or two. Uses explorer for data.
+              Read-only.
             </p>
           </button>
         </div>

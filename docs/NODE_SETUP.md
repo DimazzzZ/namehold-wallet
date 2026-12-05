@@ -70,7 +70,7 @@ Instead of running hsd locally, you can point the wallet at an existing hsd RPC:
   non-loopback host (e.g., `http://example.com`). A remote node must use `https://`, with or without a key; `http://` is for `127.0.0.1` and other loopback addresses.
 
 Remote nodes are ideal for:
-- Quick setup without syncing 15GB locally.
+- Quick setup without syncing about 125 GB locally.
 - Running the wallet on a low-power computer.
 - Trusting a node operator you know (family, friend, business partner).
 
@@ -187,7 +187,7 @@ Wallets on different networks do not share a node. Each network gets its own hsd
 For users who don't need to send transactions or want faster initial setup:
 
 - **SPV mode** runs hsd with `--spv` (no `--index-address`), downloading only block
-  headers. Much faster initial sync and minimal disk usage (tens of MB vs ~15GB).
+  headers. Much faster initial sync and minimal disk usage (about 150 MB vs about 125 GB).
 - **Read-only** — cannot send transactions. Balance and name data come from the
   explorer.
 - **Explorer failover** — set a fallback URL in Settings for when the primary

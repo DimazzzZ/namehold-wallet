@@ -75,6 +75,10 @@ impl Harness {
         let unique = format!("namehold-fakehsd-{}-{seq}", std::process::id());
         let dir = std::env::temp_dir().join(unique);
         std::fs::create_dir_all(&dir).unwrap();
+        // A mainnet node that has synced before: these tests are about the
+        // process, and a first start is refused on a disk with less room than
+        // a mainnet chain needs, which the machine running them may have.
+        std::fs::create_dir_all(dir.join("chain")).unwrap();
 
         let spawn_body = match mode {
             // Sleep long enough that the test finishes and kills us; if the test
@@ -583,6 +587,69 @@ async fn start_hsd_refuses_too_old_version_before_spawn() {
     );
     // No child spawned: we bailed before the spawn.
     assert!(state.hsd_children.lock().unwrap().is_empty());
+}
+
+/// A start refused in the background (the autostart loop, a watchdog) has
+/// no button to show its error on: Settings shows it as the node's last
+/// error, since the refusal comes before hsd writes any log.
+#[tokio::test]
+#[serial(hsd_home)]
+async fn a_background_start_refusal_is_the_nodes_last_error() {
+    let h = Harness::new(FakeMode::DieLock, "7.99.0");
+    let app = app_with(conn_for(&h, NO_RPC));
+
+    crate::commands::node::autostart_network_node(app.state(), Network::Main)
+        .await
+        .expect_err("refused");
+
+    let status = crate::commands::node::node_status(app.state())
+        .await
+        .expect("status");
+    let last = status["last_error"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        last.contains("older than the minimum supported"),
+        "{status}"
+    );
+}
+
+/// An exit recorded earlier must not outlive the node started after it: the
+/// user's Stop of that new node is not undone by the watchdog.
+#[tokio::test]
+#[serial(hsd_home)]
+async fn an_old_exit_does_not_undo_a_later_stop() {
+    let mocks = spawn_then_up_server_after(1, 9).await;
+    let h = Harness::new(FakeMode::StayAlive, "8.5.0");
+    let app = app_with(conn_for(&h, &mocks.0.url()));
+    let mut died = std::process::Command::new("sh")
+        .args(["-c", "exit 1"])
+        .spawn()
+        .unwrap();
+    while died.try_wait().unwrap().is_none() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    app.state::<AppState>()
+        .hsd_children
+        .lock()
+        .unwrap()
+        .insert(Network::Main, died);
+    // A status read reaps it: the exit is recorded.
+    assert!(
+        crate::commands::local_node::own_node(&app.state::<AppState>(), Network::Main).is_none()
+    );
+
+    start_hsd(app.state()).await.expect("start");
+    stop_hsd(app.state()).await.expect("the user stops it");
+    // Nothing answers any more: only the stale exit could start a node now.
+    drop(mocks);
+
+    let restarted = crate::commands::node::restart_exited_own_node(app.state())
+        .await
+        .expect("no error");
+    assert!(!restarted);
+    assert!(!child_alive(&app, Network::Main));
 }
 
 // ===========================================================================
@@ -1817,6 +1884,63 @@ async fn the_watchdog_restarts_an_own_node_that_stopped_answering() {
     assert!(child_alive(&app, Network::Main), "a new node runs");
     assert_eq!(audit_count(&app, "restart_stuck_hsd"), 1);
     stop_hsd(app.state()).await.expect("cleanup");
+}
+
+/// An own node that exits on its own (hsd threw, the disk dropped) is started
+/// again by the watchdog's loop: before, it stayed down until the user came.
+#[tokio::test]
+#[serial(hsd_home)]
+async fn the_watchdog_starts_again_an_own_node_that_exited() {
+    let (server, _fail, _up) = spawn_then_up_server_after(2, 9).await;
+    let h = Harness::new(FakeMode::StayAlive, "8.5.0");
+    let app = app_with(conn_for(&h, &server.url()));
+    let mut died = std::process::Command::new("sh")
+        .args(["-c", "exit 1"])
+        .spawn()
+        .unwrap();
+    while died.try_wait().unwrap().is_none() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    app.state::<AppState>()
+        .hsd_children
+        .lock()
+        .unwrap()
+        .insert(Network::Main, died);
+
+    let restarted = crate::commands::node::restart_exited_own_node(app.state())
+        .await
+        .expect("restart");
+
+    assert!(restarted);
+    assert!(child_alive(&app, Network::Main), "a new node runs");
+    assert_eq!(audit_count(&app, "restart_exited_hsd"), 1);
+    stop_hsd(app.state()).await.expect("cleanup");
+}
+
+/// A node the user stopped is gone on purpose: it is never started again.
+#[tokio::test]
+#[serial(hsd_home)]
+async fn a_node_the_user_stopped_is_not_restarted() {
+    let h = Harness::new(FakeMode::StayAlive, "8.5.0");
+    let app = app_with(conn_for(&h, NO_RPC));
+    let own = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    app.state::<AppState>()
+        .hsd_children
+        .lock()
+        .unwrap()
+        .insert(Network::Main, own);
+    stop_hsd(app.state()).await.expect("stop");
+
+    let restarted = crate::commands::node::restart_exited_own_node(app.state())
+        .await
+        .expect("no error");
+
+    assert!(!restarted);
+    assert!(!child_alive(&app, Network::Main));
+    assert_eq!(audit_count(&app, "restart_exited_hsd"), 0);
 }
 
 #[tokio::test]

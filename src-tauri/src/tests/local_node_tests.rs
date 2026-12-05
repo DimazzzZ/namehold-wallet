@@ -76,3 +76,67 @@ fn no_pid_file_names_nothing() {
     assert_eq!(own_node_pid(&dir), None);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A data dir chosen for a first start often does not exist yet: the free
+/// space is read on the disk its nearest existing parent lives on.
+#[cfg(unix)]
+#[test]
+fn free_bytes_reads_the_nearest_existing_parent() {
+    let missing = std::env::temp_dir()
+        .join(format!("namehold-free-bytes-{}", std::process::id()))
+        .join("b")
+        .join("c");
+    assert!(!missing.exists());
+    let free = crate::commands::local_node::free_bytes(&missing);
+    assert!(free.is_some_and(|f| f > 0), "{free:?}");
+}
+
+/// Only a first start is refused, and only on a disk known to be too small:
+/// a node with a chain already keeps running, and a disk whose free space
+/// cannot be read never blocks a start.
+#[test]
+fn disk_too_small_only_on_a_first_start() {
+    use crate::commands::local_node::disk_too_small;
+    assert!(disk_too_small(Some(1), 10, false));
+    assert!(!disk_too_small(Some(1), 10, true));
+    assert!(!disk_too_small(None, 10, false));
+    assert!(!disk_too_small(Some(10), 10, false));
+}
+
+/// A data dir has chain data when it holds a chain, or the backup a re-sync
+/// moved it into: a re-sync is no first start, and refusing it after the move
+/// would leave the user with no node at all.
+#[test]
+fn has_chain_data_counts_a_resync_backup() {
+    use crate::commands::local_node::has_chain_data;
+    let dir = std::env::temp_dir().join(format!("namehold-chain-data-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(!has_chain_data(&dir), "empty");
+    std::fs::create_dir_all(dir.join("_noindex-backup-1700000000")).unwrap();
+    assert!(has_chain_data(&dir), "a re-sync backup");
+    std::fs::remove_dir_all(dir.join("_noindex-backup-1700000000")).unwrap();
+    std::fs::create_dir_all(dir.join("chain")).unwrap();
+    assert!(has_chain_data(&dir), "a chain");
+    assert!(!has_chain_data(&dir.join("missing")), "no dir");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An exit is restarted at most three times in thirty minutes: a node that
+/// dies at once (a full disk, a bad data dir) must not spin.
+#[test]
+fn exited_node_is_restarted_at_most_three_times_in_thirty_minutes() {
+    use crate::commands::local_node::exit_restart_due;
+    use std::time::{Duration, Instant};
+    let now = Instant::now() + Duration::from_secs(3600);
+    let recent = [now - Duration::from_secs(60); 3];
+    let old = [now - Duration::from_secs(31 * 60); 3];
+    assert!(!exit_restart_due(false, &[], now), "no exit");
+    assert!(exit_restart_due(true, &[], now), "first exit");
+    assert!(exit_restart_due(true, &recent[..2], now), "third restart");
+    assert!(
+        !exit_restart_due(true, &recent, now),
+        "fourth in the window"
+    );
+    assert!(exit_restart_due(true, &old, now), "the window has passed");
+}
