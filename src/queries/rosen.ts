@@ -109,10 +109,14 @@ export interface BridgeMarkets {
   hnsUsdError: string | null;
 }
 
-/** Fees and prices for the bridge card; prices are estimates and never reach a transaction. */
-export function useRosenMarkets() {
+/**
+ * Fees and prices for the bridge card; prices are estimates and never reach a
+ * transaction. Keyed by the active wallet: its fees (or why they do not read)
+ * are that wallet's.
+ */
+export function useRosenMarkets(profileId: string | undefined) {
   return useQuery({
-    queryKey: ["rosen", "markets"],
+    queryKey: ["rosen", "markets", profileId],
     queryFn: () => invoke<BridgeMarkets>("rosen_markets"),
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,

@@ -70,7 +70,8 @@ export function BridgeDialog({
     quote.data && quote.data.amount === doos && quote.data.target === target ? quote.data : null;
   const chain = bridgeChainLabel(target);
   // Display only: a price never reaches the transaction.
-  const market = useRosenMarkets().data?.chains.find((c) => c.target === target)?.market ?? null;
+  const market =
+    useRosenMarkets(profileId).data?.chains.find((c) => c.target === target)?.market ?? null;
   const worstFees = q ? q.worstBridgeFee + q.worstNetworkFee : 0;
 
   const amountError = !amount.trim()

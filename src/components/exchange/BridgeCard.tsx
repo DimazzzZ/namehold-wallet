@@ -72,7 +72,7 @@ export function BridgeCard() {
   const { data: signer } = useSignerSession();
   const { data: writeCap } = useWriteCapability();
   const { data: balances } = useWalletBalances();
-  const markets = useRosenMarkets();
+  const markets = useRosenMarkets(profile?.id);
   const [open, setOpen] = useState(false);
 
   const spendable = balances?.liquidDoos ?? 0;

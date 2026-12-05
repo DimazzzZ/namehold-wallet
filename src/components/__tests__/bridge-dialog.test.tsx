@@ -537,6 +537,26 @@ describe("Exchange: the Bridge HNS card", () => {
     expect(openExternalMock).not.toHaveBeenCalled();
   });
 
+  it("reads the fees again for the wallet switched to, not the cached answer of the last one", async () => {
+    let profile: Record<string, unknown> = { id: "p0", network: "regtest" };
+    invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) =>
+      walletRoute(profile)(cmd, args),
+    );
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <BridgeCard />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId("bridge-markets");
+    const before = calls("rosen_markets").length;
+    profile = { id: "p1" };
+    await queryClient.invalidateQueries({ queryKey: ["wallet"] });
+    await waitFor(() => expect(calls("rosen_markets").length).toBeGreaterThan(before));
+  });
+
   it("names the ratio when the bridge fee has one", async () => {
     const chains = MARKETS.chains.map((c) => ({ ...c, ratioBp: 50 }));
     invokeMock.mockImplementation(
