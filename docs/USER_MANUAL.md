@@ -87,7 +87,7 @@ Out of the box, **Sync in background** is enabled (Settings › Node & tray). Th
 
 ## 3. Sidebar and header
 
-The sidebar has six top-level sections:
+The sidebar has seven top-level sections:
 
 | Section | Purpose |
 |---------|---------|
@@ -97,8 +97,9 @@ The sidebar has six top-level sections:
 | **Exchange** (marked New; the page carries a beta banner) | Trade HNS for BTC with other people, as atomic swaps (see [section 10c](#10c-exchange-hns--btc)). |
 | **Activity** | Every transaction and name action: To finish, Waiting for a block, and History. |
 | **Settings** | Connections, Node & tray, Notifications, Backup & import, Updates and Advanced. |
+| **Help** | Step-by-step guides by task: bridging HNS and selling it on another chain, auctions, buying and selling names, the BTC exchange. "How it works" on a screen opens its guide. |
 
-The digit keys `1`–`6` open the sections in this order. Above them, the wallet card switches wallets (Add wallet, Manage wallets…), with the lock button beside it.
+The digit keys `1`–`7` open the sections in this order. Above them, the wallet card switches wallets (Add wallet, Manage wallets…), with the lock button beside it.
 
 At the top right, the readiness pill says which state the wallet is in, for example "Ready to send", "Locked · unlock to send" or "Can't send · node offline" (see [section 6](#6-write-capability)). Click it for Lock or Unlock, the node's Start, Stop and Re-sync, where reads come from, Sync now and the last sync. It is a status, not a toggle; there is no "Write Mode" switch. On testnet or regtest a coloured band at the top names the network.
 

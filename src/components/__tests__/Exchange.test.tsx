@@ -161,6 +161,18 @@ describe("Exchange page: header and gate (R17)", () => {
     await screen.findAllByTestId("offer-row");
   });
 
+  it("links the page and the bridge card to their guides in the app", async () => {
+    mock();
+    renderPage();
+    await screen.findAllByTestId("offer-row");
+    const hrefs = screen
+      .getAllByRole("link", { name: "How it works" })
+      .map((a) => a.getAttribute("href"));
+    expect(hrefs).toEqual(
+      expect.arrayContaining(["/help/trade-hns-for-btc", "/help/sell-hns-on-another-chain"]),
+    );
+  });
+
   it("shows the backend's refusal and disables every action with that sentence, hiding none", async () => {
     mock({
       overview: makeOverview({ available: false, refusal: REFUSAL, enabled: true }),

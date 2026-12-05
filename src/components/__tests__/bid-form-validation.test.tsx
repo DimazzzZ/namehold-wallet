@@ -125,6 +125,16 @@ function wrapper() {
 beforeEach(() => invokeMock.mockReset());
 
 describe("Name page — guided bid form validation (F4)", () => {
+  it("links the bid form to the auction guide in the app", async () => {
+    invokeMock.mockImplementation(route());
+    render(<NamePageAt path="/names/bidname" />, { wrapper: wrapper() });
+    await screen.findByTestId("bid-forfeit-warning");
+    expect(screen.getByRole("link", { name: "How it works" })).toHaveAttribute(
+      "href",
+      "/help/get-a-name-at-auction",
+    );
+  });
+
   it("shows the forfeit warning as soon as the bid form is active, before any input", async () => {
     invokeMock.mockImplementation(route());
     render(<NamePageAt path="/names/bidname" />, { wrapper: wrapper() });

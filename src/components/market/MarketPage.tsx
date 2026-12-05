@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { PageHeader } from "../ui/PageHeader";
+import { GuideLink } from "../help/GuideLink";
 import { Tabs } from "../ui/Tabs";
 import { ImportListingDialog } from "./ImportListingDialog";
 import { ListingDetail } from "./ListingDetail";
@@ -70,7 +71,9 @@ export default function MarketPage() {
               ]
             : []
         }
-      />
+      >
+        <GuideLink slug="buy-a-listed-name" className="mt-1 inline-block" />
+      </PageHeader>
       <Tabs
         className="mb-4"
         tabs={TABS}

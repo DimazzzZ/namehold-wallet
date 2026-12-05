@@ -20,6 +20,7 @@
 ## [Unreleased]
 
 ### Added
+- **Help.** A Help page (last in the sidebar, key `7`) with step-by-step guides: selling HNS on another chain through the Rosen bridge and PancakeSwap, getting a name at auction, buying a listed name, selling a name, and trading HNS for BTC. "How it works" on the bridge card, the Market, the Exchange and the bid form opens the matching guide. The guides are also in `docs/guides/`.
 - **Bridge HNS.** The Exchange page has a **Bridge HNS** card that sends HNS to Ergo, Ethereum, BNB Chain or Cardano through the Rosen Bridge. The fee is read live from the Ergo explorer and Rosen, any failed read refuses, and the minimum is (bridge fee + network fee) plus 5%. Only mainnet recovery-phrase wallets can bridge, Send refuses Rosen's lock addresses, and Rosen has no refund. See the user manual and SECURITY.md.
 - **A sync time-left estimate for the own node.** While the node syncs, Settings → Node shows "Syncing · 41% · ~59 min left (estimate)", worked out from how far the node got in the last minutes; it disappears when the node stands still or reaches the tip.
 - **The own node starts again when it exits on its own.** A node that Namehold started and that quits without being asked to (a crash, a dropped disk) is started again, at most 3 times in 30 minutes; after that it is left to the user. A node stopped with Stop stays stopped.
