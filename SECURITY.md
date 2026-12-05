@@ -294,6 +294,43 @@ The Market lists names for sale through Shakedex, read from the LearnHNS Market 
 
 ---
 
+## Bridging HNS out through Rosen
+
+Bridge HNS sends HNS to Rosen's lock address with a payload that names the destination chain (Ergo, Ethereum, BNB Chain or Cardano), the destination address and the fees. Rosen's guards, 6 of 10 of which must agree, then pay out on that chain. Rosen is a third party: its guards hold the locked HNS, and Namehold cannot get it back.
+
+### What the bridge trusts
+
+#### 1. The Ergo explorer, for the fee
+
+**Trust:** The fee comes from Rosen's minimum-fee box, read from the Ergo explorer (`api.ergoplatform.com`, `providers/rosen.rs`). The box must sit at the pinned address and hold both the MinFeeNFT and the HNS token. Exactly one such box must exist, or the bridge refuses. The fee is the config in force for the next block plus any config that starts within 72 blocks; each field takes the maximum of those configs.
+
+**Cost:** An explorer that under-reports the fee can make the guards charge more than the dialog showed. Namehold does not check the explorer against a second source.
+
+#### 2. Rosen's own API, for a floor, the route and the status
+
+**Trust:** `app.rosen.tech` is used for three things. It sets a floor on the bridge fee: the highest fee declared by recent Handshake events since the config started. It gates the route: native `hns` must be listed as locked at the pinned production lock address, or the bridge refuses. It supplies the status shown in Activity.
+
+**Cost:** Rosen once applied a new fee to an event declared under the old one. If Rosen raises its fee before the guards process the event, the guards may charge more than shown. The dialog says so before you confirm.
+
+#### 3. The pinned lock address
+
+**Mitigation:** The lock address is in the code (`noncustodial/rosen.rs`), not read from the network. The ordinary Send form refuses both the production and the staging lock addresses, so a payment to Rosen goes only through Bridge HNS.
+
+### Failing closed
+
+**Mitigation:** Any failed read refuses. Nothing falls back to a stored or default fee. The quote shown is never trusted to build with: the build reads everything again. The minimum amount is (bridge fee + network fee) x 1.05, rounded up.
+
+**Cost:** Rosen has no refund. Coins locked with too small an amount stay in the lock.
+
+### Limits
+
+- Only recovery-phrase (`mnemonic_hot`) wallets on mainnet can bridge. Ledger and watch-only wallets cannot.
+- Speed up refuses bridge transactions.
+- Each bridge transaction carries 1 to 4 extra outputs of 0.001 HNS each (Rosen's data). They cannot be spent.
+- Bridging back is done on the other chain with that chain's wallet.
+
+---
+
 ## Mitigations reference table
 
 | Concern | Mitigation | Location | Tests |
@@ -309,6 +346,8 @@ The Market lists names for sale through Shakedex, read from the LearnHNS Market 
 | Lock coin signed over twice | Every FINALIZE txid with stored steps is recorded and refused for good | `commands/shakedex.rs`, `db/queries.rs` (`shakedex_signed_lock_txids`) | `shakedex_sell_tests::{a_resigned_finalize_never_reuses_a_lock_coin_steps_were_signed_over, a_finalize_the_sync_reverted_stays_refused_at_the_same_tip, deleting_the_wallet_keeps_the_signed_lock_record, finalize_and_sign_returns_no_step_signatures}`, `shakedex_my_listings_tests::my_listings_carry_no_step_signatures` |
 | Base URL redirect (production) | Release build ignores setting | `namebase.rs::test_base_url_override` | `namebase.rs::tests` |
 | Cookie on disk (offline attacker) | AES-256-GCM under OS-keyring DEK | `cookie_vault.rs` | `cookie_vault::tests` |
+| Wrong or missing Rosen fee | Fee read from the one pinned Ergo fee box (MinFeeNFT and HNS token), raised by configs starting within 72 blocks and by Rosen's declared-fee floor; any failed read refuses | `providers/rosen.rs`, `commands/rosen.rs` | `rosen_provider_tests` |
+| Coins sent to Rosen's lock by hand | Send refuses the production and staging lock addresses; only Bridge HNS pays them | `commands/tx.rs::refuse_send_to_rosen_lock`, `noncustodial/rosen.rs` | `build_bridge_draft_tests` |
 | Signing without confirmation | Rust-owned secure window | `tx.rs::sign_tx_draft_confirmed` (`prompt_secure`) | `tx_lifecycle_tests` |
 | Signing something other than what the window showed | Rows of a name action computed from its plan; a send signs only its reserved coins; change re-derived; signed txid must equal the reviewed one; a revoke needs the name typed | `noncustodial/review.rs` (`covenant_rows`), `commands/tx.rs` (`ensure_reviewed`, `ensure_signed_is_reviewed`) | `review_tests`, `tx_lifecycle_tests::{a_max_send_never_sweeps_a_coin_that_arrived_after_it_was_reviewed, a_send_whose_reservation_was_released_is_refused_before_the_window_opens, signing_refuses_a_send_whose_change_is_not_the_wallets_change_address, signing_refuses_a_name_plan_whose_change_is_not_ours, a_revoke_is_signed_only_once_its_name_is_typed_in_the_window, the_window_shows_a_bids_value_from_the_wallets_record}` |
 | RPC api-key sent cleartext | `guard_transport` rejects remote HTTP | `rpc.rs::guard_transport` | `rpc.rs::tests` |

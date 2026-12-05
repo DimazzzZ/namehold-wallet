@@ -25,6 +25,7 @@ non-custodially, with your keys encrypted on your own machine.
     - [Selling names through Shakedex](#selling-names-through-shakedex)
     - [Watching names](#10b-watching-names)
     - [Exchange: HNS ⇄ BTC](#10c-exchange-hns--btc)
+    - [Bridge HNS](#10d-bridge-hns)
 11. [Node control](#11-node-control)
 12. [Import from Namebase](#12-import-from-namebase)
 13. [System Tray](#13-system-tray)
@@ -553,6 +554,36 @@ The Exchange page (sidebar, hotkey `4`) is an order book where people who want t
 - **Withdraw…** opens Withdraw BTC, which sends BTC to any Bitcoin address after the secure window.
 
 Specs: [docs/specs/2026-11-07-hns-btc-exchange.md](specs/2026-11-07-hns-btc-exchange.md) and [docs/specs/2026-11-12-exchange-nostr-transport.md](specs/2026-11-12-exchange-nostr-transport.md). Running your own relay or watchtower: [docs/RELAY.md](RELAY.md).
+
+## 10d. Bridge HNS
+
+> ⚠️ **Rosen is a third party.** Its guards (6 of 10 must agree) hold the HNS you lock, and Rosen has no refund. Read the minimum and the fees before you confirm.
+
+Bridge HNS sends HNS to Ergo, Ethereum, BNB Chain or Cardano through the Rosen Bridge. You get wrapped HNS at an address you name on that chain. It takes about an hour.
+
+**What you need:**
+
+- A wallet with its recovery phrase on this computer, on mainnet. Ledger and watch-only wallets cannot bridge.
+- The wallet unlocked and Send enabled.
+- A node that has caught up with the chain.
+
+**How to bridge:**
+
+1. On the wallet page, press **Bridge HNS**.
+2. Choose the chain and type your address on it. Namehold checks that it is a mainnet address of that chain and refuses one that is not.
+3. Type the amount. The dialog shows the bridge fee, the network fee and what you will receive. Below the minimum it refuses. The minimum is (bridge fee + network fee) plus 5%, rounded up.
+4. Confirm in the secure window. The rows show the chain, the address, the fees and the amount locked.
+5. Follow the bridge in **Activity**. Its status comes from Rosen.
+
+**Good to know:**
+
+- Fees are read live from the Ergo explorer and from Rosen. If any read fails, the bridge refuses instead of guessing. Rosen can raise its fee before its guards process your transfer, and then you pay more than the dialog showed. There is no refund: HNS locked with too small an amount stays in the lock.
+- Each bridge transaction carries 1 to 4 extra outputs of 0.001 HNS each. They are Rosen's data and cannot be spent.
+- **Speed up** does not work on a bridge transaction.
+- Sending HNS to Rosen's lock address from the Send form is refused. Use Bridge HNS.
+- To bring it back to HNS, bridge it on the other chain with that chain's wallet.
+
+---
 
 ---
 
