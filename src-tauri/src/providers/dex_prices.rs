@@ -47,9 +47,17 @@ fn positive(v: &Value) -> Option<f64> {
     (n.is_finite() && n > 0.0).then_some(n)
 }
 
-/// Among DexScreener's pairs whose base token is `token`, the one with the
-/// most liquidity; a pair whose price or pool does not read is skipped.
-pub fn best_pair(json: &Value, token: &str) -> Option<Market> {
+/// An EVM address: `0x` and 40 hex digits.
+fn evm_address(s: &str) -> Option<String> {
+    let hex = s.strip_prefix("0x")?;
+    (hex.len() == 40 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then(|| s.to_lowercase())
+}
+
+/// Among DexScreener's pairs on `chain` whose base token is `token`, the one
+/// with the most liquidity; a pair whose price, pool or address does not read
+/// is skipped. The pair's link is built here from its checked address, never
+/// taken from the answer, so a bad answer cannot send the user elsewhere.
+pub fn best_pair(json: &Value, chain: &str, token: &str) -> Option<Market> {
     json.as_array()?
         .iter()
         .filter(|p| {
@@ -58,9 +66,10 @@ pub fn best_pair(json: &Value, token: &str) -> Option<Market> {
                 .is_some_and(|a| a.eq_ignore_ascii_case(token))
         })
         .filter_map(|p| {
+            let pair = evm_address(p["pairAddress"].as_str()?)?;
             Some(Market {
                 dex: p["dexId"].as_str()?.to_string(),
-                pair_url: p["url"].as_str()?.to_string(),
+                pair_url: format!("https://dexscreener.com/{chain}/{pair}"),
                 price_usd: positive(&p["priceUsd"])?,
                 liquidity_usd: positive(&p["liquidity"]["usd"])?,
             })
@@ -137,6 +146,7 @@ impl PriceClient {
         let url = format!("{}/tokens/v1/{chain}/{token}", self.dex_base);
         Ok(best_pair(
             &self.get_json(&url, DEX_UNREADABLE).await?,
+            chain,
             token,
         ))
     }

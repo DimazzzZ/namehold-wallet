@@ -16,35 +16,36 @@ fn bsc() -> Value {
 
 #[test]
 fn best_pair_reads_the_pancakeswap_pool() {
-    let m = best_pair(&bsc(), BSC_TOKEN).expect("a market");
+    let m = best_pair(&bsc(), "bsc", BSC_TOKEN).expect("a market");
     assert_eq!(m.dex, "pancakeswap");
     assert_eq!(m.price_usd, 0.001422);
     assert_eq!(m.liquidity_usd, 1053.5);
-    assert!(m
-        .pair_url
-        .ends_with("0xaadfb1eccf675a32c1a882ed486f87a52691b713"));
+    assert_eq!(
+        m.pair_url,
+        "https://dexscreener.com/bsc/0xaadfb1eccf675a32c1a882ed486f87a52691b713"
+    );
 }
 
 #[test]
 fn best_pair_matches_the_token_whatever_its_case() {
-    assert!(best_pair(&bsc(), &BSC_TOKEN.to_uppercase().replace("0X", "0x")).is_some());
+    assert!(best_pair(&bsc(), "bsc", &BSC_TOKEN.to_uppercase().replace("0X", "0x")).is_some());
 }
 
 #[test]
 fn best_pair_ignores_pairs_of_another_token() {
     let mut v = bsc();
     v[0]["baseToken"]["address"] = json!("0x1111111111111111111111111111111111111111");
-    assert_eq!(best_pair(&v, BSC_TOKEN), None);
+    assert_eq!(best_pair(&v, "bsc", BSC_TOKEN), None);
 }
 
 #[test]
 fn best_pair_skips_an_unreadable_price_or_pool() {
     let mut v = bsc();
     v[0]["priceUsd"] = json!("abc");
-    assert_eq!(best_pair(&v, BSC_TOKEN), None);
+    assert_eq!(best_pair(&v, "bsc", BSC_TOKEN), None);
     let mut v = bsc();
     v[0]["liquidity"] = json!({});
-    assert_eq!(best_pair(&v, BSC_TOKEN), None);
+    assert_eq!(best_pair(&v, "bsc", BSC_TOKEN), None);
 }
 
 #[test]
@@ -55,7 +56,20 @@ fn best_pair_takes_the_deepest_pool() {
     shallow["liquidity"]["usd"] = json!(5.0);
     shallow["url"] = json!("https://dexscreener.com/bsc/shallow");
     v.as_array_mut().unwrap().insert(0, shallow);
-    assert_eq!(best_pair(&v, BSC_TOKEN).unwrap().price_usd, 0.001422);
+    assert_eq!(best_pair(&v, "bsc", BSC_TOKEN).unwrap().price_usd, 0.001422);
+}
+
+#[test]
+fn best_pair_builds_its_link_and_never_opens_the_one_sent() {
+    let mut v = bsc();
+    v[0]["url"] = json!("https://evil.example/phish");
+    assert_eq!(
+        best_pair(&v, "bsc", BSC_TOKEN).unwrap().pair_url,
+        "https://dexscreener.com/bsc/0xaadfb1eccf675a32c1a882ed486f87a52691b713"
+    );
+    let mut v = bsc();
+    v[0]["pairAddress"] = json!("0xaadfb1/../../evil");
+    assert_eq!(best_pair(&v, "bsc", BSC_TOKEN), None);
 }
 
 #[test]

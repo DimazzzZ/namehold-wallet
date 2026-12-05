@@ -44,12 +44,15 @@ function MarketCell({ chain, hnsUsd }: { chain: BridgeChainMarket; hnsUsd: numbe
   const m = chain.market;
   if (chain.marketError) return <span className="text-gray-500">Price not read</span>;
   if (!m) return <span className="text-gray-500">No DEX price found</span>;
+  // The backend builds this link; anything else is not opened.
+  const linkable = m.pairUrl.startsWith("https://dexscreener.com/");
   return (
     <>
       <button
+        disabled={!linkable}
         type="button"
         className="inline-flex items-center gap-1 text-blue-700 hover:underline"
-        onClick={() => void openExternal(m.pairUrl)}
+        onClick={() => linkable && void openExternal(m.pairUrl)}
         data-testid={`bridge-market-${chain.target}`}
       >
         {dexLabel(m.dex)} {usdPrice(m.priceUsd)}

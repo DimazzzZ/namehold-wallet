@@ -128,6 +128,7 @@ function fill(amount: string, chain = "ethereum") {
 
 beforeEach(() => {
   invokeMock.mockReset();
+  openExternalMock.mockReset();
 });
 
 describe("BridgeDialog", () => {
@@ -522,6 +523,18 @@ describe("Exchange: the Bridge HNS card", () => {
     expect(screen.getByTestId("bridge-fee-error")).toHaveTextContent("node is still syncing");
     expect(rowOf("BNB Chain")).toHaveTextContent("PancakeSwap $0.00142");
     expect(screen.queryByText(/^Bridge fee:/)).toBeNull();
+  });
+
+  it("opens no pool link that is not DexScreener's", async () => {
+    const chains = MARKETS.chains.map((c) =>
+      c.market ? { ...c, market: { ...c.market, pairUrl: "https://evil.example/phish" } } : c,
+    );
+    invokeMock.mockImplementation(
+      walletRoute({}, { rosen_markets: () => ({ ...MARKETS, chains }) }),
+    );
+    render(<BridgeCard />, { wrapper: wrapper() });
+    fireEvent.click(await screen.findByTestId("bridge-market-binance"));
+    expect(openExternalMock).not.toHaveBeenCalled();
   });
 
   it("names the ratio when the bridge fee has one", async () => {
