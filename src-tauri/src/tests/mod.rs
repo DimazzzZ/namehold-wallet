@@ -120,6 +120,7 @@ mod repair_convergence_tests;
 mod repair_owned_names_tests;
 mod review_tests;
 mod rosen_codec_tests;
+mod rosen_parity_tests;
 mod secure_prompt_tests;
 mod secure_wallet_cmd_tests;
 mod secure_wallet_tests;
