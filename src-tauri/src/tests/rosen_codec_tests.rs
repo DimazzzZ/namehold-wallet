@@ -99,6 +99,7 @@ fn evm_wrong_length_or_prefix_is_refused() {
 #[test]
 fn ergo_mainnet_address_decodes_and_checks() {
     // P2PK content bytes: the 33-byte public key, no prefix, no checksum.
+    // Three production Ergo bridges confirm this form (rosen_parity_tests).
     assert_eq!(
         hex::encode(encode_address(Target::Ergo, ERGO).unwrap()),
         "0393538bf114fd9acaee03fc223034f60ed82bfd18a22cdbf5d0b5088c19825417"
@@ -125,6 +126,41 @@ fn cardano_base_address_decodes() {
     assert!(encode_address(Target::Cardano, BYRON).is_err());
     let changed = CARDANO.replacen("qydj", "qydk", 1);
     assert!(encode_address(Target::Cardano, &changed).is_err());
+}
+
+/// A checksum-valid `addr…` string over `bytes`.
+fn cardano_bytes(bytes: &[u8]) -> String {
+    bech32::encode::<Bech32>(Hrp::parse("addr").unwrap(), bytes).unwrap()
+}
+
+#[test]
+fn cardano_address_length_must_match_its_header() {
+    let base: Vec<u8> = CheckedHrpstring::new::<Bech32>(CARDANO)
+        .unwrap()
+        .byte_iter()
+        .collect();
+    // A base-address header (type 0) over 30 bytes instead of 57.
+    let err = encode_address(Target::Cardano, &cardano_bytes(&base[..30])).unwrap_err();
+    assert!(err.to_string().contains("57 bytes"), "{err}");
+    assert!(err.to_string().contains("30"), "{err}");
+    // Enterprise (type 6): 29 bytes, not 57.
+    let mut enterprise = base[..29].to_vec();
+    enterprise[0] = 0x61;
+    assert_eq!(
+        encode_address(Target::Cardano, &cardano_bytes(&enterprise)).unwrap(),
+        enterprise
+    );
+    let mut long_enterprise = base.clone();
+    long_enterprise[0] = 0x61;
+    assert!(encode_address(Target::Cardano, &cardano_bytes(&long_enterprise)).is_err());
+    // Pointer (type 4): 29 bytes and a pointer of at least 3 bytes, at most 60.
+    let mut pointer = base[..32].to_vec();
+    pointer[0] = 0x41;
+    assert!(encode_address(Target::Cardano, &cardano_bytes(&pointer)).is_ok());
+    assert!(encode_address(Target::Cardano, &cardano_bytes(&pointer[..31])).is_err());
+    let mut long_pointer = [base.as_slice(), &[0; 4]].concat();
+    long_pointer[0] = 0x41;
+    assert!(encode_address(Target::Cardano, &cardano_bytes(&long_pointer)).is_err());
 }
 
 #[test]

@@ -203,10 +203,28 @@ fn encode_cardano(addr: &str) -> Result<Vec<u8>, AppError> {
     }
     let bytes: Vec<u8> = parsed.byte_iter().collect();
     // Header: high nibble 0–7 are payment addresses, low nibble 1 is mainnet.
-    match bytes.first() {
-        Some(&h) if h >> 4 <= 7 && h & 0x0f == 1 => Ok(bytes),
-        _ => Err(shape()),
+    let kind = match bytes.first() {
+        Some(&h) if h >> 4 <= 7 && h & 0x0f == 1 => h >> 4,
+        _ => return Err(shape()),
+    };
+    // Header + payment credential (28) + stake credential (28), a pointer
+    // (at least 3 bytes, capped by the payload), or nothing.
+    let (expected, len_ok) = match kind {
+        0..=3 => ("57 bytes", bytes.len() == 57),
+        4 | 5 => (
+            "32 to 60 bytes",
+            (32..=MAX_ADDRESS_LEN).contains(&bytes.len()),
+        ),
+        _ => ("29 bytes", bytes.len() == 29),
+    };
+    if !len_ok {
+        return Err(refuse(format!(
+            "This Cardano address is damaged: its kind needs {expected}, but it has {}. \
+             Copy it again from the wallet you are sending to.",
+            bytes.len()
+        )));
     }
+    Ok(bytes)
 }
 
 /// The payload for a bridge to `target`, padded to whole 20-byte chunks.
