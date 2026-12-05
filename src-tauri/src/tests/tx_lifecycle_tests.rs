@@ -4438,3 +4438,156 @@ async fn bridge_broadcast_reads_rosens_fee_again_before_sending() {
     assert_eq!(res.status, "broadcasted");
     sent.assert_async().await;
 }
+
+const DEX_BSC: &str = include_str!("fixtures/dexscreener_bsc_hns.json");
+const GECKO_HNS: &str = include_str!("fixtures/coingecko_hns.json");
+
+/// DexScreener answering `bsc_status` for Rosen's BNB Chain token and `[]`
+/// for its Ethereum one, and CoinGecko giving HNS's price.
+async fn price_stand(bsc_status: usize) -> (mockito::ServerGuard, mockito::ServerGuard) {
+    let mut dex = mockito::Server::new_async().await;
+    let mut gecko = mockito::Server::new_async().await;
+    dex.mock("GET", mockito::Matcher::Regex("^/tokens/v1/bsc/".into()))
+        .with_status(bsc_status)
+        .with_body(DEX_BSC)
+        .create_async()
+        .await;
+    dex.mock(
+        "GET",
+        mockito::Matcher::Regex("^/tokens/v1/ethereum/".into()),
+    )
+    .with_body("[]")
+    .create_async()
+    .await;
+    gecko
+        .mock("GET", "/api/v3/simple/price")
+        .match_query(mockito::Matcher::Any)
+        .with_body(GECKO_HNS)
+        .create_async()
+        .await;
+    crate::providers::dex_prices::set_test_bases(&dex.url(), &gecko.url());
+    (dex, gecko)
+}
+
+/// A mainnet wallet whose node is at `blocks` of `headers`.
+async fn markets_app(
+    node: &mut mockito::ServerGuard,
+    blocks: u32,
+    headers: u32,
+) -> tauri::App<tauri::test::MockRuntime> {
+    node.mock("POST", "/")
+        .match_body(mockito::Matcher::Regex("getblockchaininfo".into()))
+        .with_body(format!(
+            r#"{{"result":{{"chain":"main","blocks":{blocks},"headers":{headers},"verificationprogress":1}},"error":null,"id":1}}"#
+        ))
+        .create_async()
+        .await;
+    app_with(seeded_conn(&node.url(), 50_000_000_000))
+}
+
+#[tokio::test]
+async fn rosen_markets_gives_each_chains_fees_and_market() {
+    use crate::noncustodial::rosen::Target;
+    let mut node = mockito::Server::new_async().await;
+    let app = markets_app(&mut node, 358_700, 358_700).await;
+    let page = rosen_box_page(9_531_434_672);
+    let _rosen = rosen_stand(&page).await;
+    let _prices = price_stand(200).await;
+
+    let m = crate::commands::rosen::rosen_markets(app.state())
+        .await
+        .expect("markets");
+    assert_eq!(m.fee_error, None);
+    assert_eq!(m.hns_usd, Some(0.00104916));
+    let order: Vec<Target> = m.chains.iter().map(|c| c.target).collect();
+    assert_eq!(
+        order,
+        [
+            Target::Ergo,
+            Target::Cardano,
+            Target::Ethereum,
+            Target::Binance
+        ]
+    );
+    let box_page: serde_json::Value = serde_json::from_str(&page).unwrap();
+    let fee_box = crate::providers::rosen::select_fee_box(&box_page).unwrap();
+    let events: serde_json::Value = serde_json::from_str(ROSEN_EVENTS).unwrap();
+    for c in &m.chains {
+        let q = crate::providers::rosen::quote_for_lock(&fee_box, &events, c.target, 358_700, 0)
+            .unwrap();
+        assert_eq!(c.network_fee, Some(q.network_fee), "{:?}", c.target);
+        assert_eq!(c.bridge_fee, Some(q.bridge_fee), "{:?}", c.target);
+        assert_eq!(c.minimum, Some(q.minimum), "{:?}", c.target);
+        assert!(c.ratio_bp.is_some());
+    }
+    let bnb = &m.chains[3];
+    assert_eq!(bnb.market.as_ref().unwrap().price_usd, 0.001422);
+    assert_eq!(bnb.market_error, None);
+    let eth = &m.chains[2];
+    assert_eq!(
+        (eth.market.as_ref(), eth.market_error.as_ref()),
+        (None, None)
+    );
+    let ergo = &m.chains[0];
+    assert_eq!(
+        (ergo.market.as_ref(), ergo.market_error.as_ref()),
+        (None, None)
+    );
+}
+
+#[tokio::test]
+async fn rosen_markets_keeps_prices_when_the_fees_do_not_read() {
+    let mut node = mockito::Server::new_async().await;
+    let app = markets_app(&mut node, 358_700, 358_700).await;
+    let down = mockito::Server::new_async().await;
+    crate::providers::rosen::set_test_bases(&down.url(), &down.url());
+    let _prices = price_stand(200).await;
+
+    let m = crate::commands::rosen::rosen_markets(app.state())
+        .await
+        .expect("markets");
+    assert!(m.fee_error.is_some());
+    assert!(m
+        .chains
+        .iter()
+        .all(|c| c.network_fee.is_none() && c.minimum.is_none()));
+    assert_eq!(m.chains[3].market.as_ref().unwrap().price_usd, 0.001422);
+    assert_eq!(m.hns_usd, Some(0.00104916));
+}
+
+#[tokio::test]
+async fn rosen_markets_says_which_price_failed_and_keeps_the_fees() {
+    let mut node = mockito::Server::new_async().await;
+    let app = markets_app(&mut node, 358_700, 358_700).await;
+    let _rosen = rosen_stand(&rosen_box_page(9_531_434_672)).await;
+    let _prices = price_stand(500).await;
+
+    let m = crate::commands::rosen::rosen_markets(app.state())
+        .await
+        .expect("markets");
+    let bnb = &m.chains[3];
+    assert!(bnb.market.is_none());
+    assert!(bnb.market_error.as_deref().unwrap().contains("DEX price"));
+    assert!(bnb.network_fee.is_some());
+    assert_eq!(m.fee_error, None);
+}
+
+#[tokio::test]
+async fn rosen_markets_gives_the_quotes_refusal_when_the_node_is_behind() {
+    let mut node = mockito::Server::new_async().await;
+    let app = markets_app(&mut node, 358_000, 358_700).await;
+    let _rosen = rosen_stand(&rosen_box_page(9_531_434_672)).await;
+    let _prices = price_stand(200).await;
+
+    let refusal =
+        crate::commands::rosen::rosen_bridge_quote(app.state(), "ethereum".into(), 20_000_000_000)
+            .await
+            .unwrap_err()
+            .to_string();
+    let m = crate::commands::rosen::rosen_markets(app.state())
+        .await
+        .expect("markets");
+    assert_eq!(m.fee_error.as_deref(), Some(refusal.as_str()));
+    assert!(m.chains.iter().all(|c| c.minimum.is_none()));
+    assert_eq!(m.chains[3].market.as_ref().unwrap().price_usd, 0.001422);
+}
