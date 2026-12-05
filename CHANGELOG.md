@@ -21,6 +21,21 @@
 
 ### Added
 - **Bridge HNS.** The Exchange page has a **Bridge HNS** card that sends HNS to Ergo, Ethereum, BNB Chain or Cardano through the Rosen Bridge. The fee is read live from the Ergo explorer and Rosen, any failed read refuses, and the minimum is (bridge fee + network fee) plus 5%. Only mainnet recovery-phrase wallets can bridge, Send refuses Rosen's lock addresses, and Rosen has no refund. See the user manual and SECURITY.md.
+- **A sync time-left estimate for the own node.** While the node syncs, Settings → Node shows "Syncing · 41% · ~59 min left (estimate)", worked out from how far the node got in the last minutes; it disappears when the node stands still or reaches the tip.
+- **The own node starts again when it exits on its own.** A node that Namehold started and that quits without being asked to (a crash, a dropped disk) is started again, at most 3 times in 30 minutes; after that it is left to the user. A node stopped with Stop stays stopped.
+
+### Changed
+- **The first mainnet node start checks the disk.** With less than about 150 GB free on the node's data folder the start is refused with "The mainnet node needs about 150 GB free and this disk has N GB. Choose a folder on a larger disk in Settings → Node data directory." instead of failing halfway through the sync.
+- **The node's real cost is stated.** Onboarding, Settings, the Exchange banners and the docs now say a full node takes about 125 GB and a day or more for the first sync; they said about 15 GB before.
+
+### Fixed
+- **A node start refused in the background now shows in Settings.** When the automatic start at launch or a restart was refused, Settings showed nothing; it now shows the reason until a start succeeds.
+
+### Security
+- **react-router updated to 7.18.7**, past advisories GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj, GHSA-x8j4-g9rr-8j87, GHSA-mjj8-rxh9-q8f5, GHSA-7m2v-44vx-v55w and GHSA-8wpx-2pj4-ggvx.
+
+### CI / tooling
+- CI takes `taiki-e/install-action` 2.90.7 (was 2.90.4).
 
 ## [0.8.2] - 2026-11-30
 
