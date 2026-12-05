@@ -19,6 +19,7 @@ vi.mock("../../lib/openExternal", async (orig) => ({
 }));
 
 import ExchangePage from "../exchange/ExchangePage";
+import { BRIDGE_WALLET_ONLY } from "../exchange/BridgeCard";
 import { useUiStore } from "../../stores/ui";
 import {
   EXCHANGE_NOT_ENABLED,
@@ -197,6 +198,17 @@ describe("Exchange page: header and gate (R17)", () => {
     renderPage();
     expect(await screen.findByTestId("exchange-enable")).toBeDisabled();
     expect(refusalOf("exchange-enable")).toBe(REFUSAL);
+  });
+});
+
+describe("Exchange page: Bridge HNS card", () => {
+  it("shows the bridge with its own refusal, not the exchange's gate", async () => {
+    mock({ overview: makeOverview({ available: false, refusal: "No node.", enabled: true }) });
+    renderPage();
+    const bridge = await screen.findByTestId("exchange-bridge");
+    expect(screen.getByText("Bridge HNS")).toBeInTheDocument();
+    // The mocked wallet is a regtest one: the card refuses it for that reason.
+    await waitFor(() => expect(bridge).toHaveAttribute("data-refusal", BRIDGE_WALLET_ONLY));
   });
 });
 
