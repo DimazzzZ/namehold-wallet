@@ -402,6 +402,7 @@ const MARKETS = {
   chains: [
     {
       target: "ergo",
+      tracked: false,
       networkFee: 40_057_961,
       bridgeFee: 9_531_434_672,
       ratioBp: 0,
@@ -411,6 +412,7 @@ const MARKETS = {
     },
     {
       target: "cardano",
+      tracked: false,
       networkFee: 558_050_250,
       bridgeFee: 9_531_434_672,
       ratioBp: 0,
@@ -420,6 +422,7 @@ const MARKETS = {
     },
     {
       target: "ethereum",
+      tracked: true,
       networkFee: 7_140_145,
       bridgeFee: 9_531_434_672,
       ratioBp: 0,
@@ -429,6 +432,7 @@ const MARKETS = {
     },
     {
       target: "binance",
+      tracked: true,
       networkFee: 10_519_654,
       bridgeFee: 9_531_434_672,
       ratioBp: 0,
@@ -469,7 +473,8 @@ describe("Exchange: the Bridge HNS card", () => {
     expect(bnb).toHaveTextContent("+36% vs HNS · pool $1.1k");
     expect(bnb).toHaveTextContent("10.52 HNS");
     expect(bnb).toHaveTextContent("10,020 HNS");
-    expect(rowOf("Ergo")).toHaveTextContent("No DEX price found");
+    expect(rowOf("Ergo")).toHaveTextContent("Price not tracked");
+    expect(rowOf("Ethereum")).toHaveTextContent("No DEX price found");
     expect(rowOf("Cardano")).toHaveTextContent("558.05 HNS");
     expect(screen.getByText(/^Bridge fee: 9,531.43 HNS\.$/)).toBeInTheDocument();
     expect(screen.getByText(/HNS: \$0\.00105 \(CoinGecko\)/)).toBeInTheDocument();
@@ -555,6 +560,21 @@ describe("Exchange: the Bridge HNS card", () => {
     profile = { id: "p1" };
     await queryClient.invalidateQueries({ queryKey: ["wallet"] });
     await waitFor(() => expect(calls("rosen_markets").length).toBeGreaterThan(before));
+  });
+
+  it("lists the bridge fee per chain when chains differ", async () => {
+    const chains = MARKETS.chains.map((c) =>
+      c.target === "cardano" ? { ...c, bridgeFee: 12_000_000_000 } : c,
+    );
+    invokeMock.mockImplementation(
+      walletRoute({}, { rosen_markets: () => ({ ...MARKETS, chains }) }),
+    );
+    render(<BridgeCard />, { wrapper: wrapper() });
+    expect(
+      await screen.findByText(
+        "Bridge fee: Ergo 9,531.43 HNS, Cardano 12,000 HNS, Ethereum 9,531.43 HNS, BNB Chain 9,531.43 HNS.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("names the ratio when the bridge fee has one", async () => {

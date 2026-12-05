@@ -94,6 +94,8 @@ export interface BridgeMarket {
  */
 export interface BridgeChainMarket {
   target: BridgeTarget;
+  /** False for a chain whose price is never looked up. */
+  tracked: boolean;
   networkFee: number | null;
   bridgeFee: number | null;
   ratioBp: number | null;

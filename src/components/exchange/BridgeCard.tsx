@@ -43,6 +43,7 @@ const hnsWhole = (doos: number): string =>
 function MarketCell({ chain, hnsUsd }: { chain: BridgeChainMarket; hnsUsd: number | null }) {
   const m = chain.market;
   if (chain.marketError) return <span className="text-gray-500">Price not read</span>;
+  if (!chain.tracked) return <span className="text-gray-500">Price not tracked</span>;
   if (!m) return <span className="text-gray-500">No DEX price found</span>;
   // The backend builds this link; anything else is not opened.
   const linkable = m.pairUrl.startsWith("https://dexscreener.com/");
@@ -88,6 +89,10 @@ export function BridgeCard() {
 
   const m = markets.data;
   const flat = m?.chains.find((c) => c.bridgeFee != null);
+  // One line when every chain has the same bridge fee, else one entry per chain.
+  const sameFee = m?.chains.every(
+    (c) => c.bridgeFee === flat?.bridgeFee && c.ratioBp === flat?.ratioBp,
+  );
 
   return (
     <Card
@@ -154,7 +159,19 @@ export function BridgeCard() {
                 Fees not read: {mapError(m.feeError)}
               </p>
             )}
-            {flat?.bridgeFee != null && (
+            {flat?.bridgeFee != null && !sameFee && (
+              <p className="text-gray-600">
+                Bridge fee:{" "}
+                {m.chains
+                  .map(
+                    (c) =>
+                      `${bridgeChainLabel(c.target)} ${c.bridgeFee == null ? "not read" : `${formatHnsShort(c.bridgeFee)} HNS`}`,
+                  )
+                  .join(", ")}
+                .
+              </p>
+            )}
+            {flat?.bridgeFee != null && sameFee && (
               <p className="text-gray-600">
                 Bridge fee: {formatHnsShort(flat.bridgeFee)} HNS
                 {flat.ratioBp

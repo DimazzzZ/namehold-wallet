@@ -1636,6 +1636,7 @@ const handlers: Record<string, Handler> = {
     chains: [
       {
         target: "ergo",
+        tracked: false,
         networkFee: 40_057_961,
         bridgeFee: 9_531_434_672,
         ratioBp: 0,
@@ -1645,6 +1646,7 @@ const handlers: Record<string, Handler> = {
       },
       {
         target: "cardano",
+        tracked: false,
         networkFee: 558_050_250,
         bridgeFee: 9_531_434_672,
         ratioBp: 0,
@@ -1654,6 +1656,7 @@ const handlers: Record<string, Handler> = {
       },
       {
         target: "ethereum",
+        tracked: true,
         networkFee: 7_140_145,
         bridgeFee: 9_531_434_672,
         ratioBp: 0,
@@ -1663,6 +1666,7 @@ const handlers: Record<string, Handler> = {
       },
       {
         target: "binance",
+        tracked: true,
         networkFee: 10_519_654,
         bridgeFee: 9_531_434_672,
         ratioBp: 0,

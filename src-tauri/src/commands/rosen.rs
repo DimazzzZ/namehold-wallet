@@ -155,11 +155,13 @@ const MARKET_CHAINS: [Target; 4] = [
 
 /// One chain on the bridge card: its fees at amount 0 (`None` when the fees
 /// did not read, see [`RosenMarkets::fee_error`]) and where its wrapped HNS
-/// trades (`market: None` with no `market_error`: no DEX price found).
+/// trades. `tracked` is false for a chain whose price is never looked up;
+/// a tracked chain with `market: None` and no `market_error` has no pair.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChainMarket {
     pub target: Target,
+    pub tracked: bool,
     pub network_fee: Option<u64>,
     pub bridge_fee: Option<u64>,
     pub ratio_bp: Option<u64>,
@@ -225,6 +227,7 @@ pub async fn rosen_markets(state: State<'_, AppState>) -> Result<RosenMarkets, A
             };
             ChainMarket {
                 target,
+                tracked: crate::providers::dex_prices::dex_token(target).is_some(),
                 network_fee: fee.map(|(q, _)| q.network_fee),
                 bridge_fee: fee.map(|(q, _)| q.bridge_fee),
                 ratio_bp: fee.map(|(_, r)| *r),

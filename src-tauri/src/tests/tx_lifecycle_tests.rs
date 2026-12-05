@@ -4591,3 +4591,67 @@ async fn rosen_markets_gives_the_quotes_refusal_when_the_node_is_behind() {
     assert!(m.chains.iter().all(|c| c.minimum.is_none()));
     assert_eq!(m.chains[3].market.as_ref().unwrap().price_usd, 0.001422);
 }
+
+#[tokio::test]
+async fn rosen_markets_on_a_wallet_that_cannot_bridge_keeps_prices_and_asks_rosen_nothing() {
+    for (column, value, refusal) in [
+        (
+            "kind",
+            "ledger_hardware",
+            "Bridging works only from a recovery-phrase wallet for now.",
+        ),
+        ("watch_only", "1", "active profile is watch-only"),
+    ] {
+        let mut node = mockito::Server::new_async().await;
+        let app = markets_app(&mut node, 358_700, 358_700).await;
+        {
+            let state = app.state::<crate::AppState>();
+            let db = state.db.lock().unwrap();
+            db.execute(
+                &format!("UPDATE wallet_profiles SET {column} = ?1"),
+                [value],
+            )
+            .unwrap();
+        }
+        let mut rosen = mockito::Server::new_async().await;
+        let untouched = rosen
+            .mock("GET", mockito::Matcher::Any)
+            .expect(0)
+            .create_async()
+            .await;
+        crate::providers::rosen::set_test_bases(&rosen.url(), &rosen.url());
+        let _prices = price_stand(200).await;
+
+        let m = crate::commands::rosen::rosen_markets(app.state())
+            .await
+            .expect("markets");
+        let fee_error = m.fee_error.unwrap_or_default();
+        assert!(fee_error.contains(refusal), "{column}: {fee_error}");
+        assert!(m.chains.iter().all(|c| c.minimum.is_none()));
+        assert_eq!(m.chains[3].market.as_ref().unwrap().price_usd, 0.001422);
+        assert_eq!(m.hns_usd, Some(0.00104916));
+        untouched.assert_async().await;
+    }
+}
+
+#[tokio::test]
+async fn rosen_markets_says_which_chains_have_a_tracked_price() {
+    use crate::noncustodial::rosen::Target;
+    let mut node = mockito::Server::new_async().await;
+    let app = markets_app(&mut node, 358_700, 358_700).await;
+    let _rosen = rosen_stand(&rosen_box_page(9_531_434_672)).await;
+    let _prices = price_stand(200).await;
+    let m = crate::commands::rosen::rosen_markets(app.state())
+        .await
+        .expect("markets");
+    let tracked: Vec<(Target, bool)> = m.chains.iter().map(|c| (c.target, c.tracked)).collect();
+    assert_eq!(
+        tracked,
+        [
+            (Target::Ergo, false),
+            (Target::Cardano, false),
+            (Target::Ethereum, true),
+            (Target::Binance, true)
+        ]
+    );
+}

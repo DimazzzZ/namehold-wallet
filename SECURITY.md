@@ -320,7 +320,7 @@ Bridge HNS sends HNS to Rosen's lock address with a payload that names the desti
 
 **Trust:** The Exchange page's bridge card and the bridge dialog show what wrapped HNS trades at on other chains (`api.dexscreener.com`) and what HNS trades at (`api.coingecko.com`, `providers/dex_prices.rs`). Prices are read only for Rosen's own tokens, pinned in the code from Rosen's token map: a search by name finds unrelated "HNS" tokens. The pool link is built from the pair's checked address, never taken from the answer. A price never reaches a transaction, and a failed read shows "not read", never zero.
 
-**Cost:** A wrong price can make a bridge look more or less worth it than it is. Opening the Exchange page tells DexScreener and CoinGecko the user's IP address.
+**Cost:** A wrong price can make a bridge look more or less worth it than it is. Opening the Exchange page tells DexScreener and CoinGecko the user's IP address. On a mainnet recovery-phrase wallet it also reads the fees from `app.rosen.tech` and `api.ergoplatform.com`, which before were read only when the bridge dialog quoted.
 
 ### Failing closed
 
