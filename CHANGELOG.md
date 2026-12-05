@@ -20,7 +20,7 @@
 ## [Unreleased]
 
 ### Added
-- **Bridge HNS.** The wallet page has a **Bridge HNS** button that sends HNS to Ergo, Ethereum, BNB Chain or Cardano through the Rosen Bridge. The fee is read live from the Ergo explorer and Rosen, any failed read refuses, and the minimum is (bridge fee + network fee) plus 5%. Only mainnet recovery-phrase wallets can bridge, Send refuses Rosen's lock addresses, and Rosen has no refund. See the user manual and SECURITY.md.
+- **Bridge HNS.** The Exchange page has a **Bridge HNS** card that sends HNS to Ergo, Ethereum, BNB Chain or Cardano through the Rosen Bridge. The fee is read live from the Ergo explorer and Rosen, any failed read refuses, and the minimum is (bridge fee + network fee) plus 5%. Only mainnet recovery-phrase wallets can bridge, Send refuses Rosen's lock addresses, and Rosen has no refund. See the user manual and SECURITY.md.
 
 ## [0.8.2] - 2026-11-30
 

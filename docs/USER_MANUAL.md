@@ -569,7 +569,7 @@ Bridge HNS sends HNS to Ergo, Ethereum, BNB Chain or Cardano through the Rosen B
 
 **How to bridge:**
 
-1. On the wallet page, press **Bridge HNS**.
+1. On the **Exchange** page, press **Bridge…** in the **Bridge HNS** card. It works without turning the exchange on.
 2. Choose the chain and type your address on it. Namehold checks that it is a mainnet address of that chain and refuses one that is not.
 3. Type the amount. The dialog shows the bridge fee, the network fee and what you will receive. If Rosen may charge more (a fee change is scheduled, or Rosen recently charged more), the dialog says up to how much. The minimum is those highest fees plus 5%, rounded up. Below the minimum it refuses.
 4. Confirm in the secure window. The rows show the chain, the address, the fees and the amount locked.
@@ -580,7 +580,7 @@ Bridge HNS sends HNS to Ergo, Ethereum, BNB Chain or Cardano through the Rosen B
 - Fees are read live from the Ergo explorer and from Rosen. If any read fails, the bridge refuses instead of guessing. They are read again before you sign and before the bridge is sent: if Rosen's fee changed since you built the bridge, Namehold refuses and asks you to build it again. Rosen can raise its fee before its guards process your transfer, and then you pay more than the dialog showed. There is no refund: HNS locked with too small an amount stays in the lock.
 - Each bridge transaction carries 1 to 4 extra outputs of about 0.001 HNS each. They are Rosen's data. Nobody holds a key for them, so they cannot be spent in practice.
 - **Speed up** does not work on a bridge transaction.
-- Sending HNS to Rosen's lock address from the Send form is refused. Use Bridge HNS.
+- Sending HNS to Rosen's lock address from the Send form is refused. Use Bridge HNS on the Exchange page.
 - To bring it back to HNS, bridge it on the other chain with that chain's wallet.
 
 ---

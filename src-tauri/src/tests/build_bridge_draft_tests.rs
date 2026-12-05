@@ -416,7 +416,7 @@ fn the_bridge_draft_signs_on_the_generic_plan_path() {
 #[test]
 fn send_refuses_both_rosen_lock_addresses() {
     let msg = "This is Rosen Bridge's address. A plain send there cannot be bridged and would \
-               likely be lost. Use Bridge HNS.";
+               likely be lost. Use Bridge HNS on the Exchange page.";
     for addr in [
         LOCK_ADDRESS.to_string(),
         STAGING_LOCK_ADDRESS.to_string(),

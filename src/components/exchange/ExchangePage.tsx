@@ -11,6 +11,7 @@ import { OrderBook } from "./OrderBook";
 import { MyOffers } from "./MyOffers";
 import { MyTrades } from "./MyTrades";
 import { BtcAccountCard, BtcWithdrawDialog } from "./BtcAccountCard";
+import { BridgeCard } from "./BridgeCard";
 import { TakeOfferDialog } from "./TakeOfferDialog";
 import { CreateOfferDialog } from "./CreateOfferDialog";
 import type { TradeLimits } from "../../lib/exchangeAmount";
@@ -235,7 +236,7 @@ export default function ExchangePage() {
               />
             )}
           </div>
-          <div className="w-full flex-[1_1_300px] lg:max-w-sm">
+          <div className="w-full flex-[1_1_300px] space-y-4 lg:max-w-sm">
             <BtcAccountCard
               enabled={enabled}
               balance={balanceQ.data}
@@ -244,6 +245,7 @@ export default function ExchangePage() {
               refusal={actionRefusal}
               onWithdraw={() => setWithdrawingBtc(true)}
             />
+            <BridgeCard />
           </div>
         </div>
       </div>

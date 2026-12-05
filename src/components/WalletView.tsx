@@ -1,4 +1,4 @@
-import { ArrowLeftRight, ArrowRight, QrCode, RefreshCw, Send, TriangleAlert } from "lucide-react";
+import { ArrowRight, QrCode, RefreshCw, Send, TriangleAlert } from "lucide-react";
 import { Icon } from "./ui/Icon";
 import { isSignerUnlockedFor } from "../lib/signer";
 import { useState, useEffect, useRef } from "react";
@@ -35,7 +35,6 @@ import { BatchConfirmModal } from "./BatchConfirmModal";
 import { ProgressLine } from "./names/NameBatchBar";
 import { NeedsYouCard } from "./NeedsYouCard";
 import { ReceiveDialog } from "./ReceiveDialog";
-import { BridgeDialog } from "./BridgeDialog";
 import { AddWalletForm } from "./AddWalletForm";
 import { UnlockButton } from "./UnlockButton";
 import { YourNamesCard } from "./YourNamesCard";
@@ -100,7 +99,6 @@ export function WalletView() {
   const [draft, setDraft] = useState<TxDraftSummary | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [receiveOpen, setReceiveOpen] = useState(false);
-  const [bridgeOpen, setBridgeOpen] = useState(false);
   // A failed sign/broadcast must NOT look like success: we surface it as a
   // persistent in-dialog error (not just a transient toast) and keep the dialog
   // open so the user can see exactly what happened before deciding to retry.
@@ -122,9 +120,6 @@ export function WalletView() {
   // phrase here, though it also reports no passphrase.
   const lacksPassphrase =
     profile?.network === "mainnet" && !profile.hasPassphrase && !isLedger && !isWatchOnly;
-  // Rosen bridges mainnet HNS, and only from a recovery-phrase wallet (the
-  // backend refuses the rest).
-  const canBridge = profile?.kind === "mnemonic_hot" && profile.network === "mainnet";
   // Renew all in Needs you: the same series, confirmation and send as Names.
   const batch = useNameBatchActions({ profile, capsByName, unlocked });
   const renewable = needsYou.items
@@ -549,19 +544,6 @@ export function WalletView() {
               </Button>
             </Tooltip>
           )}
-          {canBridge && (
-            <Tooltip content={!canWrite ? sendBlockedReason : undefined}>
-              <Button
-                variant="secondary"
-                onClick={() => setBridgeOpen(true)}
-                disabled={!canWrite || spendable === 0}
-                data-testid="wallet-bridge"
-                className="inline-flex items-center gap-1.5"
-              >
-                <Icon icon={ArrowLeftRight} size={14} /> Bridge HNS
-              </Button>
-            </Tooltip>
-          )}
           <Button
             variant="secondary"
             onClick={() => setReceiveOpen(true)}
@@ -701,15 +683,6 @@ export function WalletView() {
       <RecentActivityCard onNameClick={(name) => openNamePage(name)} />
 
       <ReceiveDialog open={receiveOpen} onClose={() => setReceiveOpen(false)} profile={profile} />
-
-      {bridgeOpen && (
-        <BridgeDialog
-          onClose={() => setBridgeOpen(false)}
-          profileId={profile.id}
-          unlocked={unlocked}
-          spendable={spendable}
-        />
-      )}
 
       {/* Send dialog: form → preview → confirm */}
       <Dialog open={sendOpen} onClose={resetSend} title="Send HNS">

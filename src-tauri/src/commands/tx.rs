@@ -856,7 +856,7 @@ pub(crate) fn refuse_send_to_rosen_lock(to_address: &str) -> Result<(), AppError
     if crate::noncustodial::rosen::is_rosen_lock(to_address) {
         return Err(AppError::InvalidInput(
             "This is Rosen Bridge's address. A plain send there cannot be bridged and would \
-             likely be lost. Use Bridge HNS."
+             likely be lost. Use Bridge HNS on the Exchange page."
                 .into(),
         ));
     }

@@ -6,8 +6,9 @@ import { MemoryRouter } from "react-router-dom";
 import type { ReactNode } from "react";
 
 // Bridge HNS: the quote the user reads before locking HNS with no refund, the
-// draft's fate (sent through useDraftRunner, abandoned on Cancel), the button's
-// gate on the Wallet page, and Send's inline refusal of Rosen's lock address.
+// draft's fate (sent through useDraftRunner, abandoned on Cancel), the Bridge
+// HNS card's gate on the Exchange page, and Send's inline refusal of Rosen's
+// lock address.
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
@@ -21,13 +22,14 @@ vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
 
 import { BridgeDialog } from "../BridgeDialog";
 import { WalletView } from "../WalletView";
+import { BridgeCard, BRIDGE_NO_COINS, BRIDGE_WALLET_ONLY } from "../exchange/BridgeCard";
 
 const HNS = 1_000_000;
 const ETH_ADDRESS = "0x52908400098527886E0F7030069857D2E4169EE7";
 const LOCK = "hs1qp5ql5wjkq0wtxnhxugurnxjzwm2l8fnzfsc59e";
 const NODE_TXID = "ab".repeat(32);
 const LOCK_REFUSAL =
-  "This is Rosen Bridge's address. A plain send there cannot be bridged and would likely be lost. Use Bridge HNS.";
+  "This is Rosen Bridge's address. A plain send there cannot be bridged and would likely be lost. Use Bridge HNS on the Exchange page.";
 
 type Handler = (args: Record<string, unknown>) => unknown;
 
@@ -354,11 +356,11 @@ function walletRoute(profile: Record<string, unknown>, extra: Record<string, Han
   });
 }
 
-describe("WalletView: Bridge HNS", () => {
-  it("shows Bridge HNS for a mainnet recovery-phrase wallet and opens the dialog", async () => {
+describe("Exchange: the Bridge HNS card", () => {
+  it("opens the bridge from a mainnet recovery-phrase wallet", async () => {
     invokeMock.mockImplementation(walletRoute({}));
-    render(<WalletView />, { wrapper: wrapper() });
-    const button = await screen.findByTestId("wallet-bridge");
+    render(<BridgeCard />, { wrapper: wrapper() });
+    const button = await screen.findByTestId("exchange-bridge");
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
     expect(await screen.findByLabelText("To chain")).toBeInTheDocument();
@@ -368,14 +370,15 @@ describe("WalletView: Bridge HNS", () => {
     ["a regtest wallet", { network: "regtest" }],
     ["a Ledger wallet", { kind: "ledger_hardware" }],
     ["a watch-only wallet", { kind: "watch_only_xpub", watchOnly: true }],
-  ])("hides Bridge HNS for %s", async (_, profile) => {
+  ])("refuses %s and says why", async (_, profile) => {
     invokeMock.mockImplementation(walletRoute(profile));
-    render(<WalletView />, { wrapper: wrapper() });
-    await screen.findByTestId("receive-open");
-    expect(screen.queryByTestId("wallet-bridge")).toBeNull();
+    render(<BridgeCard />, { wrapper: wrapper() });
+    const button = await screen.findByTestId("exchange-bridge");
+    await waitFor(() => expect(button).toHaveAttribute("data-refusal", BRIDGE_WALLET_ONLY));
+    expect(button).toBeDisabled();
   });
 
-  it("disables Bridge HNS like Send while the wallet cannot write", async () => {
+  it("refuses like Send while the wallet cannot write", async () => {
     invokeMock.mockImplementation(
       walletRoute(
         {},
@@ -389,8 +392,40 @@ describe("WalletView: Bridge HNS", () => {
         },
       ),
     );
+    render(<BridgeCard />, { wrapper: wrapper() });
+    const button = await screen.findByTestId("exchange-bridge");
+    await waitFor(() => expect(button).toHaveAttribute("data-refusal", "Unlock to send."));
+    expect(button).toBeDisabled();
+  });
+
+  it("refuses a wallet with no spendable HNS", async () => {
+    invokeMock.mockImplementation(
+      walletRoute(
+        {},
+        {
+          get_wallet_balances: () => ({
+            liquidDoos: 0,
+            nameControlDoos: 0,
+            nameLockupDoos: 0,
+            immatureDoos: 0,
+            immatureInBlocks: null,
+            totalDoos: 0,
+          }),
+        },
+      ),
+    );
+    render(<BridgeCard />, { wrapper: wrapper() });
+    const button = await screen.findByTestId("exchange-bridge");
+    await waitFor(() => expect(button).toHaveAttribute("data-refusal", BRIDGE_NO_COINS));
+  });
+});
+
+describe("WalletView: Send and Rosen", () => {
+  it("has no Bridge HNS button: the bridge lives on the Exchange page", async () => {
+    invokeMock.mockImplementation(walletRoute({}));
     render(<WalletView />, { wrapper: wrapper() });
-    expect(await screen.findByTestId("wallet-bridge")).toBeDisabled();
+    await screen.findByTestId("wallet-send");
+    expect(screen.queryByText(/Bridge HNS/)).toBeNull();
   });
 
   it("Send to Rosen's lock address shows the backend's refusal inline", async () => {
