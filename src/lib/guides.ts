@@ -1,0 +1,59 @@
+/**
+ * Task guides shown on the Help page. Each is a Markdown file in
+ * `docs/guides/`, so it also reads on GitHub.
+ */
+
+export interface Guide {
+  slug: string;
+  title: string;
+  summary: string;
+  /** The Markdown after the title. */
+  body: string;
+}
+
+/** Help page order. */
+const ORDER = [
+  "sell-hns-on-another-chain",
+  "get-a-name-at-auction",
+  "buy-a-listed-name",
+  "sell-a-name",
+  "trade-hns-for-btc",
+];
+
+const FILES = import.meta.glob<string>("../../docs/guides/*.md", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+function parse(slug: string, text: string): Guide {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const at = lines.findIndex((l) => l.startsWith("# "));
+  const title = at >= 0 ? lines[at]!.slice(2).trim() : slug;
+  const body = lines
+    .slice(at + 1)
+    .join("\n")
+    .trim();
+  const summary = body.split(/\n\s*\n/)[0]?.trim() ?? "";
+  return { slug, title, summary, body };
+}
+
+export const GUIDES: Guide[] = ORDER.flatMap((slug) => {
+  const text = FILES[`../../docs/guides/${slug}.md`];
+  return text == null ? [] : [parse(slug, text)];
+});
+
+export const guideBySlug = (slug: string): Guide | undefined => GUIDES.find((g) => g.slug === slug);
+
+export const guidePath = (slug: string): string => `/help/${slug}`;
+
+export type LinkTarget =
+  { kind: "app"; to: string } | { kind: "external"; url: string } | { kind: "none" };
+
+/** Where a guide link goes: an app screen, a web page, or nowhere. */
+export function linkTarget(href: string | undefined): LinkTarget {
+  if (!href) return { kind: "none" };
+  if (href.startsWith("/") && !href.startsWith("//")) return { kind: "app", to: href };
+  if (href.startsWith("https://")) return { kind: "external", url: href };
+  return { kind: "none" };
+}

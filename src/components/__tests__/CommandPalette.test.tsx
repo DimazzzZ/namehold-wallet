@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClientProvider, QueryClient } from "@tanstack/react-query";
 import { CommandPalette, fuzzyMatch, buildCommands } from "../CommandPalette";
+import { PRIMARY_ROUTES } from "../../lib/navigation";
 
 const qc = new QueryClient();
 
@@ -37,7 +38,7 @@ describe("buildCommands", () => {
   it("includes navigation commands for all PRIMARY_ROUTES", () => {
     const commands = buildCommands(() => {}, "/", true);
     const navCommands = commands.filter((c) => c.category === "Navigation");
-    expect(navCommands.length).toBe(6);
+    expect(navCommands.length).toBe(PRIMARY_ROUTES.length);
   });
 
   it("includes action commands available on the current route", () => {

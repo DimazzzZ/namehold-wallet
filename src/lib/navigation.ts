@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { ArrowLeftRight, Globe, History, Settings, Store, Wallet } from "lucide-react";
+import { ArrowLeftRight, Globe, History, LifeBuoy, Settings, Store, Wallet } from "lucide-react";
 import type { NavKey } from "../types";
 
 export type { NavKey };
@@ -14,7 +14,7 @@ export interface PrimaryRoute {
   icon: LucideIcon;
 }
 
-/** Wallet-first primary navigation; digits 1–6 follow this order. */
+/** Wallet-first primary navigation; digits 1–7 follow this order. */
 export const PRIMARY_ROUTES: PrimaryRoute[] = [
   {
     key: "wallet",
@@ -59,6 +59,13 @@ export const PRIMARY_ROUTES: PrimaryRoute[] = [
     label: "Settings",
     icon: Settings,
     description: "Connections, node, notifications, import and safety",
+  },
+  {
+    key: "help",
+    to: "/help",
+    label: "Help",
+    icon: LifeBuoy,
+    description: "Step-by-step guides: bridging, auctions, buying and selling names",
   },
 ];
 
