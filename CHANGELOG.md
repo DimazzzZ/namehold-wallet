@@ -21,6 +21,7 @@
 
 ### Added
 - **Bridge HNS.** The Exchange page has a **Bridge HNS** card that sends HNS to Ergo, Ethereum, BNB Chain or Cardano through the Rosen Bridge. The fee is read live from the Ergo explorer and Rosen, any failed read refuses, and the minimum is (bridge fee + network fee) plus 5%. Only mainnet recovery-phrase wallets can bridge, Send refuses Rosen's lock addresses, and Rosen has no refund. See the user manual and SECURITY.md.
+- **The bridge card shows why to bridge and where wrapped HNS trades.** **Bridge HNS to other chains** on the Exchange page says what the bridge is for and its three steps, two of which happen outside Namehold, and lists per chain where Rosen's wrapped HNS trades with its price against HNS and its pool size (today PancakeSwap on BNB Chain), the network fee and the minimum, with a link to the guide. The bridge dialog adds about what arrives in dollars. Prices come from DexScreener, for Rosen's own tokens only, and from CoinGecko; they are estimates and never change the transaction.
 - **A sync time-left estimate for the own node.** While the node syncs, Settings → Node shows "Syncing · 41% · ~59 min left (estimate)", worked out from how far the node got in the last minutes; it disappears when the node stands still or reaches the tip.
 - **The own node starts again when it exits on its own.** A node that Namehold started and that quits without being asked to (a crash, a dropped disk) is started again, at most 3 times in 30 minutes; after that it is left to the user. A node stopped with Stop stays stopped.
 

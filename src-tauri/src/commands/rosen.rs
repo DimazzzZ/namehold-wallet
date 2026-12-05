@@ -19,6 +19,7 @@ use crate::noncustodial::rosen::{self, Target, LOCK_ADDRESS, ROSEN_BRIDGE_ACTION
 use crate::noncustodial::send;
 use crate::noncustodial::tx::Covenant;
 use crate::noncustodial::types::{doos_to_hns_string, TxDraftSummary, TxSummary};
+use crate::providers::dex_prices::{Market, PriceClient};
 use crate::providers::rosen::{self as provider, EventStatus, Quote, RosenClient};
 use crate::AppState;
 
@@ -54,6 +55,19 @@ fn parse_target(target: &str) -> Result<Target, AppError> {
 /// force for the node's tip; the minimum covers the most the guards may
 /// charge instead ([`provider::quote_for_lock`]).
 async fn live_quote(node: &dyn NodeRpc, target: Target, amount: u64) -> Result<Quote, AppError> {
+    let inputs = live_inputs(node).await?;
+    provider::quote_for_lock(&inputs.fee_box, &inputs.events, target, inputs.tip, amount)
+}
+
+/// What every quote is computed from: the fee box, Rosen's recent events and
+/// the node's tip, read once the route is open and the node caught up.
+struct LiveInputs {
+    fee_box: serde_json::Value,
+    events: serde_json::Value,
+    tip: u32,
+}
+
+async fn live_inputs(node: &dyn NodeRpc) -> Result<LiveInputs, AppError> {
     let rosen = RosenClient::default_mainnet();
     if !provider::route_open(&rosen.assets().await?) {
         return Err(AppError::InvalidInput(ROUTE_CLOSED.into()));
@@ -62,13 +76,11 @@ async fn live_quote(node: &dyn NodeRpc, target: Target, amount: u64) -> Result<Q
     let tip = node.get_blockchain_info().await?.blocks;
     let tip = u32::try_from(tip)
         .map_err(|_| AppError::Rpc(format!("node reported an impossible height {tip}")))?;
-    provider::quote_for_lock(
-        &rosen.fee_box().await?,
-        &rosen.handshake_events().await?,
-        target,
+    Ok(LiveInputs {
+        fee_box: rosen.fee_box().await?,
+        events: rosen.handshake_events().await?,
         tip,
-        amount,
-    )
+    })
 }
 
 const FEE_CHANGED: &str =
@@ -131,6 +143,110 @@ pub async fn rosen_bridge_quote(
     let ctx = load_ctx(&state)?;
     refuse_unbridgeable(&ctx)?;
     live_quote(&ctx.node, target, amount).await
+}
+
+/// The chains in the order the bridge dialog lists them.
+const MARKET_CHAINS: [Target; 4] = [
+    Target::Ergo,
+    Target::Cardano,
+    Target::Ethereum,
+    Target::Binance,
+];
+
+/// One chain on the bridge card: its fees at amount 0 (`None` when the fees
+/// did not read, see [`RosenMarkets::fee_error`]) and where its wrapped HNS
+/// trades. `tracked` is false for a chain whose price is never looked up;
+/// a tracked chain with `market: None` and no `market_error` has no pair.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChainMarket {
+    pub target: Target,
+    pub tracked: bool,
+    pub network_fee: Option<u64>,
+    pub bridge_fee: Option<u64>,
+    pub ratio_bp: Option<u64>,
+    pub minimum: Option<u64>,
+    pub market: Option<Market>,
+    pub market_error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RosenMarkets {
+    pub chains: Vec<ChainMarket>,
+    pub fee_error: Option<String>,
+    pub hns_usd: Option<f64>,
+    pub hns_usd_error: Option<String>,
+}
+
+/// Everything the bridge card shows, each source on its own: the fees and
+/// minimums from the same live reads as a quote, and prices for display
+/// only. A price never reaches a transaction.
+#[tauri::command]
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub async fn rosen_markets(state: State<'_, AppState>) -> Result<RosenMarkets, AppError> {
+    let ctx = load_ctx(&state).and_then(|ctx| refuse_unbridgeable(&ctx).map(|()| ctx));
+    let prices = PriceClient::default_mainnet();
+    let fees = async {
+        let inputs = live_inputs(&ctx?.node).await?;
+        MARKET_CHAINS
+            .iter()
+            .map(|&t| {
+                let q =
+                    provider::quote_for_lock(&inputs.fee_box, &inputs.events, t, inputs.tip, 0)?;
+                let cfg = provider::fee_config_from_box(
+                    &inputs.fee_box,
+                    t,
+                    inputs.tip.saturating_add(1),
+                )?;
+                Ok((q, cfg.ratio_bp))
+            })
+            .collect::<Result<Vec<_>, AppError>>()
+    };
+    let markets = async {
+        let mut out = Vec::new();
+        for t in MARKET_CHAINS {
+            out.push(prices.market(t).await);
+        }
+        out
+    };
+    let (fees, markets, hns) = tokio::join!(fees, markets, prices.hns_usd());
+    let (fees, fee_error) = match fees {
+        Ok(f) => (Some(f), None),
+        Err(e) => (None, Some(e.to_string())),
+    };
+    let chains = MARKET_CHAINS
+        .iter()
+        .zip(markets)
+        .enumerate()
+        .map(|(i, (&target, market))| {
+            let fee = fees.as_ref().map(|f| &f[i]);
+            let (market, market_error) = match market {
+                Ok(m) => (m, None),
+                Err(e) => (None, Some(e.to_string())),
+            };
+            ChainMarket {
+                target,
+                tracked: crate::providers::dex_prices::dex_token(target).is_some(),
+                network_fee: fee.map(|(q, _)| q.network_fee),
+                bridge_fee: fee.map(|(q, _)| q.bridge_fee),
+                ratio_bp: fee.map(|(_, r)| *r),
+                minimum: fee.map(|(q, _)| q.minimum),
+                market,
+                market_error,
+            }
+        })
+        .collect();
+    let (hns_usd, hns_usd_error) = match hns {
+        Ok(p) => (Some(p), None),
+        Err(e) => (None, Some(e.to_string())),
+    };
+    Ok(RosenMarkets {
+        chains,
+        fee_error,
+        hns_usd,
+        hns_usd_error,
+    })
 }
 
 /// Build (not sign) a bridge of `value_doos` to `to_address` on `target`.
