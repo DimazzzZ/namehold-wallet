@@ -14,6 +14,7 @@ use crate::db::queries::{self, RosenBridgeRow, TxDraftRow};
 use crate::error::AppError;
 use crate::noncustodial::actions::{self, DraftPlan, PrimaryOutput};
 use crate::noncustodial::network::Network;
+use crate::noncustodial::node_rpc::NodeRpc;
 use crate::noncustodial::rosen::{self, Target, LOCK_ADDRESS, ROSEN_BRIDGE_ACTION};
 use crate::noncustodial::send;
 use crate::noncustodial::tx::Covenant;
@@ -52,13 +53,13 @@ fn parse_target(target: &str) -> Result<Target, AppError> {
 /// the pinned lock and the node caught up. The payload declares the config in
 /// force for the node's tip; the minimum covers the most the guards may
 /// charge instead ([`provider::quote_for_lock`]).
-async fn live_quote(ctx: &Ctx, target: Target, amount: u64) -> Result<Quote, AppError> {
+async fn live_quote(node: &dyn NodeRpc, target: Target, amount: u64) -> Result<Quote, AppError> {
     let rosen = RosenClient::default_mainnet();
     if !provider::route_open(&rosen.assets().await?) {
         return Err(AppError::InvalidInput(ROUTE_CLOSED.into()));
     }
-    draft_ctx::refuse_behind_chain(&ctx.node).await?;
-    let tip = ctx.node.get_blockchain_info().await?.blocks;
+    draft_ctx::refuse_behind_chain(node).await?;
+    let tip = node.get_blockchain_info().await?.blocks;
     let tip = u32::try_from(tip)
         .map_err(|_| AppError::Rpc(format!("node reported an impossible height {tip}")))?;
     provider::quote_for_lock(
@@ -68,6 +69,47 @@ async fn live_quote(ctx: &Ctx, target: Target, amount: u64) -> Result<Quote, App
         tip,
         amount,
     )
+}
+
+const FEE_CHANGED: &str =
+    "Rosen's fee changed since this bridge was built. Build the bridge again.";
+
+/// Whether the bridge recorded as `rec` may still be signed or sent under
+/// `fresh`, the live quote for its target and amount. The payload in its
+/// transaction is fixed, so the fees Rosen declares now must be the ones it
+/// declares, and its amount must still cover the most Rosen may charge.
+pub(crate) fn fees_still_hold(rec: &RosenBridgeRow, fresh: &Quote) -> Result<(), AppError> {
+    let built = (
+        rec.target.as_str(),
+        u64::try_from(rec.amount_doos).ok(),
+        u64::try_from(rec.bridge_fee_doos).ok(),
+        u64::try_from(rec.network_fee_doos).ok(),
+    );
+    let now = (
+        fresh.target.api_name(),
+        Some(fresh.amount),
+        Some(fresh.bridge_fee),
+        Some(fresh.network_fee),
+    );
+    if built != now || fresh.amount < fresh.minimum {
+        return Err(AppError::InvalidInput(FEE_CHANGED.into()));
+    }
+    Ok(())
+}
+
+/// Read Rosen's fee again for the bridge recorded as `rec`, through `node`
+/// for the tip, and refuse unless [`fees_still_hold`]. Run before a bridge is
+/// signed and before it is sent: a draft can wait for days, and a failed read
+/// refuses too.
+pub(crate) async fn recheck_bridge(
+    node: &dyn NodeRpc,
+    rec: &RosenBridgeRow,
+) -> Result<(), AppError> {
+    let target = Target::from_api_name(&rec.target)
+        .ok_or_else(|| corrupted("the bridge record names no known chain"))?;
+    let amount = u64::try_from(rec.amount_doos)
+        .map_err(|_| corrupted("the bridge record's amount is negative"))?;
+    fees_still_hold(rec, &live_quote(node, target, amount).await?)
 }
 
 fn amount_of(value_doos: i64) -> Result<u64, AppError> {
@@ -88,7 +130,7 @@ pub async fn rosen_bridge_quote(
     let amount = amount_of(value_doos)?;
     let ctx = load_ctx(&state)?;
     refuse_unbridgeable(&ctx)?;
-    live_quote(&ctx, target, amount).await
+    live_quote(&ctx.node, target, amount).await
 }
 
 /// Build (not sign) a bridge of `value_doos` to `to_address` on `target`.
@@ -108,7 +150,7 @@ pub async fn build_bridge_hns_draft(
     refuse_unbridgeable(&ctx)?;
     // A wrong address is said before anything is read from the network.
     rosen::encode_address(target, to_address)?;
-    let quote = live_quote(&ctx, target, amount).await?;
+    let quote = live_quote(&ctx.node, target, amount).await?;
     let rate = draft_ctx::fee_rate(&ctx, fee_rate)?;
     let conn = state.db.lock().map_err(|e| AppError::Lock(e.to_string()))?;
     build_bridge_draft_inner(&conn, &ctx, &quote, to_address, rate)

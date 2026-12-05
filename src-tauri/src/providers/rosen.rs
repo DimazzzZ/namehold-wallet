@@ -344,6 +344,18 @@ pub fn event_for_tx(events_json: &Value, txid: &str) -> Option<EventStatus> {
     })
 }
 
+#[cfg(test)]
+thread_local! {
+    static TEST_BASES: std::cell::RefCell<Option<(String, String)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Points [`RosenClient::default_mainnet`] at test servers, on this thread.
+#[cfg(test)]
+pub(crate) fn set_test_bases(ergo: &str, rosen: &str) {
+    TEST_BASES.with(|b| *b.borrow_mut() = Some((ergo.to_string(), rosen.to_string())));
+}
+
 pub struct RosenClient {
     ergo_base: String,
     rosen_base: String,
@@ -363,6 +375,10 @@ impl RosenClient {
     }
 
     pub fn default_mainnet() -> Self {
+        #[cfg(test)]
+        if let Some((ergo, rosen)) = TEST_BASES.with(|b| b.borrow().clone()) {
+            return Self::new(&ergo, &rosen);
+        }
         Self::new("https://api.ergoplatform.com", "https://app.rosen.tech")
     }
 

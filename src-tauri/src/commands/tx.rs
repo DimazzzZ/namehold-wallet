@@ -937,7 +937,7 @@ pub(crate) async fn sign_tx_draft_confirmed<R: Runtime>(
     app: &AppHandle<R>,
     draft_id: &str,
 ) -> Result<TxDraftSummary, AppError> {
-    let details = {
+    let (details, bridge) = {
         let conn = state.db.lock().map_err(|e| AppError::Lock(e.to_string()))?;
         let draft = db::queries::get_tx_draft(&conn, draft_id)?
             .ok_or_else(|| AppError::NotFound(format!("draft {draft_id}")))?;
@@ -961,8 +961,19 @@ pub(crate) async fn sign_tx_draft_confirmed<R: Runtime>(
             &|id| db::queries::get_rosen_bridge(&conn, id).ok().flatten(),
         )?;
         warn_of_a_first_send(&conn, &draft, &mut details)?;
-        details
+        let bridge = match bridge_record(&conn, &draft)? {
+            Some(rec) => Some((
+                rec,
+                NodeRpcClient::for_profile(&conn, &draft.wallet_profile_id)?,
+            )),
+            None => None,
+        };
+        (details, bridge)
     };
+    // Rosen's fee is read again before the window: the draft may be old.
+    if let Some((rec, node)) = &bridge {
+        crate::commands::rosen::recheck_bridge(node, rec).await?;
+    }
     let confirm_text = typed_confirmation(&details).map(str::to_string);
     let confirm = prompt_secure(
         app,
@@ -988,6 +999,19 @@ pub(crate) async fn sign_tx_draft_confirmed<R: Runtime>(
         }
     }
     sign_tx_draft_inner(state, draft_id).await
+}
+
+/// The record of a Rosen bridge draft, `None` for any other draft.
+fn bridge_record(
+    conn: &rusqlite::Connection,
+    draft: &db::queries::TxDraftRow,
+) -> Result<Option<db::queries::RosenBridgeRow>, AppError> {
+    if draft.action != ROSEN_BRIDGE_ACTION {
+        return Ok(None);
+    }
+    db::queries::get_rosen_bridge(conn, &draft.id)?
+        .map(Some)
+        .ok_or_else(|| AppError::Other("corrupted draft: a bridge without its record".into()))
 }
 
 /// A send's coins: exactly those it reserved when it was built (I3). A send
@@ -2117,7 +2141,17 @@ pub async fn broadcast_tx_draft(
     state: State<'_, AppState>,
     draft_id: String,
 ) -> Result<BroadcastResult, AppError> {
-    let (signed_hex, expected_network, settings, client, purchase, maybe_sent, lock_name, speed_up) = {
+    let (
+        signed_hex,
+        expected_network,
+        settings,
+        client,
+        purchase,
+        maybe_sent,
+        lock_name,
+        speed_up,
+        bridge,
+    ) = {
         let conn = state.db.lock().map_err(|e| AppError::Lock(e.to_string()))?;
         let draft = db::queries::get_tx_draft(&conn, &draft_id)?
             .ok_or_else(|| AppError::NotFound(format!("draft {draft_id}")))?;
@@ -2132,6 +2166,7 @@ pub async fn broadcast_tx_draft(
         };
         refuse_unless_sendable(draft.status)?;
         let maybe_sent = db::queries::may_have_reached_chain(draft.status);
+        let bridge = bridge_record(&conn, &draft)?;
         // A lock TRANSFER, and the FINALIZE into the lock, are judged by R31
         // again before they are sent.
         let lock_send = match draft.action.as_str() {
@@ -2182,7 +2217,7 @@ pub async fn broadcast_tx_draft(
         let client = NodeRpcClient::for_profile(&conn, &draft.wallet_profile_id)?;
         let speed_up = draft.action == SPEED_UP_ACTION;
         (
-            signed, network, settings, client, purchase, maybe_sent, lock_name, speed_up,
+            signed, network, settings, client, purchase, maybe_sent, lock_name, speed_up, bridge,
         )
     };
 
@@ -2192,6 +2227,12 @@ pub async fn broadcast_tx_draft(
     // node the user did not mean to send through.
     crate::noncustodial::rpc::broadcast_gates(&client, &settings, expected_network.as_deref())
         .await?;
+    // A bridge's payload declares the fees read when it was built; it is
+    // sent only while Rosen still declares them (it may have been signed
+    // days ago, or be a retry of a dropped one).
+    if let Some(rec) = &bridge {
+        crate::commands::rosen::recheck_bridge(&client, rec).await?;
+    }
     // A Shakedex purchase pays the step that was current when it was
     // reviewed. Refused before sending (the current step changed, or the
     // price could not be re-checked), the purchase must be reviewed again:

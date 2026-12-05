@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use crate::commands::draft_ctx::Ctx;
-use crate::commands::rosen::build_bridge_draft_inner;
+use crate::commands::rosen::{build_bridge_draft_inner, fees_still_hold};
 use crate::commands::tx::{
     confirm_details_for_draft, confirm_details_with, ensure_reviewed, refuse_send_to_rosen_lock,
 };
@@ -412,4 +412,44 @@ fn speed_up_refuses_a_bridge_draft() {
     .unwrap_err();
     assert!(matches!(err, AppError::InvalidInput(_)), "{err:?}");
     assert!(err.to_string().contains("bridge"), "{err}");
+}
+
+#[test]
+fn a_bridge_is_refused_at_sign_or_send_once_rosens_fee_moved() {
+    let changed = "Rosen's fee changed since this bridge was built. Build the bridge again.";
+    let (conn, ctx) = setup(50_000);
+    let built = eth_quote(20_000 * HNS);
+    let s = build_bridge_draft_inner(&conn, &ctx, &built, ETH_ADDR, 100).unwrap();
+    let rec = db::queries::get_rosen_bridge(&conn, &s.id)
+        .unwrap()
+        .unwrap();
+    // Unchanged fees: the bridge still goes out.
+    fees_still_hold(&rec, &eth_quote(20_000 * HNS)).unwrap();
+
+    let refused = |fresh: &Quote| match fees_still_hold(&rec, fresh) {
+        Err(AppError::InvalidInput(m)) => assert_eq!(m, changed, "{fresh:?}"),
+        other => panic!("not refused for {fresh:?}: {other:?}"),
+    };
+    // The declared bridge fee rose, or fell: the payload in the signed
+    // transaction no longer says what Rosen declares now.
+    let mut fresh = built.clone();
+    fresh.bridge_fee += 1;
+    refused(&fresh);
+    fresh.bridge_fee -= 2;
+    refused(&fresh);
+    // The declared network fee changed.
+    let mut fresh = built.clone();
+    fresh.network_fee += 1;
+    refused(&fresh);
+    // The declared fees held, but the worst fees rose past the amount.
+    let mut fresh = built.clone();
+    fresh.minimum = fresh.amount + 1;
+    refused(&fresh);
+    // A quote for another amount or chain is not this bridge's.
+    let mut fresh = built.clone();
+    fresh.amount += 1;
+    refused(&fresh);
+    let mut fresh = built;
+    fresh.target = Target::Cardano;
+    refused(&fresh);
 }
