@@ -13,6 +13,7 @@
 
 pub mod hnsfans;
 pub mod ledger;
+pub mod rosen;
 pub mod signer;
 
 #[allow(unused_imports)]
