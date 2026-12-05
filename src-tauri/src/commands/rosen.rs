@@ -49,8 +49,9 @@ fn parse_target(target: &str) -> Result<Target, AppError> {
 }
 
 /// What bridging `amount` to `target` costs now: the route must be open at
-/// the pinned lock, the node caught up, the fee config read for its tip and
-/// raised to the highest fee Rosen declared since that config started.
+/// the pinned lock and the node caught up. The payload declares the config in
+/// force for the node's tip; the minimum covers the most the guards may
+/// charge instead ([`provider::quote_for_lock`]).
 async fn live_quote(ctx: &Ctx, target: Target, amount: u64) -> Result<Quote, AppError> {
     let rosen = RosenClient::default_mainnet();
     if !provider::route_open(&rosen.assets().await?) {
@@ -60,9 +61,13 @@ async fn live_quote(ctx: &Ctx, target: Target, amount: u64) -> Result<Quote, App
     let tip = ctx.node.get_blockchain_info().await?.blocks;
     let tip = u32::try_from(tip)
         .map_err(|_| AppError::Rpc(format!("node reported an impossible height {tip}")))?;
-    let cfg = provider::fee_config_for_lock(&rosen.fee_box().await?, target, tip)?;
-    let floor = provider::highest_declared_fee(&rosen.handshake_events().await?, cfg.start_height);
-    Ok(provider::quote(&cfg, floor, amount))
+    provider::quote_for_lock(
+        &rosen.fee_box().await?,
+        &rosen.handshake_events().await?,
+        target,
+        tip,
+        amount,
+    )
 }
 
 fn amount_of(value_doos: i64) -> Result<u64, AppError> {

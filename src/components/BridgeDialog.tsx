@@ -67,6 +67,7 @@ export function BridgeDialog({
   const q =
     quote.data && quote.data.amount === doos && quote.data.target === target ? quote.data : null;
   const chain = bridgeChainLabel(target);
+  const worstFees = q ? q.worstBridgeFee + q.worstNetworkFee : 0;
 
   const amountError = !amount.trim()
     ? null
@@ -184,6 +185,12 @@ export function BridgeDialog({
               {q.amount > 0 && !belowMinimum && (
                 <div className="pt-1 border-t border-gray-200 mt-1 font-medium">
                   You receive ≈ {formatHns(q.receive)} HNS on {chain}
+                </div>
+              )}
+              {worstFees > q.bridgeFee + q.networkFee && (
+                <div className="text-xs text-amber-800 pt-1" data-testid="bridge-worst-fees">
+                  If Rosen&apos;s fee changes before it processes this, it may charge up to{" "}
+                  {formatHns(worstFees)} HNS in fees. The minimum covers that.
                 </div>
               )}
             </div>

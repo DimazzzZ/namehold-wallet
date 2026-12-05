@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 
 use crate::noncustodial::rosen::{Target, LOCK_ADDRESS};
 use crate::providers::rosen::{
-    event_for_tx, fee_config_for_lock, fee_config_from_box, highest_declared_fee, quote,
-    route_open, select_fee_box, FeeConfig, RosenClient,
+    event_for_tx, fee_config_from_box, highest_declared_fee, quote, quote_for_lock, route_open,
+    select_fee_box, worst_fee_config, FeeConfig, RosenClient,
 };
 
 const FEE_BOX_PAGE: &str = include_str!("fixtures/rosen_fee_box.json");
@@ -165,13 +165,23 @@ fn rosen_provider_refuses_a_box_without_handshake_or_the_target() {
 #[test]
 fn rosen_provider_ratio_wins_for_a_large_amount() {
     let amount = 3_000_000_000_000;
-    let q = quote(&cfg(9_531_434_672, 40_057_961, 50), None, amount);
+    let q = quote(
+        &cfg(9_531_434_672, 40_057_961, 50),
+        &cfg(9_531_434_672, 40_057_961, 50),
+        None,
+        amount,
+    );
     assert_eq!(q.bridge_fee, amount * 50 / 10_000);
     assert_eq!(q.network_fee, 40_057_961);
     assert_eq!(q.receive, amount - q.bridge_fee - q.network_fee);
 
     // A small amount pays the flat fee.
-    let q = quote(&cfg(9_531_434_672, 40_057_961, 50), None, 20_000_000_000);
+    let q = quote(
+        &cfg(9_531_434_672, 40_057_961, 50),
+        &cfg(9_531_434_672, 40_057_961, 50),
+        None,
+        20_000_000_000,
+    );
     assert_eq!(q.bridge_fee, 9_531_434_672);
 }
 
@@ -179,14 +189,19 @@ fn rosen_provider_ratio_wins_for_a_large_amount() {
 fn rosen_provider_a_higher_declared_fee_is_a_floor_and_a_lower_one_is_ignored() {
     let c = cfg(9_531_434_672, 40_057_961, 50);
     let amount = 20_000_000_000;
+    // The floor raises what may be charged and the minimum, never what the
+    // payload declares or what arrives.
+    let q = quote(&c, &c, Some(9_900_000_000), amount);
+    assert_eq!(q.bridge_fee, 9_531_434_672);
+    assert_eq!(q.worst_bridge_fee, 9_900_000_000);
     assert_eq!(
-        quote(&c, Some(9_900_000_000), amount).bridge_fee,
-        9_900_000_000
+        q.minimum,
+        ((9_900_000_000u64 + 40_057_961) * 105).div_ceil(100)
     );
-    assert_eq!(
-        quote(&c, Some(3_899_836_597), amount).bridge_fee,
-        9_531_434_672
-    );
+    assert_eq!(q.receive, amount - 9_531_434_672 - 40_057_961);
+    let q = quote(&c, &c, Some(3_899_836_597), amount);
+    assert_eq!(q.worst_bridge_fee, 9_531_434_672);
+    assert_eq!(q, quote(&c, &c, None, amount));
 
     let events = json_of(EVENTS);
     assert_eq!(highest_declared_fee(&events, 357_734), Some(9_531_434_672));
@@ -205,7 +220,12 @@ fn rosen_provider_a_higher_declared_fee_is_a_floor_and_a_lower_one_is_ignored() 
 
 #[test]
 fn rosen_provider_minimum_has_a_five_percent_margin() {
-    let q = quote(&cfg(9_531_434_672, 10_519_654, 50), None, 1);
+    let q = quote(
+        &cfg(9_531_434_672, 10_519_654, 50),
+        &cfg(9_531_434_672, 10_519_654, 50),
+        None,
+        1,
+    );
     let sum: u64 = 9_531_434_672 + 10_519_654;
     // ceil(1.05 × 9_541_954_326) = 10_019_052_042.3 → 10_019_052_043
     assert_eq!(q.minimum, 10_019_052_043);
@@ -215,9 +235,12 @@ fn rosen_provider_minimum_has_a_five_percent_margin() {
     assert_eq!(q.target, Target::Binance);
 
     // An exact multiple needs no rounding.
-    assert_eq!(quote(&cfg(100, 0, 0), None, 0).minimum, 105);
+    assert_eq!(
+        quote(&cfg(100, 0, 0), &cfg(100, 0, 0), None, 0).minimum,
+        105
+    );
     // The ratio may push the fee past u64 without wrapping.
-    let q = quote(&cfg(1, 1, 10_000), None, u64::MAX);
+    let q = quote(&cfg(1, 1, 10_000), &cfg(1, 1, 10_000), None, u64::MAX);
     assert_eq!(q.bridge_fee, u64::MAX);
     assert_eq!(q.minimum, u64::MAX);
     assert_eq!(q.receive, 0);
@@ -225,7 +248,7 @@ fn rosen_provider_minimum_has_a_five_percent_margin() {
 
 #[test]
 fn rosen_provider_quote_serializes_in_camel_case() {
-    let q = quote(&cfg(1, 2, 0), None, 10);
+    let q = quote(&cfg(1, 2, 0), &cfg(1, 2, 0), None, 10);
     let v = serde_json::to_value(&q).unwrap();
     assert!(v.get("bridgeFee").is_some() && v.get("networkFee").is_some());
 }
@@ -406,16 +429,16 @@ fn rosen_provider_lock_takes_the_max_with_a_config_starting_within_the_lookahead
     let b = fee_box();
     // Tip 358_700: the first config is in force, the second (start 358_745)
     // begins within 72 blocks. Ethereum's network fee rises, Cardano's falls.
-    let eth = fee_config_for_lock(&b, Target::Ethereum, 358_700).unwrap();
+    let eth = worst_fee_config(&b, Target::Ethereum, 358_700).unwrap();
     assert_eq!(eth.start_height, 357_734);
     assert_eq!(eth.network_fee, 131_206_210);
     assert_eq!(eth.bridge_fee, 9_531_434_672);
     assert_eq!(eth.ratio_bp, 50);
-    let ada = fee_config_for_lock(&b, Target::Cardano, 358_700).unwrap();
+    let ada = worst_fee_config(&b, Target::Cardano, 358_700).unwrap();
     assert_eq!(ada.network_fee, 558_050_250);
     // 358_673 + 1 + 72 = 358_746: the second start is just inside.
     assert_eq!(
-        fee_config_for_lock(&b, Target::Ethereum, 358_673)
+        worst_fee_config(&b, Target::Ethereum, 358_673)
             .unwrap()
             .network_fee,
         131_206_210
@@ -426,7 +449,7 @@ fn rosen_provider_lock_takes_the_max_with_a_config_starting_within_the_lookahead
 fn rosen_provider_lock_ignores_a_config_starting_beyond_the_lookahead() {
     let b = fee_box();
     // 358_672 + 1 + 72 = 358_745: the second start is not below it.
-    let eth = fee_config_for_lock(&b, Target::Ethereum, 358_672).unwrap();
+    let eth = worst_fee_config(&b, Target::Ethereum, 358_672).unwrap();
     assert_eq!(
         eth,
         fee_config_from_box(&b, Target::Ethereum, 358_673).unwrap()
@@ -438,25 +461,25 @@ fn rosen_provider_lock_ignores_a_config_starting_beyond_the_lookahead() {
 fn rosen_provider_lock_lands_one_block_past_the_tip() {
     let b = fee_box();
     // Tip 357_733: the lock lands at 357_734, not above the first start.
-    assert!(fee_config_for_lock(&b, Target::Ergo, 357_733).is_err());
+    assert!(worst_fee_config(&b, Target::Ergo, 357_733).is_err());
     assert_eq!(
-        fee_config_for_lock(&b, Target::Ergo, 357_734)
+        worst_fee_config(&b, Target::Ergo, 357_734)
             .unwrap()
             .start_height,
         357_734
     );
     // Tip 358_745: the lock lands at 358_746, so the second config alone.
-    let eth = fee_config_for_lock(&b, Target::Ethereum, 358_745).unwrap();
+    let eth = worst_fee_config(&b, Target::Ethereum, 358_745).unwrap();
     assert_eq!(eth.start_height, 358_745);
     assert_eq!(
-        fee_config_for_lock(&b, Target::Cardano, 358_745)
+        worst_fee_config(&b, Target::Cardano, 358_745)
             .unwrap()
             .network_fee,
         461_958_138
     );
     // Tip 358_744: lands at 358_745, still the first, maxed with the second.
     assert_eq!(
-        fee_config_for_lock(&b, Target::Cardano, 358_744)
+        worst_fee_config(&b, Target::Cardano, 358_744)
             .unwrap()
             .start_height,
         357_734
@@ -465,7 +488,7 @@ fn rosen_provider_lock_lands_one_block_past_the_tip() {
     let mut b = b;
     b["additionalRegisters"]["R6"]["renderedValue"] =
         json!("[[9531434672,9531434672,9531434672,9531434672,9531434672,9531434672],[9531434672,9531434672,-1,9531434672,9531434672,9531434672]]");
-    assert!(fee_config_for_lock(&b, Target::Cardano, 358_700).is_err());
+    assert!(worst_fee_config(&b, Target::Cardano, 358_700).is_err());
 }
 
 #[test]
@@ -599,4 +622,80 @@ async fn rosen_provider_refuses_a_failed_or_short_events_page() {
             "{err}"
         );
     }
+}
+
+/// The fee box with Ethereum's column of config `row` set in `register`.
+fn with_eth_cell(mut b: Value, register: &str, row: usize, v: i64) -> Value {
+    let text = b["additionalRegisters"][register]["renderedValue"]
+        .as_str()
+        .unwrap();
+    let mut rows: Vec<Vec<i64>> = serde_json::from_str(text).unwrap();
+    rows[row][4] = v; // R4 lists ethereum fifth
+    b["additionalRegisters"][register]["renderedValue"] =
+        json!(serde_json::to_string(&rows).unwrap());
+    b
+}
+
+#[test]
+fn rosen_provider_worst_config_takes_a_later_bridge_fee_and_ratio() {
+    // Only the later config (start 358_745, inside the lookahead from tip
+    // 358_700) charges more; the max of each field must carry it.
+    let b = with_eth_cell(fee_box(), "R6", 1, 9_900_000_000);
+    let b = with_eth_cell(b, "R9", 1, 80);
+    let worst = worst_fee_config(&b, Target::Ethereum, 358_700).unwrap();
+    assert_eq!(worst.bridge_fee, 9_900_000_000);
+    assert_eq!(worst.ratio_bp, 80);
+    assert_eq!(worst.network_fee, 131_206_210);
+}
+
+#[test]
+fn rosen_provider_payload_declares_the_config_in_force_and_the_minimum_covers_a_scheduled_rise() {
+    // Tip 358_700: the config in force charges 7.140145 HNS on Ethereum; the
+    // one starting at 358_745 charges 131.20621 HNS and, here, a higher flat
+    // fee and ratio.
+    let b = with_eth_cell(fee_box(), "R6", 1, 9_900_000_000);
+    let b = with_eth_cell(b, "R9", 1, 80);
+    let no_events = json!({ "items": [] });
+    let amount = 20_000_000_000;
+    let q = quote_for_lock(&b, &no_events, Target::Ethereum, 358_700, amount).unwrap();
+    assert_eq!(
+        q.bridge_fee, 9_531_434_672,
+        "declared: the flat fee in force"
+    );
+    assert_eq!(
+        q.network_fee, 7_140_145,
+        "declared: the network fee in force"
+    );
+    assert_eq!(q.receive, amount - 9_531_434_672 - 7_140_145);
+    assert_eq!(q.worst_bridge_fee, 9_900_000_000);
+    assert_eq!(q.worst_network_fee, 131_206_210);
+    assert_eq!(
+        q.minimum,
+        ((9_900_000_000u64 + 131_206_210) * 105).div_ceil(100)
+    );
+    // A large amount: the later ratio (0.8 %) beats both flat fees.
+    let big = 3_000_000_000_000;
+    let q = quote_for_lock(&b, &no_events, Target::Ethereum, 358_700, big).unwrap();
+    assert_eq!(q.bridge_fee, big * 50 / 10_000);
+    assert_eq!(q.worst_bridge_fee, big * 80 / 10_000);
+}
+
+#[test]
+fn rosen_provider_an_events_floor_raises_the_minimum_not_the_declared_fee() {
+    let b = fee_box();
+    let events = json!({ "items": [
+        { "fromChain": "handshake", "height": 358_000, "bridgeFee": "12000000000" },
+    ] });
+    let amount = 20_000_000_000;
+    // Tip 358_600: no later config inside the lookahead.
+    let q = quote_for_lock(&b, &events, Target::Ethereum, 358_600, amount).unwrap();
+    assert_eq!(q.bridge_fee, 9_531_434_672);
+    assert_eq!(q.network_fee, 7_140_145);
+    assert_eq!(q.worst_bridge_fee, 12_000_000_000);
+    assert_eq!(q.worst_network_fee, 7_140_145);
+    assert_eq!(
+        q.minimum,
+        ((12_000_000_000u64 + 7_140_145) * 105).div_ceil(100)
+    );
+    assert_eq!(q.receive, amount - 9_531_434_672 - 7_140_145);
 }

@@ -16,12 +16,18 @@ export const BRIDGE_TARGETS: { value: BridgeTarget; label: string }[] = [
 export const bridgeChainLabel = (chain: string): string =>
   BRIDGE_TARGETS.find((t) => t.value === chain)?.label ?? chain;
 
-/** What bridging `amount` costs now, all in doos. Only to show: the build reads it again. */
+/**
+ * What bridging `amount` costs now, all in doos. Only to show: the build reads it again.
+ * `bridgeFee` and `networkFee` are what the transaction declares; `worst*` are the most
+ * Rosen may charge instead, which only raise `minimum`.
+ */
 export interface BridgeQuote {
   target: BridgeTarget;
   amount: number;
   bridgeFee: number;
   networkFee: number;
+  worstBridgeFee: number;
+  worstNetworkFee: number;
   minimum: number;
   receive: number;
 }

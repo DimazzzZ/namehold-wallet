@@ -49,6 +49,10 @@ pub struct FeeConfig {
     pub ratio_bp: u64,
 }
 
+/// What a bridge of `amount` costs. The payload declares `bridge_fee` and
+/// `network_fee`, the config in force; `worst_*` are the most the guards may
+/// charge instead (a config starting soon, or a higher fee Rosen recently
+/// declared), and only raise `minimum`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Quote {
@@ -56,8 +60,11 @@ pub struct Quote {
     pub amount: u64,
     pub bridge_fee: u64,
     pub network_fee: u64,
-    /// The smallest amount that covers both fees with a 5% margin.
+    pub worst_bridge_fee: u64,
+    pub worst_network_fee: u64,
+    /// The smallest amount that covers the worst fees with a 5% margin.
     pub minimum: u64,
+    /// What arrives at the declared fees.
     pub receive: u64,
 }
 
@@ -203,11 +210,12 @@ pub fn fee_config_from_box(
 /// How far past the next block a scheduled fee config still counts (~12 h).
 pub const LOOKAHEAD_BLOCKS: u32 = 72;
 
-/// The fees to build a lock with at Handshake tip `tip_height`: field-wise
-/// maxima of the config in force at `tip_height + 1` and every config the box
-/// schedules to start within [`LOOKAHEAD_BLOCKS`] after it, because the
-/// guards may process the event after a scheduled fee update.
-pub fn fee_config_for_lock(
+/// The most a lock built at Handshake tip `tip_height` may be charged:
+/// field-wise maxima of the config in force at `tip_height + 1` and every
+/// config the box schedules to start within [`LOOKAHEAD_BLOCKS`] after it,
+/// because the guards may process the event after a scheduled fee update.
+/// It only raises the minimum: the payload declares the config in force.
+pub fn worst_fee_config(
     box_json: &Value,
     target: Target,
     tip_height: u32,
@@ -229,25 +237,54 @@ pub fn fee_config_for_lock(
     }
 }
 
-/// What bridging `amount` doos costs. The bridge fee is the larger of the
-/// flat fee and the ratio, raised to `declared_floor` (the highest fee Rosen
-/// has recently declared) if that is higher.
-pub fn quote(cfg: &FeeConfig, declared_floor: Option<u64>, amount: u64) -> Quote {
+/// What bridging `amount` doos costs under `in_force` (declared), and the
+/// most it may be charged: `worst`'s fees, the bridge fee raised to
+/// `events_floor` (the highest fee Rosen has recently declared). A bridge fee
+/// is the larger of the flat fee and the ratio.
+pub fn quote(
+    in_force: &FeeConfig,
+    worst: &FeeConfig,
+    events_floor: Option<u64>,
+    amount: u64,
+) -> Quote {
     let saturate = |v: u128| u64::try_from(v).unwrap_or(u64::MAX);
-    let by_ratio = saturate(u128::from(amount) * u128::from(cfg.ratio_bp) / FEE_RATIO_DIVISOR);
-    let bridge_fee = cfg
-        .bridge_fee
-        .max(by_ratio)
-        .max(declared_floor.unwrap_or(0));
-    let fees = bridge_fee.saturating_add(cfg.network_fee);
+    let bridge_fee_of = |c: &FeeConfig| {
+        c.bridge_fee.max(saturate(
+            u128::from(amount) * u128::from(c.ratio_bp) / FEE_RATIO_DIVISOR,
+        ))
+    };
+    let bridge_fee = bridge_fee_of(in_force);
+    let network_fee = in_force.network_fee;
+    let worst_bridge_fee = bridge_fee
+        .max(bridge_fee_of(worst))
+        .max(events_floor.unwrap_or(0));
+    let worst_network_fee = network_fee.max(worst.network_fee);
+    let covered = worst_bridge_fee.saturating_add(worst_network_fee);
     Quote {
-        target: cfg.target,
+        target: in_force.target,
         amount,
         bridge_fee,
-        network_fee: cfg.network_fee,
-        minimum: saturate((u128::from(fees) * 105).div_ceil(100)),
-        receive: amount.saturating_sub(fees),
+        network_fee,
+        worst_bridge_fee,
+        worst_network_fee,
+        minimum: saturate((u128::from(covered) * 105).div_ceil(100)),
+        receive: amount.saturating_sub(bridge_fee.saturating_add(network_fee)),
     }
+}
+
+/// The quote for a lock built at Handshake tip `tip_height`, from the fee box
+/// and Rosen's recent Handshake events.
+pub fn quote_for_lock(
+    box_json: &Value,
+    events_json: &Value,
+    target: Target,
+    tip_height: u32,
+    amount: u64,
+) -> Result<Quote, AppError> {
+    let in_force = fee_config_from_box(box_json, target, tip_height.saturating_add(1))?;
+    let worst = worst_fee_config(box_json, target, tip_height)?;
+    let floor = highest_declared_fee(events_json, in_force.start_height);
+    Ok(quote(&in_force, &worst, floor, amount))
 }
 
 /// Whether Rosen lists native HNS with the pinned lock address.

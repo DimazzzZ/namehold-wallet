@@ -38,6 +38,8 @@ function quoteFor(args: Record<string, unknown>) {
     amount,
     bridgeFee: 2 * HNS,
     networkFee: 3 * HNS,
+    worstBridgeFee: 2 * HNS,
+    worstNetworkFee: 3 * HNS,
     minimum: 10 * HNS,
     receive: Math.max(0, amount - 5 * HNS),
   };
@@ -149,6 +151,36 @@ describe("BridgeDialog", () => {
     const last = quotes[quotes.length - 1]!;
     expect(last[1]).toEqual({ target: "ethereum", valueDoos: 50 * HNS });
     expect(screen.getByRole("button", { name: "Review" })).toBeEnabled();
+  });
+
+  it("says the bridge may charge up to the worst fees when they exceed the declared ones", async () => {
+    invokeMock.mockImplementation(
+      route({
+        rosen_bridge_quote: (args) => ({
+          ...quoteFor(args),
+          worstBridgeFee: 4 * HNS,
+          worstNetworkFee: 6 * HNS,
+        }),
+      }),
+    );
+    renderDialog();
+    fill("50");
+
+    expect(await screen.findByTestId("bridge-worst-fees")).toHaveTextContent(
+      /may charge up to 10(\.0+)? HNS in fees/,
+    );
+    // The declared fees and what arrives stay as the payload says.
+    const quote = screen.getByTestId("bridge-quote");
+    expect(quote).toHaveTextContent(/Bridge fee\s*2(\.0+)? HNS/);
+    expect(quote).toHaveTextContent(/You receive ≈ 45(\.0+)? HNS/);
+  });
+
+  it("shows no worst-fee note when the worst fees are the declared ones", async () => {
+    invokeMock.mockImplementation(route());
+    renderDialog();
+    fill("50");
+    await screen.findByText(/You receive ≈/);
+    expect(screen.queryByTestId("bridge-worst-fees")).toBeNull();
   });
 
   it("disables Review below the minimum and says what the minimum is", async () => {

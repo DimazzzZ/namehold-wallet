@@ -1601,6 +1601,8 @@ const handlers: Record<string, Handler> = {
       amount,
       bridgeFee: 2_000_000,
       networkFee: 3_000_000,
+      worstBridgeFee: 2_000_000,
+      worstNetworkFee: 3_000_000,
       minimum: 10_000_000,
       receive: Math.max(0, amount - 5_000_000),
     };

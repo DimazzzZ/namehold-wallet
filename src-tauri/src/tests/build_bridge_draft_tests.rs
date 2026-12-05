@@ -42,17 +42,14 @@ fn xpub() -> ExtendedPubKey {
 /// The fees of 2026-12-04 for Ethereum: 9,531.434672 HNS bridge fee, 7.140145
 /// HNS network fee, 0.5 % ratio.
 fn eth_quote(amount: u64) -> Quote {
-    quote(
-        &FeeConfig {
-            target: Target::Ethereum,
-            start_height: 350_000,
-            bridge_fee: 9_531_434_672,
-            network_fee: 7_140_145,
-            ratio_bp: 50,
-        },
-        None,
-        amount,
-    )
+    let cfg = FeeConfig {
+        target: Target::Ethereum,
+        start_height: 350_000,
+        bridge_fee: 9_531_434_672,
+        network_fee: 7_140_145,
+        ratio_bp: 50,
+    };
+    quote(&cfg, &cfg, None, amount)
 }
 
 /// A mainnet recovery-phrase profile (with its real xpub, so the sign-path
@@ -159,6 +156,54 @@ fn bridge_outputs_are_chunks_then_lock_then_change() {
     assert_eq!(d.bridge_fee, q.bridge_fee);
     assert_eq!(d.network_fee, q.network_fee);
     assert_eq!(d.addr_bytes, addr_bytes);
+}
+
+/// A quote whose worst fees exceed the config in force: a later config
+/// charges a 9,900 HNS flat fee and a 131.20621 HNS network fee.
+fn eth_quote_with_a_rise(amount: u64) -> Quote {
+    let in_force = FeeConfig {
+        target: Target::Ethereum,
+        start_height: 350_000,
+        bridge_fee: 9_531_434_672,
+        network_fee: 7_140_145,
+        ratio_bp: 50,
+    };
+    let worst = FeeConfig {
+        bridge_fee: 9_900_000_000,
+        network_fee: 131_206_210,
+        ..in_force.clone()
+    };
+    quote(&in_force, &worst, None, amount)
+}
+
+#[test]
+fn payload_record_and_rows_carry_the_declared_fees_not_the_worst() {
+    let (conn, ctx) = setup(50_000);
+    let q = eth_quote_with_a_rise(20_000 * HNS);
+    assert!(q.worst_bridge_fee > q.bridge_fee && q.worst_network_fee > q.network_fee);
+    let s = build_bridge_draft_inner(&conn, &ctx, &q, ETH_ADDR, 100).unwrap();
+
+    let plan = plan_of(&conn, &s.id);
+    let pairs: Vec<(u64, String)> = plan
+        .outputs
+        .iter()
+        .map(|o| (o.value, o.address.clone()))
+        .collect();
+    let d = rosen::decode_outputs(Network::Main, &pairs).unwrap();
+    assert_eq!(d.bridge_fee, 9_531_434_672);
+    assert_eq!(d.network_fee, 7_140_145);
+    let rec = db::queries::get_rosen_bridge(&conn, &s.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(rec.bridge_fee_doos, 9_531_434_672);
+    assert_eq!(rec.network_fee_doos, 7_140_145);
+    let draft = db::queries::get_tx_draft(&conn, &s.id).unwrap().unwrap();
+    let rows = rows_of(&confirm_details_with(&draft, &|_| None, &|_| Some(rec.clone())).unwrap());
+    assert_eq!(value(&rows, "Bridge fee"), hns(9_531_434_672u64));
+    assert_eq!(
+        value(&rows, "You receive ≈"),
+        format!("{} on Ethereum", hns(q.receive))
+    );
 }
 
 #[test]
