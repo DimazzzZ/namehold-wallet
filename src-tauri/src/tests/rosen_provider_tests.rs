@@ -11,8 +11,8 @@ use serde_json::{json, Value};
 
 use crate::noncustodial::rosen::{Target, LOCK_ADDRESS};
 use crate::providers::rosen::{
-    event_for_tx, fee_config_from_box, highest_declared_fee, quote, route_open, select_fee_box,
-    FeeConfig, RosenClient,
+    event_for_tx, fee_config_for_lock, fee_config_from_box, highest_declared_fee, quote,
+    route_open, select_fee_box, FeeConfig, RosenClient,
 };
 
 const FEE_BOX_PAGE: &str = include_str!("fixtures/rosen_fee_box.json");
@@ -392,4 +392,71 @@ async fn rosen_provider_fee_box_pages_through_the_explorer() {
 #[test]
 fn rosen_provider_default_mainnet_builds() {
     let _ = RosenClient::default_mainnet();
+}
+
+#[test]
+fn rosen_provider_lock_takes_the_max_with_a_config_starting_within_the_lookahead() {
+    let b = fee_box();
+    // Tip 358_700: the first config is in force, the second (start 358_745)
+    // begins within 72 blocks. Ethereum's network fee rises, Cardano's falls.
+    let eth = fee_config_for_lock(&b, Target::Ethereum, 358_700).unwrap();
+    assert_eq!(eth.start_height, 357_734);
+    assert_eq!(eth.network_fee, 131_206_210);
+    assert_eq!(eth.bridge_fee, 9_531_434_672);
+    assert_eq!(eth.ratio_bp, 50);
+    let ada = fee_config_for_lock(&b, Target::Cardano, 358_700).unwrap();
+    assert_eq!(ada.network_fee, 558_050_250);
+    // 358_673 + 1 + 72 = 358_746: the second start is just inside.
+    assert_eq!(
+        fee_config_for_lock(&b, Target::Ethereum, 358_673)
+            .unwrap()
+            .network_fee,
+        131_206_210
+    );
+}
+
+#[test]
+fn rosen_provider_lock_ignores_a_config_starting_beyond_the_lookahead() {
+    let b = fee_box();
+    // 358_672 + 1 + 72 = 358_745: the second start is not below it.
+    let eth = fee_config_for_lock(&b, Target::Ethereum, 358_672).unwrap();
+    assert_eq!(
+        eth,
+        fee_config_from_box(&b, Target::Ethereum, 358_673).unwrap()
+    );
+    assert_eq!(eth.network_fee, 7_140_145);
+}
+
+#[test]
+fn rosen_provider_lock_lands_one_block_past_the_tip() {
+    let b = fee_box();
+    // Tip 357_733: the lock lands at 357_734, not above the first start.
+    assert!(fee_config_for_lock(&b, Target::Ergo, 357_733).is_err());
+    assert_eq!(
+        fee_config_for_lock(&b, Target::Ergo, 357_734)
+            .unwrap()
+            .start_height,
+        357_734
+    );
+    // Tip 358_745: the lock lands at 358_746, so the second config alone.
+    let eth = fee_config_for_lock(&b, Target::Ethereum, 358_745).unwrap();
+    assert_eq!(eth.start_height, 358_745);
+    assert_eq!(
+        fee_config_for_lock(&b, Target::Cardano, 358_745)
+            .unwrap()
+            .network_fee,
+        461_958_138
+    );
+    // Tip 358_744: lands at 358_745, still the first, maxed with the second.
+    assert_eq!(
+        fee_config_for_lock(&b, Target::Cardano, 358_744)
+            .unwrap()
+            .start_height,
+        357_734
+    );
+    // A later config that drops the target refuses the lock.
+    let mut b = b;
+    b["additionalRegisters"]["R6"]["renderedValue"] =
+        json!("[[9531434672,9531434672,9531434672,9531434672,9531434672,9531434672],[9531434672,9531434672,-1,9531434672,9531434672,9531434672]]");
+    assert!(fee_config_for_lock(&b, Target::Cardano, 358_700).is_err());
 }

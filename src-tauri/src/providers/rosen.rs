@@ -187,6 +187,35 @@ pub fn fee_config_from_box(
     )))
 }
 
+/// How far past the next block a scheduled fee config still counts (~12 h).
+pub const LOOKAHEAD_BLOCKS: u32 = 72;
+
+/// The fees to build a lock with at Handshake tip `tip_height`: field-wise
+/// maxima of the config in force at `tip_height + 1` and every config the box
+/// schedules to start within [`LOOKAHEAD_BLOCKS`] after it, because the
+/// guards may process the event after a scheduled fee update.
+pub fn fee_config_for_lock(
+    box_json: &Value,
+    target: Target,
+    tip_height: u32,
+) -> Result<FeeConfig, AppError> {
+    let next = tip_height.saturating_add(1);
+    let mut cfg = fee_config_from_box(box_json, target, next)?;
+    // Walk back from the horizon: each step lands on the config before the
+    // last one found, until the one in force.
+    let mut height = next.saturating_add(LOOKAHEAD_BLOCKS);
+    loop {
+        let later = fee_config_from_box(box_json, target, height)?;
+        if later.start_height <= cfg.start_height {
+            return Ok(cfg);
+        }
+        cfg.bridge_fee = cfg.bridge_fee.max(later.bridge_fee);
+        cfg.network_fee = cfg.network_fee.max(later.network_fee);
+        cfg.ratio_bp = cfg.ratio_bp.max(later.ratio_bp);
+        height = later.start_height;
+    }
+}
+
 /// What bridging `amount` doos costs. The bridge fee is the larger of the
 /// flat fee and the ratio, raised to `declared_floor` (the highest fee Rosen
 /// has recently declared) if that is higher.
