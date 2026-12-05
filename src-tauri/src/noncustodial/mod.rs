@@ -20,6 +20,7 @@ pub mod node_config;
 pub mod node_rpc;
 pub mod resource;
 pub mod review;
+pub mod rosen;
 pub mod rpc;
 pub mod send;
 pub mod session;
