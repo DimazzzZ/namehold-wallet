@@ -34,7 +34,11 @@ function parse(slug: string, text: string): Guide {
     .slice(at + 1)
     .join("\n")
     .trim();
-  const summary = body.split(/\n\s*\n/)[0]?.trim() ?? "";
+  // Plain text: the list row is itself a link, so the summary carries none.
+  const summary = (body.split(/\n\s*\n/)[0] ?? "")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*|`/g, "")
+    .trim();
   return { slug, title, summary, body };
 }
 

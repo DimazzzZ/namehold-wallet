@@ -105,6 +105,7 @@ describe("guides", () => {
     for (const g of GUIDES) {
       expect(g.title, g.slug).not.toBe(g.slug);
       expect(g.summary.length, g.slug).toBeGreaterThan(20);
+      expect(g.summary, g.slug).not.toMatch(/\]\(|\*\*|`/);
     }
   });
 
