@@ -460,3 +460,20 @@ fn rosen_provider_lock_lands_one_block_past_the_tip() {
         json!("[[9531434672,9531434672,9531434672,9531434672,9531434672,9531434672],[9531434672,9531434672,-1,9531434672,9531434672,9531434672]]");
     assert!(fee_config_for_lock(&b, Target::Cardano, 358_700).is_err());
 }
+
+#[test]
+fn rosen_provider_a_forged_fee_box_at_another_address_is_ignored() {
+    let mut page = json_of(FEE_BOX_PAGE);
+    let real = fee_box();
+    let mut forged = real.clone();
+    forged["boxId"] = json!("f".repeat(64));
+    forged["address"] = json!("9hagwneHKMBJHN7pnR8WLwD2ne5NQpWWECLEdwxbS9Bm3iigmkZ");
+    page["items"].as_array_mut().unwrap().push(forged.clone());
+    assert_eq!(select_fee_box(&page).unwrap()["boxId"], real["boxId"]);
+
+    // The real box alone, moved to another address, is no fee box.
+    let mut moved = real;
+    moved["address"] = forged["address"].clone();
+    let err = select_fee_box(&json!({ "items": [moved] })).unwrap_err();
+    assert!(err.to_string().contains("fee could not be read"), "{err}");
+}

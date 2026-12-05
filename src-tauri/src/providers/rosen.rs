@@ -18,6 +18,10 @@ use crate::noncustodial::rosen::{Target, LOCK_ADDRESS};
 pub const MIN_FEE_NFT: &str = "e2ed4d64393222db666f20e67803e9e6fbe6d64531e14ff52ddd95615b0cbf17";
 /// HNS's token on Ergo; its fee box holds it next to [`MIN_FEE_NFT`].
 pub const HNS_TOKEN: &str = "edaa0362f492cbb7c284a76d1bab12ff3468061e00b73db4a3f2cebc5aec77b3";
+/// The address Rosen keeps its fee boxes at (58 of the 59 MinFeeNFT boxes on
+/// 2026-12-05). The MinFeeNFT is not unique, so anyone holding a unit could
+/// make a box with the same two tokens; only this address marks Rosen's.
+pub const FEE_BOX_ADDRESS: &str = "9fk4S98kgDownWsgfSzeKf1ZhywnezXrPQPHsimspMWm1uxJHFR";
 
 const FEE_UNREADABLE: &str = "Rosen's fee could not be read";
 const STATUS_UNREADABLE: &str = "Rosen's bridge status could not be read";
@@ -66,14 +70,17 @@ fn fee_err(detail: impl std::fmt::Display) -> AppError {
     AppError::Other(format!("{FEE_UNREADABLE}: {detail}"))
 }
 
-/// The one box of an explorer page that holds exactly the MinFeeNFT and the
-/// HNS token, as Rosen's own reader takes it (`minimumFeeBox.ts:38-50`);
+/// The one box at [`FEE_BOX_ADDRESS`] that holds exactly the MinFeeNFT and
+/// the HNS token, as Rosen's own reader takes it (`minimumFeeBox.ts:38-50`);
 /// none or several is a refusal there too (`:86-93`).
 pub fn select_fee_box(page: &Value) -> Result<Value, AppError> {
     let items = page["items"]
         .as_array()
         .ok_or_else(|| fee_err("the explorer sent no box list"))?;
     let fits = |b: &&Value| {
+        if b["address"] != FEE_BOX_ADDRESS {
+            return false;
+        }
         let ids: Vec<&str> = b["assets"]
             .as_array()
             .map(|a| a.iter().filter_map(|t| t["tokenId"].as_str()).collect())
