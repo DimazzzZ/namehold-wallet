@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { PageHeader } from "../ui/PageHeader";
+import { GuideLink } from "../help/GuideLink";
 import { Tabs } from "../ui/Tabs";
 import { Alert } from "../ui/Alert";
 import { Icon } from "../ui/Icon";
@@ -176,7 +177,9 @@ export default function ExchangePage() {
             </GatedButton>
           </>
         }
-      />
+      >
+        <GuideLink slug="trade-hns-for-btc" className="mt-1 inline-block" />
+      </PageHeader>
       <div className="space-y-4">
         <ExchangeBetaBanner />
         {overviewQ.isError && (

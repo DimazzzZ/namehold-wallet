@@ -76,6 +76,7 @@ export function useAppHotkeys({ setCheatsheetOpen, setPaletteOpen }: UseAppHotke
   useHotkeys("4", () => goto(3), { preventDefault: true });
   useHotkeys("5", () => goto(4), { preventDefault: true });
   useHotkeys("6", () => goto(5), { preventDefault: true });
+  useHotkeys("7", () => goto(6), { preventDefault: true });
 
   // Cheatsheet: Shift+? key. The definition MUST include `shift+` because the
   // browser emits `shiftKey: true` when the user types "?" (Shift+/ on US

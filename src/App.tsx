@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Layout } from "./components/Layout";
 import { AboutPage } from "./components/AboutPage";
+import { HelpPage } from "./components/help/HelpPage";
 import { WalletView } from "./components/WalletView";
 import { ActivityView } from "./components/ActivityView";
 import MarketPage from "./components/market/MarketPage";
@@ -62,6 +63,8 @@ function AppRoutes() {
         <Route path="/activity" element={<ActivityView />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/about" element={<AboutPage />} />
+        <Route path="/help" element={<HelpPage />} />
+        <Route path="/help/:slug" element={<HelpPage />} />
         {ROUTE_ALIASES.map((a) => (
           <Route key={a.from} path={a.from} element={<Navigate to={a.to} replace />} />
         ))}

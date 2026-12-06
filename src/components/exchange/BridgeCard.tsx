@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { GuideLink } from "../help/GuideLink";
 import { ArrowLeftRight } from "lucide-react";
 import { Card } from "../ui/Card";
 import { Icon } from "../ui/Icon";
@@ -56,6 +57,7 @@ export function BridgeCard() {
         Move HNS to Ergo, Ethereum, BNB Chain or Cardano through the Rosen Bridge, a third party.
         About an hour, no refund.
       </p>
+      <GuideLink slug="sell-hns-on-another-chain" className="mt-2 inline-block" />
       {open && profile && (
         <BridgeDialog
           onClose={() => setOpen(false)}

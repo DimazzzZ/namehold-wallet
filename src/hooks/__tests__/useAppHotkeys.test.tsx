@@ -107,13 +107,13 @@ describe("HOTKEY_BINDINGS table", () => {
     }
   });
 
-  it("nav bindings use exactly keys '1' through '6' (drift guard)", () => {
+  it("nav bindings use exactly keys '1' through '7' (drift guard)", () => {
     const navBindings = HOTKEY_BINDINGS.filter((b) => b.category === "nav");
-    const expectedKeys = ["1", "2", "3", "4", "5", "6"];
+    const expectedKeys = ["1", "2", "3", "4", "5", "6", "7"];
     expect(navBindings.map((b) => b.keys)).toEqual(expectedKeys);
-    // Also confirms the hook's hard-coded useHotkeys("1"..."6") calls in
+    // Also confirms the hook's hard-coded useHotkeys("1"..."7") calls in
     // useAppHotkeys.ts remain consistent with PRIMARY_ROUTES.length.
-    expect(PRIMARY_ROUTES.length).toBe(6);
+    expect(PRIMARY_ROUTES.length).toBe(7);
   });
 });
 
@@ -136,9 +136,14 @@ describe("useAppHotkeys — behavior via real keydown events", () => {
     expect(screen.getByTestId("route").textContent).toBe("/exchange");
   });
 
-  it("pressing 7 or 8 does nothing", () => {
+  it("pressing 7 opens Help", () => {
     renderHarness("/activity");
     dispatchKey("7", "Digit7");
+    expect(screen.getByTestId("route").textContent).toBe("/help");
+  });
+
+  it("pressing 8 does nothing", () => {
+    renderHarness("/activity");
     dispatchKey("8", "Digit8");
     expect(screen.getByTestId("route").textContent).toBe("/activity");
   });
