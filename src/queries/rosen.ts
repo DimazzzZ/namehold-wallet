@@ -78,3 +78,70 @@ export function useBridgeStatus(draftId: string | null, sent: boolean) {
     retry: false,
   });
 }
+
+/** The deepest DEX pool of Rosen's wrapped HNS on one chain. */
+export interface BridgeMarket {
+  /** DexScreener's DEX id, e.g. `pancakeswap`. */
+  dex: string;
+  pairUrl: string;
+  priceUsd: number;
+  liquidityUsd: number;
+}
+
+/**
+ * One chain on the bridge card. Fees are null when they did not read (see
+ * `feeError`); `market` null with no `marketError` means no DEX price was found.
+ */
+export interface BridgeChainMarket {
+  target: BridgeTarget;
+  /** False for a chain whose price is never looked up. */
+  tracked: boolean;
+  networkFee: number | null;
+  bridgeFee: number | null;
+  ratioBp: number | null;
+  minimum: number | null;
+  market: BridgeMarket | null;
+  marketError: string | null;
+}
+
+export interface BridgeMarkets {
+  chains: BridgeChainMarket[];
+  feeError: string | null;
+  hnsUsd: number | null;
+  hnsUsdError: string | null;
+}
+
+/**
+ * Fees and prices for the bridge card; prices are estimates and never reach a
+ * transaction. Keyed by the active wallet: its fees (or why they do not read)
+ * are that wallet's.
+ */
+export function useRosenMarkets(profileId: string | undefined) {
+  return useQuery({
+    queryKey: ["rosen", "markets", profileId],
+    queryFn: () => invoke<BridgeMarkets>("rosen_markets"),
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}
+
+const DEX_NAMES: Record<string, string> = { pancakeswap: "PancakeSwap", uniswap: "Uniswap" };
+
+/** A DEX's name as a user reads it. */
+export const dexLabel = (dex: string): string =>
+  DEX_NAMES[dex] ?? dex.charAt(0).toUpperCase() + dex.slice(1);
+
+/** A small dollar price with three significant digits: `$0.00142`. */
+export const usdPrice = (usd: number): string => `$${Number(usd.toPrecision(3))}`;
+
+/** A dollar amount in short form: `$1.1k`. */
+export const usdShort = (usd: number): string =>
+  "$" +
+  usd.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 }).toLowerCase();
+
+/** How far `price` sits from HNS's own price: `+35%`, `−12%`. */
+export const premiumText = (price: number, hnsUsd: number): string => {
+  const pct = Math.round((price / hnsUsd - 1) * 100);
+  return `${pct >= 0 ? "+" : "−"}${Math.abs(pct)}%`;
+};

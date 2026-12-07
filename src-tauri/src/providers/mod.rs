@@ -11,6 +11,7 @@
 //! broadcaster-capable node source (see `signer::WriteCapability`). External
 //! explorers never expose write capability.
 
+pub mod dex_prices;
 pub mod hnsfans;
 pub mod ledger;
 pub mod rosen;

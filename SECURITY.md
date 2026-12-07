@@ -316,6 +316,12 @@ Bridge HNS sends HNS to Rosen's lock address with a payload that names the desti
 
 **Mitigation:** The lock address is in the code (`noncustodial/rosen.rs`), not read from the network. Namehold's Send form refuses both the production and the staging lock addresses. Other paths in Namehold and other wallets do not refuse them.
 
+#### 4. DexScreener and CoinGecko, for prices shown only
+
+**Trust:** The Exchange page's bridge card and the bridge dialog show what wrapped HNS trades at on other chains (`api.dexscreener.com`) and what HNS trades at (`api.coingecko.com`, `providers/dex_prices.rs`). Prices are read only for Rosen's own tokens, pinned in the code from Rosen's token map: a search by name finds unrelated "HNS" tokens. The pool link is built from the pair's checked address, never taken from the answer. A price never reaches a transaction, and a failed read shows "not read", never zero.
+
+**Cost:** A wrong price can make a bridge look more or less worth it than it is. Opening the Exchange page tells DexScreener and CoinGecko the user's IP address. On a mainnet recovery-phrase wallet it also reads the fees from `app.rosen.tech` and `api.ergoplatform.com`, which before were read only when the bridge dialog quoted.
+
 ### Failing closed
 
 **Mitigation:** Any failed read refuses. Nothing falls back to a stored or default fee. The quote shown is never trusted to build with: the build reads everything again. The minimum amount is (highest bridge fee + highest network fee) x 1.05, rounded up, where the highest fees are those described above.
@@ -349,6 +355,7 @@ Bridge HNS sends HNS to Rosen's lock address with a payload that names the desti
 | Base URL redirect (production) | Release build ignores setting | `namebase.rs::test_base_url_override` | `namebase.rs::tests` |
 | Cookie on disk (offline attacker) | AES-256-GCM under OS-keyring DEK | `cookie_vault.rs` | `cookie_vault::tests` |
 | Wrong or missing Rosen fee | Declared fees from the config in force in the one pinned Ergo fee box (MinFeeNFT and HNS token); the minimum covers configs starting within 72 blocks and Rosen's declared-fee floor; read again before sign and before send; any failed read refuses | `providers/rosen.rs`, `commands/rosen.rs`, `commands/tx.rs` | `rosen_provider_tests`, `build_bridge_draft_tests`, `tx_lifecycle_tests` |
+| Wrapped HNS price for a fake token, or a link elsewhere | Prices only for Rosen's pinned tokens; the pool link built from a checked pair address; the card opens only `https://dexscreener.com/` links; prices never reach a transaction | `providers/dex_prices.rs` (`dex_token`, `best_pair`), `exchange/BridgeCard.tsx` | `dex_prices_tests`, `bridge-dialog.test.tsx` |
 | Coins sent to Rosen's lock by hand | Namehold's Send form refuses the production and staging lock addresses; other paths and other wallets do not | `commands/tx.rs::refuse_send_to_rosen_lock`, `noncustodial/rosen.rs` | `build_bridge_draft_tests` |
 | Signing without confirmation | Rust-owned secure window | `tx.rs::sign_tx_draft_confirmed` (`prompt_secure`) | `tx_lifecycle_tests` |
 | Signing something other than what the window showed | Rows of a name action computed from its plan; a send signs only its reserved coins; change re-derived; signed txid must equal the reviewed one; a revoke needs the name typed | `noncustodial/review.rs` (`covenant_rows`), `commands/tx.rs` (`ensure_reviewed`, `ensure_signed_is_reviewed`) | `review_tests`, `tx_lifecycle_tests::{a_max_send_never_sweeps_a_coin_that_arrived_after_it_was_reviewed, a_send_whose_reservation_was_released_is_refused_before_the_window_opens, signing_refuses_a_send_whose_change_is_not_the_wallets_change_address, signing_refuses_a_name_plan_whose_change_is_not_ours, a_revoke_is_signed_only_once_its_name_is_typed_in_the_window, the_window_shows_a_bids_value_from_the_wallets_record}` |

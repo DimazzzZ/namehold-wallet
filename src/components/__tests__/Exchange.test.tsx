@@ -206,7 +206,7 @@ describe("Exchange page: Bridge HNS card", () => {
     mock({ overview: makeOverview({ available: false, refusal: "No node.", enabled: true }) });
     renderPage();
     const bridge = await screen.findByTestId("exchange-bridge");
-    expect(screen.getByText("Bridge HNS")).toBeInTheDocument();
+    expect(screen.getByText("Bridge HNS to other chains")).toBeInTheDocument();
     // The mocked wallet is a regtest one: the card refuses it for that reason.
     await waitFor(() => expect(bridge).toHaveAttribute("data-refusal", BRIDGE_WALLET_ONLY));
   });
