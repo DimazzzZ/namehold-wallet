@@ -18,7 +18,7 @@ async function fillBridge(page: Page) {
   await page.getByLabel("To chain").selectOption({ label: "BNB Chain" });
   // EIP-55's own example address: well-formed, nobody's wallet.
   await page.getByLabel("Address on that chain").fill("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed");
-  await page.getByLabel("Amount (HNS)").fill("10000");
+  await page.getByLabel("Amount (HNS)").fill("12000");
 }
 
 export const SCENES: Scene[] = [
@@ -55,6 +55,14 @@ export const SCENES: Scene[] = [
 
   // The guides' pictures (docs/guides/*.md), each the part of the screen its
   // steps talk about.
+  {
+    file: "guides/bridge-card",
+    route: "/exchange",
+    clip: (page) =>
+      page
+        .locator("section")
+        .filter({ has: page.getByRole("heading", { name: "Bridge HNS to other chains" }) }),
+  },
   {
     file: "guides/bridge",
     route: "/exchange",
