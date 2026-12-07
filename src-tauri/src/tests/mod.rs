@@ -149,6 +149,7 @@ mod shakedex_verify_tests;
 mod sign_name_message_tests;
 mod speed_up_cmd_tests;
 mod speed_up_tests;
+mod spv_wallet_tests;
 mod sync_race_tests;
 mod sync_spv_tests;
 mod tx_fee_rate_tests;

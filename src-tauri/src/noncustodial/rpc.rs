@@ -382,7 +382,7 @@ pub fn remote_broadcast_allowed(settings: &HashMap<String, String>) -> bool {
 pub(crate) const NODE_REPLY_MAX_BYTES: usize = 64 * 1024 * 1024;
 
 /// A node reply's body as JSON, at most [`NODE_REPLY_MAX_BYTES`] of it.
-async fn read_node_json(resp: reqwest::Response) -> Result<serde_json::Value, String> {
+pub(crate) async fn read_node_json(resp: reqwest::Response) -> Result<serde_json::Value, String> {
     let body = crate::http::read_capped(resp, NODE_REPLY_MAX_BYTES)
         .await
         .map_err(|e| e.to_string())?;
@@ -1296,7 +1296,7 @@ pub fn mined_height(
 /// The node refused the API key (HTTP 401): say so, and where to fix it,
 /// instead of "non-JSON body". Still not hsd's verdict on any transaction, so
 /// a transport error like any other.
-fn refuse_unauthorized(status: reqwest::StatusCode) -> Result<(), AppError> {
+pub(crate) fn refuse_unauthorized(status: reqwest::StatusCode) -> Result<(), AppError> {
     if status == reqwest::StatusCode::UNAUTHORIZED {
         return Err(AppError::Rpc(
             "the node refused the API key (HTTP 401): set the node's API key in \
