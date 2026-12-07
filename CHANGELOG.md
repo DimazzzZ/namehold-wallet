@@ -31,6 +31,7 @@
 - **The node's real cost is stated.** Onboarding, Settings, the Exchange banners and the docs now say a full node takes about 125 GB and a day or more for the first sync; they said about 15 GB before.
 
 ### Fixed
+- **The bridge says how long Rosen really takes.** The Bridge HNS card, dialog, guide and manual said about an hour; transfers take a few hours, up to about 5, while Rosen's guards sign them.
 - **A node start refused in the background now shows in Settings.** When the automatic start at launch or a restart was refused, Settings showed nothing; it now shows the reason until a start succeeds.
 
 ### Security

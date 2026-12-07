@@ -560,7 +560,7 @@ Specs: [docs/specs/2026-11-07-hns-btc-exchange.md](specs/2026-11-07-hns-btc-exch
 
 > ⚠️ **Rosen is a third party.** Its guards (6 of 10 must agree) hold the HNS you lock, and Rosen has no refund. Read the minimum and the fees before you confirm.
 
-Bridge HNS sends HNS to Ergo, Ethereum, BNB Chain or Cardano through the Rosen Bridge. You get wrapped HNS at an address you name on that chain. It takes about an hour.
+Bridge HNS sends HNS to Ergo, Ethereum, BNB Chain or Cardano through the Rosen Bridge. You get wrapped HNS at an address you name on that chain. It takes a few hours, up to about 5, while Rosen's guards sign the transfer.
 
 **Why bridge:** HNS has few exchanges left. On other chains, wrapped HNS trades on DEXes; today the one pool with real liquidity is PancakeSwap HNS/WBNB on BNB Chain. The bridge moves HNS one to one, minus its fees. The price is set on the DEX, after the bridge.
 
