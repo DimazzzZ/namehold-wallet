@@ -66,7 +66,7 @@ pub struct OwnerResolution {
     pub owned_by_wallet: bool,
 }
 
-/// Resolve a name's current owner the CORRECT way: via `/api/names/:name/history`
+/// Resolve a name's current owner the CORRECT way: via `/names/:name/history`
 /// (the newest owner outpoint), then the owner tx's outputs (whose `address`
 /// field is an actual address) — NOT via the name-info payload's `owner.hash`,
 /// which is an outpoint txid, not an address, and must never be compared
@@ -1480,7 +1480,7 @@ const SYNC_MAX_CONSECUTIVE_ERRORS: u32 = 5;
 // ---------------------------------------------------------------------------
 
 /// Tx-list page size for the discovery crawl (matches `read.rs`'s
-/// `discover_owned_names`). One HNSFans `/api/txs` page returns up to this many
+/// `discover_owned_names`). One HNSFans `/txs` page returns up to this many
 /// txids.
 const DISCOVERY_PAGE_SIZE: u32 = 25;
 /// Max tx pages scanned per address during discovery (matches `read.rs`) — bounds
@@ -3028,7 +3028,7 @@ mod address_window_tests {
     }
 
     /// One page of an address's txs, in the shape HNSFans answers
-    /// `/api/txs?address=` (the provider and discover tests record it).
+    /// `/txs?address=` (the provider and discover tests record it).
     fn txs_page(hashes: &[&str]) -> String {
         let result: Vec<serde_json::Value> = hashes
             .iter()
@@ -3049,7 +3049,7 @@ mod address_window_tests {
         hits: usize,
     ) -> mockito::Mock {
         server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::UrlEncoded(
                 "address".into(),
                 address.into(),
@@ -3074,32 +3074,32 @@ mod address_window_tests {
         let r2_txs = txs_mock(&mut server, &r2, &["txA"], 2).await;
         let r4_txs = txs_mock(&mut server, &r4, &["txB"], 2).await;
         let _rest = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(txs_page(&[]))
             .create_async()
             .await;
         let _tx_a = server
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"NONE","address":"{r2}","value":5}}]}}"#
             ))
             .create_async()
             .await;
         let _tx_b = server
-            .mock("GET", "/api/txs/txB")
+            .mock("GET", "/txs/txB")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"FINALIZE","name":"pastwindow","address":"{r4}","value":400000}}]}}"#
             ))
             .create_async()
             .await;
         let _name = server
-            .mock("GET", "/api/names/pastwindow")
+            .mock("GET", "/names/pastwindow")
             .with_body(r#"{"name":"pastwindow","hash":"deadbeef","state":"CLOSED","height":100,"renewal":200}"#)
             .create_async()
             .await;
         let _hist = server
-            .mock("GET", "/api/names/pastwindow/history")
+            .mock("GET", "/names/pastwindow/history")
             .with_body(r#"{"result":[{"action":"Finalize","txid":"txB","index":0}]}"#)
             .create_async()
             .await;
@@ -3147,7 +3147,7 @@ mod address_window_tests {
     async fn an_explorer_error_leaves_the_window_and_the_sync_goes_on() {
         let mut server = mockito::Server::new_async().await;
         let _txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_status(500)
             .with_body("boom")
@@ -3193,7 +3193,7 @@ mod address_window_tests {
 
     async fn failing_txs(server: &mut mockito::ServerGuard, hits: usize) -> mockito::Mock {
         server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_status(500)
             .with_body("boom")
@@ -3252,7 +3252,7 @@ mod address_window_tests {
     async fn an_explorer_that_lists_every_address_grows_the_window_a_few_rounds_only() {
         let mut server = mockito::Server::new_async().await;
         let _txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(txs_page(&["txA"]))
             .create_async()
@@ -3297,7 +3297,7 @@ mod address_window_tests {
         for (address, body) in cases {
             mocks.push(
                 server
-                    .mock("GET", "/api/txs")
+                    .mock("GET", "/txs")
                     .match_query(mockito::Matcher::UrlEncoded(
                         "address".into(),
                         address.into(),
@@ -3329,7 +3329,7 @@ mod address_window_tests {
         let r2 = addr(BRANCH_RECEIVE, 2);
         let body = txs_page(&["txA"]);
         let r2_txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::UrlEncoded("address".into(), r2.clone()))
             .with_body_from_request(move |_| {
                 // What the heartbeat does once another process holds the lock.
@@ -3340,7 +3340,7 @@ mod address_window_tests {
             .create_async()
             .await;
         let rest = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(txs_page(&[]))
             .expect(2)
@@ -3377,7 +3377,7 @@ mod address_window_tests {
         let press = status.clone();
         let body = txs_page(&["txA"]);
         let r0_txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::UrlEncoded("address".into(), r0.clone()))
             .with_body_from_request(move |_| {
                 // What `cancel_full_sync` does; the loop holds the status lock
@@ -3395,7 +3395,7 @@ mod address_window_tests {
             .create_async()
             .await;
         let rest = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(txs_page(&[]))
             .expect(0)

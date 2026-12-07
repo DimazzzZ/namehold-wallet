@@ -383,7 +383,7 @@ export function Settings() {
                     label="Explorer base URL (reads)"
                     value={form.explorer_api_url ?? ""}
                     onChange={(e) => updateField("explorer_api_url", e.target.value)}
-                    placeholder="https://e.hnsfans.com"
+                    placeholder="https://api.hnsfans.com"
                     data-testid="explorer-url-input"
                   />
                   {explorerUrlError ? (

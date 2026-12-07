@@ -40,12 +40,12 @@ impl From<ExplorerError> for AppError {
 }
 
 /// The default **mainnet** explorer API host, serving the documented
-/// `/api/addresses`, `/api/names`, and `/api/txs` routes. This is the SOLE
+/// `/addresses`, `/names`, and `/txs` routes. This is the SOLE
 /// hard-coded occurrence of the URL in the app — every construction site goes
 /// through [`crate::providers::explorer_client_from_settings`], which applies
 /// it only for mainnet (via [`crate::noncustodial::network::Network::default_explorer_base_url`])
 /// and only when no explicit `explorer_api_url` is set (G2).
-pub const DEFAULT_EXPLORER_URL: &str = "https://e.hnsfans.com";
+pub const DEFAULT_EXPLORER_URL: &str = "https://api.hnsfans.com";
 
 pub struct HnsFansClient {
     http: Client,
@@ -173,7 +173,7 @@ impl HnsFansClient {
     /// mean "unreachable" → return Err. HTTP errors (5xx) mean "reachable
     /// but unhealthy" → return Ok. This avoids fragile string matching.
     pub async fn health(&self) -> Result<(), AppError> {
-        match self.get_with_fallback_explorer("/api/txs?limit=1").await {
+        match self.get_with_fallback_explorer("/txs?limit=1").await {
             Ok(_) => Ok(()),
             Err(ExplorerError::Transport(_)) => Err(AppError::Other(
                 "Explorer is unreachable (transport error)".to_string(),
@@ -187,7 +187,7 @@ impl HnsFansClient {
 
     /// Fetch the aggregate balance across a set of watch addresses.
     ///
-    /// Uses the explorer's `/api/addresses/:address` endpoint, whose payload
+    /// Uses the explorer's `/addresses/:address` endpoint, whose payload
     /// is `{ hash, received, spent, confirmed, unconfirmed }`.
     ///
     /// Failure handling is strict: if there are watch addresses but *every*
@@ -207,7 +207,7 @@ impl HnsFansClient {
                 continue;
             }
             attempted += 1;
-            let path = format!("/api/addresses/{}", addr);
+            let path = format!("/addresses/{}", addr);
             let resp = match self.get_with_fallback(&path).await {
                 Ok(r) => r,
                 Err(e) => {
@@ -247,11 +247,11 @@ impl HnsFansClient {
 
     /// Resolve a set of names into the standard `HsdName` shape.
     ///
-    /// The `e.hnsfans.com` explorer does not expose a "names owned by address"
+    /// The `api.hnsfans.com` explorer does not expose a "names owned by address"
     /// route, so name discovery by address is not possible in external
     /// read-only mode. Instead, names are resolved from the explicit
     /// `watch_names` list (typically backed by local inventory TLDs) via the
-    /// per-name `/api/names/:name` endpoint.
+    /// per-name `/names/:name` endpoint.
     ///
     /// The `_addresses` argument is accepted for interface compatibility but is
     /// not used: the explorer cannot enumerate names for an address.
@@ -278,9 +278,9 @@ impl HnsFansClient {
         Ok(names)
     }
 
-    /// Fetch detail for a single name via `/api/names/:name`.
+    /// Fetch detail for a single name via `/names/:name`.
     pub async fn get_name_info(&self, name: &str) -> Result<HsdName, AppError> {
-        let path = format!("/api/names/{}", name.trim());
+        let path = format!("/names/{}", name.trim());
         let resp = self.get_with_fallback(&path).await?;
         let body = read_explorer_json(resp).await?;
         normalize_name(&body).ok_or_else(|| {
@@ -296,7 +296,7 @@ impl HnsFansClient {
     /// treating it as an error.  Real transport failures (DNS, timeout, 5xx)
     /// still propagate as `Err`.
     pub async fn get_name_info_optional(&self, name: &str) -> Result<Option<HsdName>, AppError> {
-        let path = format!("/api/names/{}", name.trim());
+        let path = format!("/names/{}", name.trim());
         let resp = self.get_with_fallback(&path).await?;
         // 404 → name unknown to the explorer (untouched / never opened).
         if resp.status().as_u16() == 404 {
@@ -333,8 +333,8 @@ impl HnsFansClient {
 
     /// Fetch recent transactions touching any watch address.
     ///
-    /// The `e.hnsfans.com` explorer exposes `/api/txs/:hash` (single tx) and
-    /// `/api/txs?limit&offset&height` (recent global txs), but it does **not**
+    /// The `api.hnsfans.com` explorer exposes `/txs/:hash` (single tx) and
+    /// `/txs?limit&offset&height` (recent global txs), but it does **not**
     /// expose a "transactions for address" route. Address-scoped transaction
     /// history is therefore not available in external read-only mode, so this
     /// returns an empty list rather than querying a non-existent endpoint.
@@ -351,11 +351,11 @@ impl HnsFansClient {
     //
     // HNSFans has no "names owned by address" route, but it DOES expose enough
     // to reconstruct ownership without a node:
-    //   * `/api/txs?address=&limit=&offset=` — the txs an address touched.
-    //   * `/api/txs/:hash` — single-tx detail whose outputs are flattened with
+    //   * `/txs?address=&limit=&offset=` — the txs an address touched.
+    //   * `/txs/:hash` — single-tx detail whose outputs are flattened with
     //     `action` + `name` + `address` (the covenant info the list endpoint and
     //     the `covenant` field omit).
-    //   * `/api/names/:name/history` — newest-first covenant history; its latest
+    //   * `/names/:name/history` — newest-first covenant history; its latest
     //     entry's (txid,index) points at the current owner output.
     // The explorer rate-limits rapid requests (HTTP 403), so callers throttle
     // and treat any error mid-crawl as "stop this pass, keep what we have".
@@ -368,7 +368,7 @@ impl HnsFansClient {
         offset: u32,
     ) -> Result<(Vec<String>, u64), AppError> {
         let path = format!(
-            "/api/txs?address={}&limit={}&offset={}",
+            "/txs?address={}&limit={}&offset={}",
             address.trim(),
             limit,
             offset
@@ -405,7 +405,7 @@ impl HnsFansClient {
     /// `action`, the resolved `name`, the owning `address`, and its output
     /// `index` (position in the full output list).
     pub async fn get_tx_named_outputs(&self, hash: &str) -> Result<Vec<NamedOutput>, AppError> {
-        let path = format!("/api/txs/{}", hash.trim());
+        let path = format!("/txs/{}", hash.trim());
         let resp = self.get_with_fallback(&path).await?;
         let body = read_explorer_json(resp).await?;
         // The recognized shape always carries an `outputs` array (empty for a
@@ -423,13 +423,13 @@ impl HnsFansClient {
     }
 
     /// The current owner outpoint `(txid, index)` of a name, from the newest
-    /// entry of `/api/names/:name/history`. `None` if the name has no history
+    /// entry of `/names/:name/history`. `None` if the name has no history
     /// (a recognized-but-empty `result`/bare array).
     pub async fn get_name_current_owner(
         &self,
         name: &str,
     ) -> Result<Option<(String, u32)>, AppError> {
-        let path = format!("/api/names/{}/history", name.trim());
+        let path = format!("/names/{}/history", name.trim());
         let resp = self.get_with_fallback(&path).await?;
         let body = read_explorer_json(resp).await?;
         // Recognized shapes: `{ "result": [...] }` (possibly empty) or a bare
@@ -559,13 +559,13 @@ fn has_array_field(body: &serde_json::Value, key: &str) -> bool {
     body.get(key).map(|v| v.is_array()).unwrap_or(false)
 }
 
-/// `true` when `body` is a recognized `/api/names/:name/history` shape: a
+/// `true` when `body` is a recognized `/names/:name/history` shape: a
 /// `result` array (possibly empty) or a bare top-level array.
 fn history_shape_recognized(body: &serde_json::Value) -> bool {
     has_array_field(body, "result") || body.is_array()
 }
 
-/// A name-bearing transaction output as flattened by `/api/txs/:hash`.
+/// A name-bearing transaction output as flattened by `/txs/:hash`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NamedOutput {
     pub index: u32,
@@ -574,7 +574,7 @@ pub struct NamedOutput {
     pub address: String,
 }
 
-/// Extract name-bearing outputs from a `/api/txs/:hash` payload. The output
+/// Extract name-bearing outputs from a `/txs/:hash` payload. The output
 /// `index` is its position in the full `outputs` array.
 fn parse_named_outputs(body: &serde_json::Value) -> Vec<NamedOutput> {
     let mut out = Vec::new();
@@ -601,7 +601,7 @@ fn parse_named_outputs(body: &serde_json::Value) -> Vec<NamedOutput> {
     out
 }
 
-/// The newest `(txid, index)` from a `/api/names/:name/history` payload, which
+/// The newest `(txid, index)` from a `/names/:name/history` payload, which
 /// lists entries newest-first.
 fn newest_owner_outpoint(body: &serde_json::Value) -> Option<(String, u32)> {
     let rows = body
@@ -635,7 +635,7 @@ fn extract_amount(body: &serde_json::Value, keys: &[&str]) -> i64 {
 /// Extract an array of name entries from a variety of wrapper shapes.
 ///
 /// Retained as a defensive helper for parsing list-style name payloads; the
-/// current `e.hnsfans.com` contract resolves names individually, so this is
+/// current `api.hnsfans.com` contract resolves names individually, so this is
 /// only exercised by tests today.
 #[cfg_attr(not(test), allow(dead_code))]
 fn extract_name_array(body: &serde_json::Value) -> Vec<serde_json::Value> {
@@ -654,7 +654,7 @@ fn extract_name_array(body: &serde_json::Value) -> Vec<serde_json::Value> {
 /// Normalize a name payload into the standard `HsdName` shape.
 ///
 /// This handles two payload variants:
-///   * the `e.hnsfans.com` explorer shape, where the name hash is in `hash`,
+///   * the `api.hnsfans.com` explorer shape, where the name hash is in `hash`,
 ///     `transfer` is a numeric block height (or `0`/null when not in transfer),
 ///     and `revoked` is a numeric flag (`0`/`1`);
 ///   * the older/object-style shape, where the hash is in `nameHash`, `owner`
@@ -943,7 +943,7 @@ mod tests {
 
     #[test]
     fn normalize_name_handles_explorer_shape() {
-        // Mirrors the e.hnsfans.com `/api/names/:name` payload: the name hash
+        // Mirrors the api.hnsfans.com `/names/:name` payload: the name hash
         // lives in `hash`, `transfer` is a block height, `revoked` is 0/1.
         let entry = json!({
             "name": "examplename",
@@ -1114,7 +1114,7 @@ mod tests {
 
     #[test]
     fn parse_named_outputs_keeps_only_named_with_true_index() {
-        // Mirrors /api/txs/:hash: outputs are flattened with action+name+address;
+        // Mirrors /txs/:hash: outputs are flattened with action+name+address;
         // plain (NONE) outputs carry no name and must be skipped, but the named
         // output keeps its true position in the full outputs array.
         let body = json!({
@@ -1136,7 +1136,7 @@ mod tests {
 
     #[test]
     fn newest_owner_outpoint_takes_first_history_entry() {
-        // /api/names/:name/history is newest-first; take the first (txid,index).
+        // /names/:name/history is newest-first; take the first (txid,index).
         let body = json!({
             "result": [
                 { "action": "Finalize", "txid": "aa", "index": 32 },
@@ -1276,7 +1276,7 @@ mod tests {
         // flow through as an Ok(resp) here.
         let mut server = mockito::Server::new_async().await;
         let _m = server
-            .mock("GET", "/api/names/testname")
+            .mock("GET", "/names/testname")
             .with_status(403)
             .with_body("Forbidden")
             .create_async()
@@ -1303,7 +1303,7 @@ mod tests {
     /// and returns `Ok` with zero balance (not an error).
     #[tokio::test]
     async fn get_balance_skips_empty_addresses() {
-        let client = HnsFansClient::new("https://e.hnsfans.com");
+        let client = HnsFansClient::new("https://api.hnsfans.com");
         let addrs = vec!["".to_string(), "   ".to_string(), "\t".to_string()];
         let result = client.get_balance(&addrs).await;
         assert!(result.is_ok(), "empty addresses should not error");

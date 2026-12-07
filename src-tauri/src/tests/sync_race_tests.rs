@@ -180,14 +180,14 @@ mod coverage_tests {
         seed_address(&path, PROFILE_A, MYADDR);
 
         let _txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(r#"{"limit":25,"offset":0,"total":1,"result":[{"hash":"txA"}]}"#)
             .expect_at_least(1)
             .create_async()
             .await;
         let _tx_a = server
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"FINALIZE","name":"candidate1","address":"{MYADDR}","value":400000}}]}}"#
             ))
@@ -195,12 +195,12 @@ mod coverage_tests {
             .create_async()
             .await;
         let _name_info = server
-            .mock("GET", "/api/names/candidate1")
+            .mock("GET", "/names/candidate1")
             .with_body(r#"{"name":"candidate1","hash":"deadbeef","state":"CLOSED","height":100,"renewal":200}"#)
             .create_async()
             .await;
         let _hist = server
-            .mock("GET", "/api/names/candidate1/history")
+            .mock("GET", "/names/candidate1/history")
             .with_body(r#"{"result":[{"action":"Finalize","txid":"txA","index":0}]}"#)
             .create_async()
             .await;
@@ -253,32 +253,32 @@ mod coverage_tests {
         }
 
         let _txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(r#"{"limit":25,"offset":0,"total":1,"result":[{"hash":"txA"}]}"#)
             .create_async()
             .await;
         let _tx_a = server
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"FINALIZE","name":"foreign1","address":"{MYADDR}","value":400000}}]}}"#
             ))
             .create_async()
             .await;
         let _name_info = server
-            .mock("GET", "/api/names/foreign1")
+            .mock("GET", "/names/foreign1")
             .with_body(r#"{"name":"foreign1","hash":"deadbeef","state":"CLOSED","height":100,"renewal":200}"#)
             .create_async()
             .await;
         // History says the current owner is txB[0].
         let _hist = server
-            .mock("GET", "/api/names/foreign1/history")
+            .mock("GET", "/names/foreign1/history")
             .with_body(r#"{"result":[{"action":"Finalize","txid":"txB","index":0}]}"#)
             .create_async()
             .await;
         // txB's output pays a foreign address.
         let _tx_b = server
-            .mock("GET", "/api/txs/txB")
+            .mock("GET", "/txs/txB")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"FINALIZE","name":"foreign1","address":"{FOREIGN}","value":400000}}]}}"#
             ))
@@ -347,7 +347,7 @@ mod coverage_tests {
         seed_address(&path, PROFILE_A, MYADDR);
 
         let _txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_status(500)
             .with_body("boom")
@@ -388,7 +388,7 @@ mod coverage_tests {
         }
 
         let _txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_status(500)
             .with_body("boom")
@@ -565,17 +565,17 @@ mod coverage_tests {
         }
 
         let _name = server
-            .mock("GET", "/api/names/ownedname")
+            .mock("GET", "/names/ownedname")
             .with_body(r#"{"name":"ownedname","hash":"deadbeef","state":"CLOSED","height":100,"renewal":200}"#)
             .create_async()
             .await;
         let _hist = server
-            .mock("GET", "/api/names/ownedname/history")
+            .mock("GET", "/names/ownedname/history")
             .with_body(r#"{"result":[{"action":"Finalize","txid":"txA","index":0}]}"#)
             .create_async()
             .await;
         let _tx_a = server
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"FINALIZE","name":"ownedname","address":"{MYADDR}","value":400000}}]}}"#
             ))
@@ -613,17 +613,17 @@ mod coverage_tests {
         }
 
         let _name = server
-            .mock("GET", "/api/names/foreign1")
+            .mock("GET", "/names/foreign1")
             .with_body(r#"{"name":"foreign1","hash":"deadbeef","state":"CLOSED","height":100,"renewal":200}"#)
             .create_async()
             .await;
         let _hist = server
-            .mock("GET", "/api/names/foreign1/history")
+            .mock("GET", "/names/foreign1/history")
             .with_body(r#"{"result":[{"action":"Finalize","txid":"txB","index":0}]}"#)
             .create_async()
             .await;
         let _tx_b = server
-            .mock("GET", "/api/txs/txB")
+            .mock("GET", "/txs/txB")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"FINALIZE","name":"foreign1","address":"{FOREIGN}","value":400000}}]}}"#
             ))
@@ -668,7 +668,7 @@ mod coverage_tests {
         }
 
         let _err = server
-            .mock("GET", mockito::Matcher::Regex("^/api/names/".into()))
+            .mock("GET", mockito::Matcher::Regex("^/names/".into()))
             .with_status(500)
             .with_body("boom")
             .expect_at_least(1)
@@ -1480,12 +1480,12 @@ mod coverage_tests {
             .unwrap();
         }
         let _n = server
-            .mock("GET", "/api/names/quickname")
+            .mock("GET", "/names/quickname")
             .with_body(r#"{"name":"quickname","hash":"aa","state":"CLOSED","height":100}"#)
             .create_async()
             .await;
         let _h = server
-            .mock("GET", "/api/names/quickname/history")
+            .mock("GET", "/names/quickname/history")
             .with_body(r#"{"result":[]}"#)
             .create_async()
             .await;
@@ -1633,7 +1633,7 @@ mod coverage_tests {
 
         // name info succeeds; history 500's → resolver returns Err.
         let _name = server
-            .mock("GET", mockito::Matcher::Regex(r"^/api/names/re\d+$".into()))
+            .mock("GET", mockito::Matcher::Regex(r"^/names/re\d+$".into()))
             .with_body(r#"{"name":"re","hash":"deadbeef","state":"CLOSED","height":100}"#)
             .expect_at_least(1)
             .create_async()
@@ -1641,7 +1641,7 @@ mod coverage_tests {
         let _hist = server
             .mock(
                 "GET",
-                mockito::Matcher::Regex(r"^/api/names/re\d+/history$".into()),
+                mockito::Matcher::Regex(r"^/names/re\d+/history$".into()),
             )
             .with_status(500)
             .with_body("boom")
@@ -1679,18 +1679,18 @@ mod coverage_tests {
         }
 
         let _name = server
-            .mock("GET", "/api/names/lost404")
+            .mock("GET", "/names/lost404")
             .with_status(404)
             .with_body("")
             .create_async()
             .await;
         let _hist = server
-            .mock("GET", "/api/names/lost404/history")
+            .mock("GET", "/names/lost404/history")
             .with_body(r#"{"result":[{"action":"Finalize","txid":"txA","index":0}]}"#)
             .create_async()
             .await;
         let _tx = server
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"FINALIZE","name":"lost404","address":"{MYADDR}","value":400000}}]}}"#
             ))
@@ -1728,7 +1728,7 @@ mod coverage_tests {
 
         // txs returns one txid with 6 named outputs so we have 6 candidates.
         let _txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(r#"{"limit":25,"offset":0,"total":1,"result":[{"hash":"txA"}]}"#)
             .create_async()
@@ -1742,13 +1742,13 @@ mod coverage_tests {
             .collect::<Vec<_>>()
             .join(",");
         let _tx = server
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body(format!(r#"{{"outputs":[{outputs}]}}"#))
             .create_async()
             .await;
-        // Every /api/names/candN returns 500 (real error, not 404).
+        // Every /names/candN returns 500 (real error, not 404).
         let _n_err = server
-            .mock("GET", mockito::Matcher::Regex(r"^/api/names/cand".into()))
+            .mock("GET", mockito::Matcher::Regex(r"^/names/cand".into()))
             .with_status(500)
             .with_body("boom")
             .expect_at_least(1)
@@ -1790,13 +1790,13 @@ mod coverage_tests {
 
         // Phase 1 discovers 'alreadyknown' as a candidate.
         let _txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(r#"{"limit":25,"offset":0,"total":1,"result":[{"hash":"txA"}]}"#)
             .create_async()
             .await;
         let _tx = server
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"FINALIZE","name":"alreadyknown","address":"{MYADDR}","value":400000}}]}}"#
             ))
@@ -1835,13 +1835,13 @@ mod coverage_tests {
 
         // Phase 1 finds 'recent1' as candidate but phase 2 skips due to memo.
         let _txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(r#"{"limit":25,"offset":0,"total":1,"result":[{"hash":"txA"}]}"#)
             .create_async()
             .await;
         let _tx = server
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"FINALIZE","name":"recent1","address":"{MYADDR}","value":400000}}]}}"#
             ))
@@ -1868,7 +1868,7 @@ mod coverage_tests {
         seed_address(&path, PROFILE_A, MYADDR);
 
         let _txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(r#"{"limit":25,"offset":0,"total":0,"result":[]}"#)
             .create_async()
@@ -1898,7 +1898,7 @@ mod coverage_tests {
             .map(|i| serde_json::json!({"hash": format!("tx{i}")}))
             .collect();
         let _txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(
                 serde_json::json!({
@@ -1908,9 +1908,9 @@ mod coverage_tests {
             )
             .create_async()
             .await;
-        // Each /api/txs/txN returns 500.
+        // Each /txs/txN returns 500.
         let _tx = server
-            .mock("GET", mockito::Matcher::Regex(r"^/api/txs/tx\d+$".into()))
+            .mock("GET", mockito::Matcher::Regex(r"^/txs/tx\d+$".into()))
             .with_status(500)
             .with_body("boom")
             .expect_at_least(1)
@@ -1943,13 +1943,13 @@ mod coverage_tests {
 
         // Phase 1: one candidate.
         let _txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(r#"{"limit":25,"offset":0,"total":1,"result":[{"hash":"txR0"}]}"#)
             .create_async()
             .await;
         let _tx = server
-            .mock("GET", "/api/txs/txR0")
+            .mock("GET", "/txs/txR0")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"FINALIZE","name":"rn0","address":"{MYADDR}","value":400000}}]}}"#
             ))
@@ -1957,13 +1957,13 @@ mod coverage_tests {
             .await;
         // Phase 2: name info succeeds.
         let _name = server
-            .mock("GET", "/api/names/rn0")
+            .mock("GET", "/names/rn0")
             .with_body(r#"{"name":"rn0","hash":"aa","state":"CLOSED","height":100}"#)
             .create_async()
             .await;
         // History returns 500 → resolve_owner_via_history errors.
         let _hist = server
-            .mock("GET", "/api/names/rn0/history")
+            .mock("GET", "/names/rn0/history")
             .with_status(500)
             .with_body("boom")
             .create_async()
@@ -2108,7 +2108,7 @@ mod coverage_tests {
             .map(|i| serde_json::json!({"hash": format!("p1tx{i:02}")}))
             .collect();
         let _txs_p1 = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::UrlEncoded("offset".into(), "0".into()))
             .with_body(
                 serde_json::json!({
@@ -2123,7 +2123,7 @@ mod coverage_tests {
             .map(|i| serde_json::json!({"hash": format!("p2tx{i:02}")}))
             .collect();
         let _txs_p2 = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::UrlEncoded("offset".into(), "25".into()))
             .with_body(
                 serde_json::json!({
@@ -2135,10 +2135,7 @@ mod coverage_tests {
             .await;
         // All tx details return no named outputs.
         let _tx = server
-            .mock(
-                "GET",
-                mockito::Matcher::Regex(r"^/api/txs/(p1|p2)tx".into()),
-            )
+            .mock("GET", mockito::Matcher::Regex(r"^/txs/(p1|p2)tx".into()))
             .with_body(r#"{"outputs":[]}"#)
             .create_async()
             .await;
@@ -2176,7 +2173,7 @@ mod coverage_tests {
 
         // Both addresses' tx-list return the SAME txid "shared".
         let _txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(r#"{"limit":25,"offset":0,"total":1,"result":[{"hash":"shared"}]}"#)
             .expect_at_least(2)
@@ -2185,7 +2182,7 @@ mod coverage_tests {
         // The shared tx detail is only fetched ONCE (mock exact-count would be
         // brittle; just assert txs_scanned == 1).
         let _tx = server
-            .mock("GET", "/api/txs/shared")
+            .mock("GET", "/txs/shared")
             .with_body(r#"{"outputs":[]}"#)
             .create_async()
             .await;
@@ -2582,17 +2579,17 @@ mod profile_scope_guard {
     async fn repair_step_write_stays_on_captured_profile_despite_mid_run_active_profile_switch() {
         let mut server = mockito::Server::new_async().await;
         let _name = server
-            .mock("GET", "/api/names/ownedname")
+            .mock("GET", "/names/ownedname")
             .with_body(r#"{"name":"ownedname","hash":"deadbeef","state":"CLOSED","height":100,"renewal":200}"#)
             .create_async()
             .await;
         let _hist = server
-            .mock("GET", "/api/names/ownedname/history")
+            .mock("GET", "/names/ownedname/history")
             .with_body(r#"{"result":[{"action":"Finalize","txid":"txA","index":0}]}"#)
             .create_async()
             .await;
         let _owner_tx = server
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"FINALIZE","name":"ownedname","address":"{MINE}","value":400000}}]}}"#
             ))
@@ -3047,7 +3044,7 @@ mod mid_step_stop_tests {
         let (_info, _) = blockchain_info(&mut node, |n| if n == 0 { SYNCED } else { BEHIND }).await;
         let _address = address_routes(&mut node, "[]".into()).await;
         let name = explorer
-            .mock("GET", "/api/names/rep1")
+            .mock("GET", "/names/rep1")
             .with_body_from_request(move |_| {
                 lost.raise();
                 NAME_INFO.as_bytes().to_vec()
@@ -3056,7 +3053,7 @@ mod mid_step_stop_tests {
             .create_async()
             .await;
         let _name_history = explorer
-            .mock("GET", "/api/names/rep1/history")
+            .mock("GET", "/names/rep1/history")
             .with_body(r#"{"result":[]}"#)
             .create_async()
             .await;
@@ -3196,7 +3193,7 @@ mod mid_step_stop_tests {
         let status = Arc::new(Mutex::new(SyncStatus::default()));
         let lost = status.lock().await.lock_lost.clone();
         let first = explorer
-            .mock("GET", "/api/names/rep1")
+            .mock("GET", "/names/rep1")
             .with_body_from_request(move |_| {
                 lost.raise();
                 NAME_INFO.as_bytes().to_vec()
@@ -3205,12 +3202,12 @@ mod mid_step_stop_tests {
             .create_async()
             .await;
         let _first_history = explorer
-            .mock("GET", "/api/names/rep1/history")
+            .mock("GET", "/names/rep1/history")
             .with_body(r#"{"result":[]}"#)
             .create_async()
             .await;
         let second = explorer
-            .mock("GET", mockito::Matcher::Regex("^/api/names/rep2".into()))
+            .mock("GET", mockito::Matcher::Regex("^/names/rep2".into()))
             .expect(0)
             .create_async()
             .await;
@@ -3244,14 +3241,14 @@ mod mid_step_stop_tests {
         let lost = status.lock().await.lock_lost.clone();
         // One tx on the first page of fifty: a second page would follow.
         let pages = explorer
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(r#"{"limit":25,"offset":0,"total":50,"result":[{"hash":"txA"}]}"#)
             .expect(1)
             .create_async()
             .await;
         let tx = explorer
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body_from_request(move |_| {
                 lost.raise();
                 format!(
@@ -3263,7 +3260,7 @@ mod mid_step_stop_tests {
             .create_async()
             .await;
         let names = explorer
-            .mock("GET", mockito::Matcher::Regex("^/api/names/".into()))
+            .mock("GET", mockito::Matcher::Regex("^/names/".into()))
             .expect(0)
             .create_async()
             .await;
@@ -3289,7 +3286,7 @@ mod mid_step_stop_tests {
         let status = Arc::new(Mutex::new(SyncStatus::default()));
         let lost = status.lock().await.lock_lost.clone();
         let page = explorer
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body_from_request(move |_| {
                 lost.raise();
@@ -3300,7 +3297,7 @@ mod mid_step_stop_tests {
             .create_async()
             .await;
         let txs = explorer
-            .mock("GET", mockito::Matcher::Regex("^/api/txs/".into()))
+            .mock("GET", mockito::Matcher::Regex("^/txs/".into()))
             .expect(0)
             .create_async()
             .await;
@@ -3331,20 +3328,20 @@ mod mid_step_stop_tests {
         let status = Arc::new(Mutex::new(SyncStatus::default()));
         let lost = status.lock().await.lock_lost.clone();
         let _page = explorer
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(r#"{"limit":25,"offset":0,"total":1,"result":[{"hash":"txA"}]}"#)
             .create_async()
             .await;
         let _tx = explorer
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"FINALIZE","name":"cand1","address":"{MYADDR}","value":1}},{{"action":"FINALIZE","name":"cand2","address":"{MYADDR}","value":1}}]}}"#
             ))
             .create_async()
             .await;
         let lookups = explorer
-            .mock("GET", mockito::Matcher::Regex(r"^/api/names/[^/]+$".into()))
+            .mock("GET", mockito::Matcher::Regex(r"^/names/[^/]+$".into()))
             .with_body_from_request(move |_| {
                 lost.raise();
                 NAME_INFO.as_bytes().to_vec()
@@ -3355,7 +3352,7 @@ mod mid_step_stop_tests {
         let _history = explorer
             .mock(
                 "GET",
-                mockito::Matcher::Regex(r"^/api/names/[^/]+/history$".into()),
+                mockito::Matcher::Regex(r"^/names/[^/]+/history$".into()),
             )
             .with_body(r#"{"result":[]}"#)
             .create_async()

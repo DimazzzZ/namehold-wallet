@@ -129,7 +129,7 @@ async fn converges_across_multiple_windows_in_one_call() {
     let _name = server
         .mock(
             "GET",
-            mockito::Matcher::Regex(r"^/api/names/[^/]+$".to_string()),
+            mockito::Matcher::Regex(r"^/names/[^/]+$".to_string()),
         )
         .with_body(r#"{"name":"n","hash":"deadbeef","state":"CLOSED","height":100,"renewal":200}"#)
         .expect_at_least(5)
@@ -140,7 +140,7 @@ async fn converges_across_multiple_windows_in_one_call() {
     let _hist = server
         .mock(
             "GET",
-            mockito::Matcher::Regex(r"^/api/names/[^/]+/history$".to_string()),
+            mockito::Matcher::Regex(r"^/names/[^/]+/history$".to_string()),
         )
         .with_body(r#"{"result":[]}"#)
         .expect_at_least(5)
@@ -177,7 +177,7 @@ async fn all_transport_errors_abort_with_message() {
     let _name = server
         .mock(
             "GET",
-            mockito::Matcher::Regex(r"^/api/names/[^/]+$".to_string()),
+            mockito::Matcher::Regex(r"^/names/[^/]+$".to_string()),
         )
         .with_status(500)
         .expect_at_least(1)
@@ -225,7 +225,7 @@ async fn all_format_errors_abort_with_degraded_message() {
     let _name = server
         .mock(
             "GET",
-            mockito::Matcher::Regex(r"^/api/names/[^/]+$".to_string()),
+            mockito::Matcher::Regex(r"^/names/[^/]+$".to_string()),
         )
         .with_status(200)
         .with_body(r#"{"domain":"drifted","status":"ok"}"#)
@@ -277,7 +277,7 @@ async fn cancellation_before_run_bails_out_without_side_effects() {
     let _name = server
         .mock(
             "GET",
-            mockito::Matcher::Regex(r"^/api/names/[^/]+$".to_string()),
+            mockito::Matcher::Regex(r"^/names/[^/]+$".to_string()),
         )
         .expect(0)
         .create_async()
@@ -285,7 +285,7 @@ async fn cancellation_before_run_bails_out_without_side_effects() {
     let _hist = server
         .mock(
             "GET",
-            mockito::Matcher::Regex(r"^/api/names/[^/]+/history$".to_string()),
+            mockito::Matcher::Regex(r"^/names/[^/]+/history$".to_string()),
         )
         .expect(0)
         .create_async()
@@ -336,7 +336,7 @@ async fn tracked_only_names_converge_across_multiple_windows() {
     let name_mock = server
         .mock(
             "GET",
-            mockito::Matcher::Regex(r"^/api/names/[^/]+$".to_string()),
+            mockito::Matcher::Regex(r"^/names/[^/]+$".to_string()),
         )
         .with_body(r#"{"name":"n","hash":"deadbeef","state":"CLOSED","height":100,"renewal":200}"#)
         .expect(N)
@@ -348,7 +348,7 @@ async fn tracked_only_names_converge_across_multiple_windows() {
     let hist_mock = server
         .mock(
             "GET",
-            mockito::Matcher::Regex(r"^/api/names/[^/]+/history$".to_string()),
+            mockito::Matcher::Regex(r"^/names/[^/]+/history$".to_string()),
         )
         .with_body(r#"{"result":[]}"#)
         .expect(N)

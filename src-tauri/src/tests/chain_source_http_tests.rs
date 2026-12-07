@@ -73,7 +73,7 @@ async fn the_explorer_client_does_not_follow_a_redirect() {
         .create_async()
         .await;
     server
-        .mock("GET", "/api/names/alice")
+        .mock("GET", "/names/alice")
         .with_status(302)
         .with_header("location", "/elsewhere")
         .create_async()
@@ -144,7 +144,7 @@ async fn the_node_client_refuses_an_oversized_reply() {
 async fn the_explorer_client_refuses_an_oversized_reply() {
     let mut server = Server::new_async().await;
     server
-        .mock("GET", "/api/names/alice")
+        .mock("GET", "/names/alice")
         .with_body(" ".repeat(EXPLORER_REPLY_MAX_BYTES + 1))
         .create_async()
         .await;

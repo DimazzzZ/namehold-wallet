@@ -38,7 +38,7 @@ fn an_empty_value_is_shown_in_words_for_each_key() {
     let shown = rows(&[
         change("signer_session_timeout_seconds", "", "600"),
         change("node_rpc_url", "", "https://node.example"),
-        change("explorer_fallback_url", "", "https://e.hnsfans.com"),
+        change("explorer_fallback_url", "", "https://api.hnsfans.com"),
         change("some_other_key", "", "x"),
     ]);
     assert_eq!(
@@ -54,7 +54,7 @@ fn an_empty_value_is_shown_in_words_for_each_key() {
             ),
             (
                 "Explorer fallback URL".to_owned(),
-                "none → https://e.hnsfans.com".to_owned()
+                "none → https://api.hnsfans.com".to_owned()
             ),
             // A key without a label of its own is shown as itself.
             ("some_other_key".to_owned(), "(empty) → x".to_owned()),
