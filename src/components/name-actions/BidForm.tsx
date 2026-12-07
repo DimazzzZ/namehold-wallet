@@ -105,7 +105,7 @@ export function BidForm({
         <Button variant="primary" disabled={disabled} onClick={onSubmit}>
           {busy ? busyLabel : idleLabel}
         </Button>
-        <GuideLink slug="get-a-name-at-auction" />
+        <GuideLink slug="get-a-name-at-auction" inDialog />
       </div>
     </div>
   );

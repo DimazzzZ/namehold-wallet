@@ -4,7 +4,7 @@
  */
 
 export interface Guide {
-  slug: string;
+  slug: GuideSlug;
   title: string;
   summary: string;
   /** The Markdown after the title. */
@@ -18,15 +18,17 @@ const ORDER = [
   "buy-a-listed-name",
   "sell-a-name",
   "trade-hns-for-btc",
-];
+] as const;
 
-const FILES = import.meta.glob<string>("../../docs/guides/*.md", {
+export type GuideSlug = (typeof ORDER)[number];
+
+const FILES = import.meta.glob<string>(["../../docs/guides/*.md", "!../../docs/guides/README.md"], {
   query: "?raw",
   import: "default",
   eager: true,
 });
 
-function parse(slug: string, text: string): Guide {
+function parse(slug: GuideSlug, text: string): Guide {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const at = lines.findIndex((l) => l.startsWith("# "));
   const title = at >= 0 ? lines[at]!.slice(2).trim() : slug;
@@ -49,7 +51,7 @@ export const GUIDES: Guide[] = ORDER.flatMap((slug) => {
 
 export const guideBySlug = (slug: string): Guide | undefined => GUIDES.find((g) => g.slug === slug);
 
-export const guidePath = (slug: string): string => `/help/${slug}`;
+export const guidePath = (slug: GuideSlug): string => `/help/${slug}`;
 
 export type LinkTarget =
   { kind: "app"; to: string } | { kind: "external"; url: string } | { kind: "none" };

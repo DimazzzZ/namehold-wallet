@@ -15,6 +15,7 @@ import { openExternal } from "../../lib/openExternal";
 import { GUIDES, guideBySlug, guidePath, linkTarget } from "../../lib/guides";
 import { PRIMARY_ROUTES } from "../../lib/navigation";
 import { HelpPage } from "../help/HelpPage";
+import { GuideLink } from "../help/GuideLink";
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -84,6 +85,54 @@ describe("Help page", () => {
     expect(screen.getByRole("link", { name: /Help/ })).toHaveAttribute("href", "/help");
   });
 
+  it("takes you back to the screen that opened the guide", () => {
+    render(
+      <MemoryRouter initialEntries={["/market"]}>
+        <Routes>
+          <Route path="/help/:slug" element={<HelpPage />} />
+          <Route
+            path="/market"
+            element={
+              <>
+                <Where />
+                <GuideLink slug="buy-a-listed-name" />
+              </>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "How it works" }));
+    fireEvent.click(screen.getByRole("button", { name: "← Back" }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/market");
+  });
+
+  it("opens a guide over a half-filled form without losing what was typed", () => {
+    render(
+      <MemoryRouter initialEntries={["/names/x"]}>
+        <Routes>
+          <Route
+            path="/names/x"
+            element={
+              <>
+                <Where />
+                <input aria-label="Bid" defaultValue="" />
+                <GuideLink slug="get-a-name-at-auction" inDialog />
+              </>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.change(screen.getByLabelText("Bid"), { target: { value: "12" } });
+    fireEvent.click(screen.getByRole("button", { name: "How it works" }));
+    const title = guideBySlug("get-a-name-at-auction")!.title;
+    expect(screen.getByRole("dialog")).toHaveTextContent(title);
+    expect(screen.getByTestId("where")).toHaveTextContent("/names/x");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.getByLabelText("Bid")).toHaveValue("12");
+  });
+
   it("is the last item of the sidebar", () => {
     expect(PRIMARY_ROUTES[PRIMARY_ROUTES.length - 1]).toMatchObject({
       key: "help",
@@ -107,6 +156,14 @@ describe("guides", () => {
       expect(g.summary.length, g.slug).toBeGreaterThan(20);
       expect(g.summary, g.slug).not.toMatch(/\]\(|\*\*|`/);
     }
+  });
+
+  it("include every guide file in docs/guides", () => {
+    const files = Object.keys(
+      import.meta.glob(["../../../docs/guides/*.md", "!../../../docs/guides/README.md"]),
+    ).map((f) => f.split("/").pop()!.replace(/\.md$/, ""));
+    expect(files.length).toBeGreaterThan(0);
+    expect(GUIDES.map((g) => g.slug).sort()).toEqual(files.sort());
   });
 
   it("link only to screens the app has", () => {

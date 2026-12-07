@@ -1,4 +1,4 @@
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { Card } from "../ui/Card";
 import { Icon } from "../ui/Icon";
@@ -6,11 +6,24 @@ import { PageHeader } from "../ui/PageHeader";
 import { GUIDES, guideBySlug, guidePath } from "../../lib/guides";
 import { GuideMarkdown } from "./GuideMarkdown";
 
-const BACK = (
-  <Link to="/help" className="text-sm text-blue-700 hover:underline">
-    ← Help
-  </Link>
-);
+/** "← Back" to the screen whose "How it works" opened the guide, else "← Help". */
+function Back() {
+  const navigate = useNavigate();
+  const cameFromScreen = (useLocation().state as { back?: boolean } | null)?.back === true;
+  return cameFromScreen ? (
+    <button
+      type="button"
+      onClick={() => navigate(-1)}
+      className="text-sm text-blue-700 hover:underline cursor-pointer"
+    >
+      ← Back
+    </button>
+  ) : (
+    <Link to="/help" className="text-sm text-blue-700 hover:underline">
+      ← Help
+    </Link>
+  );
+}
 
 /** `/help`: the guides; `/help/:slug`: one guide. */
 export function HelpPage() {
@@ -45,14 +58,14 @@ export function HelpPage() {
   if (!guide)
     return (
       <div className="max-w-3xl space-y-3">
-        {BACK}
+        <Back />
         <PageHeader title="Guide not found" />
       </div>
     );
 
   return (
     <div className="max-w-3xl space-y-3">
-      {BACK}
+      <Back />
       <PageHeader title={guide.title} />
       <Card>
         <GuideMarkdown text={guide.body} />
