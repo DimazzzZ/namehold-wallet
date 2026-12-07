@@ -1466,10 +1466,19 @@ pub async fn broadcast_gates(
     settings: &HashMap<String, String>,
     expected_network: Option<&str>,
 ) -> Result<(), AppError> {
-    if !client.source().can_broadcast() && !client.light_wallet() {
-        return Err(AppError::InvalidInput(
-            "chain source is read-only; broadcasting is disabled".to_string(),
-        ));
+    if !client.source().can_broadcast() {
+        if !client.light_wallet() {
+            return Err(AppError::InvalidInput(
+                "chain source is read-only; broadcasting is disabled".to_string(),
+            ));
+        }
+        // Light mode proves the coins through the profile's wallet on the
+        // SPV node: none there yet, no send (spec 2026-12-07 R6).
+        if !client.light_wallet_exists().await? {
+            return Err(AppError::InvalidInput(
+                "light mode is not set up for this wallet yet: Sync once first; the transaction was not sent".to_string(),
+            ));
+        }
     }
     if send_source(client.source(), client.node_url()) == ChainSource::RemoteNode
         && !remote_broadcast_allowed(settings)

@@ -130,6 +130,12 @@ pub trait NodeRpc: Send + Sync {
         false
     }
 
+    /// Whether the light-mode wallet is on the SPV node yet (the first
+    /// light-mode sync makes it). `false` for any other client.
+    async fn light_wallet_exists(&self) -> Result<bool, AppError> {
+        Ok(false)
+    }
+
     // --- Chain reads -------------------------------------------------------
 
     async fn get_blockchain_info(&self) -> Result<BlockchainInfo, AppError>;
@@ -202,6 +208,13 @@ pub trait NodeRpc: Send + Sync {
 impl NodeRpc for NodeRpcClient {
     fn light_wallet(&self) -> bool {
         self.spv_wallet().is_some()
+    }
+
+    async fn light_wallet_exists(&self) -> Result<bool, AppError> {
+        match self.spv_wallet() {
+            Some(w) => w.exists().await,
+            None => Ok(false),
+        }
     }
 
     fn source(&self) -> ChainSource {

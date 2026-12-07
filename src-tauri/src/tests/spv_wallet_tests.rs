@@ -237,3 +237,23 @@ async fn an_address_history_reads_like_the_nodes_and_holds_only_that_address() {
     assert_eq!(txs[1]["inputs"][0]["coin"]["value"], 7);
     assert_eq!(txs[1]["height"], -1);
 }
+
+#[test]
+fn the_account_key_takes_the_prefix_hsd_expects_on_each_network() {
+    use crate::noncustodial::hd::{ExtendedPrivKey, ExtendedPubKey};
+    use crate::noncustodial::network::Network;
+    use crate::noncustodial::spv_wallet::hsd_account_key;
+    let xpub = ExtendedPubKey::from_priv(&ExtendedPrivKey::from_seed(&[7u8; 64]).unwrap())
+        .to_base58check(Network::Regtest);
+    // The app stores every network's key under mainnet's version bytes;
+    // hsd refuses them on regtest ("Network mismatch for xpubkey.").
+    assert!(xpub.starts_with("xpub"));
+    assert_eq!(hsd_account_key(Network::Main, &xpub).unwrap(), xpub);
+    assert!(hsd_account_key(Network::Regtest, &xpub)
+        .unwrap()
+        .starts_with("rpub"));
+    assert!(hsd_account_key(Network::Testnet, &xpub)
+        .unwrap()
+        .starts_with("tpub"));
+    assert!(hsd_account_key(Network::Regtest, "not base58").is_err());
+}

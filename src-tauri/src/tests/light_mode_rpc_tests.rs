@@ -168,11 +168,34 @@ async fn the_broadcast_gates_let_a_light_wallet_client_send() {
         .with_body(chain_main())
         .create_async()
         .await;
+    let mut wallet = wallet;
+    wallet
+        .mock("GET", "/wallet/namehold-p1")
+        .with_body("{}")
+        .create_async()
+        .await;
     let c = light(&node, &wallet);
     let settings = std::collections::HashMap::new();
     crate::noncustodial::rpc::broadcast_gates(&c, &settings, Some("main"))
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn the_broadcast_gates_refuse_light_mode_before_its_wallet_exists() {
+    let (node, mut wallet) = servers().await;
+    wallet
+        .mock("GET", "/wallet/namehold-p1")
+        .with_status(404)
+        .create_async()
+        .await;
+    // No node mock: nothing reaches the SPV node.
+    let c = light(&node, &wallet);
+    let settings = std::collections::HashMap::new();
+    let err = crate::noncustodial::rpc::broadcast_gates(&c, &settings, Some("main"))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("not set up"), "{err}");
 }
 
 #[tokio::test]

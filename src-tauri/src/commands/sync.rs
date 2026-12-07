@@ -513,20 +513,39 @@ pub async fn run_sync_steps(
     // Step 1: Node sync (best-effort).
     // In SPV mode, use the SPV-specific step (explorer-based, no --index-address).
     // In full mode, use the standard node sync step.
+    // Light mode (spec 2026-12-07 R3): the profile's watch-only wallet on its
+    // own SPV node answers for its coins, so the run is the full node's. The
+    // first run makes that wallet, and the node rescans to fill it.
+    let light = if node_mode.is_spv() {
+        match crate::commands::sync_spv::ensure_light_wallet(db_path, profile_id).await {
+            Ok(found) => found,
+            Err(e) => {
+                status
+                    .lock()
+                    .await
+                    .errors
+                    .push(format!("light mode: the wallet on your SPV node: {e}"));
+                None
+            }
+        }
+    } else {
+        None
+    };
     if report_progress {
         let mut s = status.lock().await;
         s.step = "node".into();
-        s.progress_label = if node_mode.is_spv() {
-            "Syncing via SPV node…".into()
-        } else {
-            "Syncing with local node…".into()
+        s.progress_label = match light {
+            Some(crate::commands::sync_spv::LightWallet::Created) => LIGHT_FIRST_SYNC_LABEL.into(),
+            Some(crate::commands::sync_spv::LightWallet::Ready) => "Syncing in light mode…".into(),
+            None if node_mode.is_spv() => "Syncing via SPV node…".into(),
+            None => "Syncing with local node…".into(),
         };
     }
     // A node that cannot answer for the wallet's coins (no address index) is
     // not authoritative for this run: the run's errors say why, and the
     // explorer steps below run as for a node that is behind.
     let mut node_answers_for_coins = true;
-    if node_mode.is_spv() {
+    if node_mode.is_spv() && light.is_none() {
         let _spv_ok = crate::commands::sync_spv::sync_spv_step(db_path, profile_id).await;
     } else if let NodeStep::NotAuthoritative(why) = sync_node_step(db_path, profile_id, &lock).await
     {
@@ -547,9 +566,10 @@ pub async fn run_sync_steps(
     // node that later falls out of sync transparently re-enables the
     // explorer path on the next Sync.)
     //
-    // In SPV mode, the node is NEVER authoritative for names/UTXOs
-    // (SPV nodes don't have --index-address), so always use explorer.
-    let node_authoritative = if node_mode.is_spv() || !node_answers_for_coins {
+    // An SPV node is authoritative only in light mode, through the profile's
+    // watch-only wallet; any other SPV node holds no coins of ours, so the
+    // explorer answers.
+    let node_authoritative = if (node_mode.is_spv() && light.is_none()) || !node_answers_for_coins {
         false
     } else {
         // Both the network and the node belong to the profile being synced,
@@ -642,7 +662,9 @@ pub async fn run_sync_steps(
     // chain (R13). Only against an authoritative node: one that is behind, on
     // another network or SPV would report a mined purchase as unknown and get
     // it rebroadcast or declared lost. Best-effort, like the steps above.
-    if node_authoritative {
+    // Light mode stops here: Shakedex and the exchange read coins and locks
+    // that are not the wallet's (spec 2026-12-07 R8).
+    if node_authoritative && light.is_none() {
         if lost("the Shakedex purchases") {
             return;
         }
@@ -680,6 +702,11 @@ pub async fn run_sync_steps(
         crate::exchange_io::env::sync_step(db_path, profile_id).await;
     }
 }
+
+/// The progress line of the run that made a light-mode wallet: its node now
+/// rescans the chain from genesis (spec 2026-12-07 R3).
+pub const LIGHT_FIRST_SYNC_LABEL: &str =
+    "Light mode: your SPV node is reading this wallet's history from the chain. The first time takes about half an hour; Sync again when it is done.";
 
 /// Spawn a background thread that refreshes the sync lock's heartbeat.
 ///

@@ -12,6 +12,7 @@
 //! not watch is an error, never an empty list: an empty list would read as
 //! "no coins" and mark tracked coins spent.
 
+use crate::noncustodial::network::Network;
 use std::time::Duration;
 
 use reqwest::Client;
@@ -46,6 +47,28 @@ pub fn wallet_url_for_node(node_url: &str) -> Option<String> {
     let port = url.port_or_known_default()?.checked_add(2)?;
     url.set_port(Some(port)).ok()?;
     Some(url.as_str().trim_end_matches('/').to_string())
+}
+
+/// The account key as hsd's wallet takes it on `network`. The app stores
+/// every network's key under mainnet's BIP32 version bytes; hsd checks them
+/// per network (`keyPrefix.xpubkey`: `rpub` on regtest, `tpub` on testnet)
+/// and refuses another network's with "Network mismatch for xpubkey.".
+pub fn hsd_account_key(network: Network, account_xpub: &str) -> Result<String, AppError> {
+    let mut payload = crate::noncustodial::hd::base58check_decode(account_xpub)?;
+    if payload.len() != 78 {
+        return Err(AppError::InvalidInput(format!(
+            "xpub payload must be 78 bytes, got {}",
+            payload.len()
+        )));
+    }
+    let version: u32 = match network {
+        Network::Main => 0x0488_b21e,
+        Network::Testnet => 0x0435_87cf,
+        Network::Regtest => 0xeab4_fa05,
+        Network::Simnet => 0x0420_bd3a,
+    };
+    payload[..4].copy_from_slice(&version.to_be_bytes());
+    Ok(crate::noncustodial::hd::base58check_encode(&payload))
 }
 
 /// The light-mode wallet of one profile on its own SPV node.
@@ -159,6 +182,14 @@ impl SpvWallet {
         )
         .await?;
         Ok(())
+    }
+
+    /// The account key the wallet follows, as hsd spells it.
+    pub async fn account_key(&self) -> Result<Option<String>, AppError> {
+        Ok(self
+            .get(&format!("/wallet/{}/account/default", self.id))
+            .await?
+            .and_then(|a| a["accountKey"].as_str().map(str::to_string)))
     }
 
     /// Rescan every wallet of the plugin from `height`. On an SPV node this

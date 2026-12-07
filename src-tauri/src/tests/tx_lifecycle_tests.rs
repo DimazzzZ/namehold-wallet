@@ -351,14 +351,12 @@ async fn broadcast_refused_in_spv_mode() {
         .await
         .expect("sign");
 
-    // Broadcast must be refused with a read-only error.
-    let err = broadcast_tx_draft(app.state(), draft.id.clone())
+    // Broadcast must be refused. The mock is on loopback, so this is light
+    // mode (spec 2026-12-07) with no wallet plugin answering two ports up:
+    // nothing proves the coins, and nothing is sent.
+    broadcast_tx_draft(app.state(), draft.id.clone())
         .await
-        .expect_err("SPV broadcast must be refused");
-    assert!(
-        matches!(&err, AppError::InvalidInput(msg) if msg.contains("read-only")),
-        "expected InvalidInput read-only error, got {err:?}"
-    );
+        .expect_err("SPV broadcast without its light wallet must be refused");
 
     // Nothing was sent to the mock node.
     m.assert_async().await;
@@ -4656,32 +4654,7 @@ async fn rosen_markets_says_which_chains_have_a_tracked_price() {
     );
 }
 
-/// A node server and a wallet server two ports above it, as hsd serves its
-/// wallet plugin (light mode, spec 2026-12-07).
-async fn node_and_wallet_servers() -> (mockito::Server, mockito::Server) {
-    let opts = |port| mockito::ServerOpts {
-        host: "127.0.0.1",
-        port,
-        ..Default::default()
-    };
-    // Below macOS's ephemeral range (49152+), which hands ports out in
-    // sequence: a port two above a fresh one is usually taken already.
-    let seed = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .subsec_nanos();
-    for i in 0..200u32 {
-        let port = 20_000 + ((seed.wrapping_add(i * 7919)) % 20_000) as u16;
-        let free = |p: u16| std::net::TcpListener::bind(("127.0.0.1", p)).is_ok();
-        if !(free(port) && free(port + 2)) {
-            continue;
-        }
-        let node = mockito::Server::new_with_opts_async(opts(port)).await;
-        let wallet = mockito::Server::new_with_opts_async(opts(port + 2)).await;
-        return (node, wallet);
-    }
-    panic!("no free port pair for a node and its wallet plugin");
-}
+use crate::tests::light_mode_support::node_and_wallet_servers;
 
 /// Spec 2026-12-07 R6: an own SPV node with the profile's light-mode wallet
 /// sends.

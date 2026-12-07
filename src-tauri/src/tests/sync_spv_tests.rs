@@ -306,3 +306,138 @@ async fn per_profile_override_routes_sync_to_override_node() {
 //   deterministically without extra file-system hooks. The first `open_conn`
 //   Err arm IS exercised by `open_conn_error_returns_false` above, giving
 //   identical structural coverage of the same call.
+
+// --- Light mode (spec 2026-12-07 R3): the first sync makes the wallet ---
+
+use crate::commands::sync_spv::{ensure_light_wallet, LightWallet};
+use crate::tests::light_mode_support::node_and_wallet_servers;
+
+/// A real mainnet account key on the profile (hsd's prefix on mainnet is the
+/// app's), so the light-wallet step can re-encode it.
+fn real_xpub(path: &std::path::Path) -> String {
+    let xpub = crate::noncustodial::hd::ExtendedPubKey::from_priv(
+        &crate::noncustodial::hd::ExtendedPrivKey::from_seed(&[7u8; 64]).unwrap(),
+    )
+    .to_base58check(crate::noncustodial::network::Network::Main);
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .execute(
+            "UPDATE wallet_profiles SET account_xpub = ?1 WHERE id = ?2",
+            rusqlite::params![xpub, PROFILE],
+        )
+        .unwrap();
+    xpub
+}
+
+fn light_db(node_url: &str) -> (std::path::PathBuf, TempDbGuard) {
+    let path = seeded_db();
+    set_setting(&path, "node_mode", "spv");
+    set_setting(&path, "chain_source", "local_node");
+    set_setting(&path, "node_rpc_url", node_url);
+    (path.clone(), TempDbGuard(path))
+}
+
+#[tokio::test]
+async fn the_first_light_sync_makes_the_watch_wallet_and_rescans_once() {
+    let (node, mut wallet) = node_and_wallet_servers().await;
+    let id = crate::noncustodial::spv_wallet::wallet_id(PROFILE);
+    wallet
+        .mock("GET", format!("/wallet/{id}").as_str())
+        .with_status(404)
+        .create_async()
+        .await;
+    let put = wallet
+        .mock("PUT", format!("/wallet/{id}").as_str())
+        .match_body(mockito::Matcher::PartialJson(serde_json::json!({
+            "watchOnly": true
+        })))
+        .with_body("{}")
+        .create_async()
+        .await;
+    let rescan = wallet
+        .mock("POST", "/rescan")
+        .match_body(mockito::Matcher::PartialJson(
+            serde_json::json!({"height": 0}),
+        ))
+        .with_body(r#"{"success":true}"#)
+        .create_async()
+        .await;
+    let (path, _g) = light_db(&node.url());
+    real_xpub(&path);
+    let got = ensure_light_wallet(path.to_str().unwrap(), PROFILE)
+        .await
+        .unwrap();
+    assert_eq!(got, Some(LightWallet::Created));
+    put.assert_async().await;
+    rescan.assert_async().await;
+}
+
+#[tokio::test]
+async fn an_existing_light_wallet_is_used_as_it_is() {
+    let (node, mut wallet) = node_and_wallet_servers().await;
+    let id = crate::noncustodial::spv_wallet::wallet_id(PROFILE);
+    let (path, _g) = light_db(&node.url());
+    let xpub = real_xpub(&path);
+    wallet
+        .mock("GET", format!("/wallet/{id}").as_str())
+        .with_body("{}")
+        .create_async()
+        .await;
+    wallet
+        .mock("GET", format!("/wallet/{id}/account/default").as_str())
+        .with_body(serde_json::json!({"accountKey": xpub}).to_string())
+        .create_async()
+        .await;
+    let put = wallet
+        .mock("PUT", mockito::Matcher::Any)
+        .expect(0)
+        .create_async()
+        .await;
+    let rescan = wallet
+        .mock("POST", "/rescan")
+        .expect(0)
+        .create_async()
+        .await;
+    assert_eq!(
+        ensure_light_wallet(path.to_str().unwrap(), PROFILE)
+            .await
+            .unwrap(),
+        Some(LightWallet::Ready)
+    );
+    put.assert_async().await;
+    rescan.assert_async().await;
+}
+
+#[tokio::test]
+async fn an_spv_node_on_another_machine_has_no_light_wallet() {
+    let (path, _g) = light_db("https://10.0.0.5:12037");
+    assert_eq!(
+        ensure_light_wallet(path.to_str().unwrap(), PROFILE)
+            .await
+            .unwrap(),
+        None
+    );
+}
+
+#[tokio::test]
+async fn a_light_wallet_that_follows_another_key_is_refused() {
+    let (node, mut wallet) = node_and_wallet_servers().await;
+    let id = crate::noncustodial::spv_wallet::wallet_id(PROFILE);
+    wallet
+        .mock("GET", format!("/wallet/{id}").as_str())
+        .with_body("{}")
+        .create_async()
+        .await;
+    wallet
+        .mock("GET", format!("/wallet/{id}/account/default").as_str())
+        .with_body(r#"{"accountKey":"xpubSOMEONEELSE"}"#)
+        .create_async()
+        .await;
+    let (path, _g) = light_db(&node.url());
+    real_xpub(&path);
+    // Its coins are another key's: reading them would show a wrong balance.
+    let err = ensure_light_wallet(path.to_str().unwrap(), PROFILE)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("another key"), "{err}");
+}
