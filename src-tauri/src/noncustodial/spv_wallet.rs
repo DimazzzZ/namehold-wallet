@@ -263,3 +263,76 @@ impl SpvWallet {
         )
     }
 }
+
+/// A wallet "details" record in the shape of hsd's `GET /tx/address` entries,
+/// as far as the app reads them: `hash`, `height`, `time`, `mtime`, `block`,
+/// `confirmations`, `inputs[].coin { address, value }` and `outputs[]`
+/// (`value`, `address`, `covenant`). An input the wallet cannot price (not one
+/// of its coins) gets `coin: null`, as hsd gives a coinbase input.
+pub fn details_as_node_tx(d: &serde_json::Value) -> serde_json::Value {
+    let inputs: Vec<serde_json::Value> = d
+        .get("inputs")
+        .and_then(|v| v.as_array())
+        .map(|ins| {
+            ins.iter()
+                .map(|i| match i.get("address").and_then(|a| a.as_str()) {
+                    Some(addr) => serde_json::json!({
+                        "coin": { "address": addr, "value": i.get("value").cloned().unwrap_or(0.into()) }
+                    }),
+                    None => serde_json::json!({ "coin": null }),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let pick = |k: &str| d.get(k).cloned().unwrap_or(serde_json::Value::Null);
+    serde_json::json!({
+        "hash": pick("hash"),
+        "height": pick("height"),
+        "time": pick("time"),
+        "mtime": pick("mtime"),
+        "block": pick("block"),
+        "confirmations": pick("confirmations"),
+        "fee": pick("fee"),
+        "hex": pick("tx"),
+        "inputs": inputs,
+        "outputs": d.get("outputs").cloned().unwrap_or(serde_json::json!([])),
+    })
+}
+
+impl SpvWallet {
+    /// One wallet transaction in [`details_as_node_tx`]'s shape; `None` when
+    /// the wallet never saw it.
+    pub async fn tx_as_node(&self, txid: &str) -> Result<Option<serde_json::Value>, AppError> {
+        Ok(self
+            .get(&format!("/wallet/{}/tx/{}", self.id, txid))
+            .await?
+            .map(|d| details_as_node_tx(&d)))
+    }
+
+    /// The wallet's transactions that pay or spend `address`, newest last as
+    /// hsd lists them, in [`details_as_node_tx`]'s shape. Refuses an address
+    /// the wallet does not watch.
+    pub async fn txs_of_address(&self, address: &str) -> Result<Vec<serde_json::Value>, AppError> {
+        let address = address.trim();
+        if !self.watches(address).await? {
+            return Err(AppError::Rpc(format!(
+                "the light-mode wallet does not watch {address}; its history is not known here"
+            )));
+        }
+        let touches = |d: &serde_json::Value| {
+            ["inputs", "outputs"].iter().any(|k| {
+                d.get(*k).and_then(|v| v.as_array()).is_some_and(|xs| {
+                    xs.iter()
+                        .any(|x| x.get("address").and_then(|a| a.as_str()) == Some(address))
+                })
+            })
+        };
+        Ok(self
+            .history()
+            .await?
+            .iter()
+            .filter(|d| touches(d))
+            .map(details_as_node_tx)
+            .collect())
+    }
+}

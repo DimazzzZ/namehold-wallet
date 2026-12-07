@@ -83,6 +83,7 @@ mod hsd_types_tests;
 mod learnhns_tests;
 mod ledger_hid_transport_tests;
 mod ledger_plan_guard_tests;
+mod light_mode_rpc_tests;
 mod live_exchange_e2e;
 mod live_exchange_it;
 mod live_exchange_nostr;

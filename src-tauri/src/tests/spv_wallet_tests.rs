@@ -197,3 +197,43 @@ async fn a_wrong_api_key_is_named_not_parsed() {
     let err = w.exists().await.unwrap_err();
     assert!(err.to_string().contains("API key"), "{err}");
 }
+
+#[tokio::test]
+async fn an_address_history_reads_like_the_nodes_and_holds_only_that_address() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/wallet/namehold-p1/key/hs1qa")
+        .with_body(r#"{"address":"hs1qa"}"#)
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/wallet/namehold-p1/tx/history")
+        .with_body(
+            serde_json::json!([
+                {"hash": "t1", "height": 10, "block": "b10", "confirmations": 5, "tx": "00",
+                 "inputs": [{"value": 0, "address": null}],
+                 "outputs": [{"value": 7, "address": "hs1qa",
+                              "covenant": {"type": 0, "action": "NONE", "items": []}}]},
+                {"hash": "t2", "height": 11, "block": "b11", "confirmations": 4, "tx": "01",
+                 "inputs": [], "outputs": [{"value": 3, "address": "hs1qb"}]},
+                {"hash": "t3", "height": -1, "block": null, "confirmations": 0, "tx": "02",
+                 "inputs": [{"value": 7, "address": "hs1qa"}],
+                 "outputs": [{"value": 6, "address": "hs1qx"}]}
+            ])
+            .to_string(),
+        )
+        .create_async()
+        .await;
+    let w = SpvWallet::new(&server.url(), "", "p1");
+    let txs = w.txs_of_address("hs1qa").await.unwrap();
+    let hashes: Vec<_> = txs.iter().map(|t| t["hash"].as_str().unwrap()).collect();
+    assert_eq!(hashes, ["t1", "t3"]);
+    assert!(
+        txs[0]["inputs"][0]["coin"].is_null(),
+        "an unpriced input has no coin"
+    );
+    assert_eq!(txs[0]["outputs"][0]["covenant"]["action"], "NONE");
+    assert_eq!(txs[1]["inputs"][0]["coin"]["address"], "hs1qa");
+    assert_eq!(txs[1]["inputs"][0]["coin"]["value"], 7);
+    assert_eq!(txs[1]["height"], -1);
+}

@@ -1,0 +1,155 @@
+//! Light mode (spec 2026-12-07): a node client of the app's own SPV node reads
+//! the profile's coins and transactions from its watch-only wallet, and name
+//! state through the urkel-proof path (`safe`), never as "no coins" or "not
+//! found" about what the wallet cannot see.
+
+use crate::noncustodial::node_rpc::{node_indexes, NodeRpc};
+use crate::noncustodial::rpc::{is_tx_not_found, ChainSource, NodeRpcClient};
+use crate::noncustodial::spv_wallet::SpvWallet;
+
+async fn servers() -> (mockito::ServerGuard, mockito::ServerGuard) {
+    (
+        mockito::Server::new_async().await,
+        mockito::Server::new_async().await,
+    )
+}
+
+fn light(node: &mockito::ServerGuard, wallet: &mockito::ServerGuard) -> NodeRpcClient {
+    NodeRpcClient::new(&node.url(), "", ChainSource::SpvNode).with_spv_wallet(SpvWallet::new(
+        &wallet.url(),
+        "",
+        "p1",
+    ))
+}
+
+#[tokio::test]
+async fn name_state_on_an_spv_node_asks_for_the_proven_state() {
+    let (mut node, wallet) = servers().await;
+    let m = node
+        .mock("POST", "/")
+        .match_body(mockito::Matcher::PartialJson(serde_json::json!({
+            "method": "getnameinfo", "params": ["alice", true]
+        })))
+        .with_body(r#"{"result":{"info":{"name":"alice"}},"error":null,"id":null}"#)
+        .create_async()
+        .await;
+    let c = light(&node, &wallet);
+    let info = c.get_name_info("alice").await.unwrap();
+    assert_eq!(info["info"]["name"], "alice");
+    m.assert_async().await;
+}
+
+#[tokio::test]
+async fn a_light_wallet_client_serves_address_reads_without_node_indexes() {
+    let (node, wallet) = servers().await;
+    // No GET / mock: the node is not asked about indexes it does not have.
+    let c = light(&node, &wallet);
+    let idx = node_indexes(&c).await.unwrap();
+    assert!(idx.address && idx.tx);
+}
+
+#[tokio::test]
+async fn coins_of_an_address_come_from_the_wallet() {
+    let (node, mut wallet) = servers().await;
+    wallet
+        .mock("GET", "/wallet/namehold-p1/key/hs1qa")
+        .with_body("{}")
+        .create_async()
+        .await;
+    wallet
+        .mock("GET", "/wallet/namehold-p1/coin")
+        .with_body(
+            serde_json::json!([{"hash": "aa", "index": 0, "value": 5, "address": "hs1qa",
+                                "height": 9, "coinbase": false,
+                                "covenant": {"type": 0, "action": "NONE", "items": []}}])
+            .to_string(),
+        )
+        .create_async()
+        .await;
+    let c = light(&node, &wallet);
+    let coins = NodeRpc::get_coins_by_address(&c, "hs1qa").await.unwrap();
+    assert_eq!(coins.len(), 1);
+    assert_eq!(coins[0].value, 5);
+}
+
+#[tokio::test]
+async fn a_transaction_the_wallet_has_not_seen_is_no_verdict_not_hsds_not_found() {
+    let (node, mut wallet) = servers().await;
+    wallet
+        .mock("GET", "/wallet/namehold-p1/tx/t9")
+        .with_status(404)
+        .create_async()
+        .await;
+    let c = light(&node, &wallet);
+    let err = NodeRpc::get_raw_transaction(&c, "t9").await.unwrap_err();
+    // hsd's "Transaction not found." would let the send path judge the tx
+    // dropped; the wallet only learns a broadcast tx once it is mined.
+    assert!(!is_tx_not_found(&err), "{err}");
+}
+
+#[tokio::test]
+async fn a_mined_wallet_transaction_reads_as_mined() {
+    let (node, mut wallet) = servers().await;
+    wallet
+        .mock("GET", "/wallet/namehold-p1/tx/t1")
+        .with_body(
+            r#"{"hash":"t1","height":50,"block":"b50","confirmations":2,"tx":"00","inputs":[],"outputs":[]}"#,
+        )
+        .create_async()
+        .await;
+    let c = light(&node, &wallet);
+    let tx = NodeRpc::get_raw_transaction(&c, "t1").await.unwrap();
+    assert_eq!(tx["blockhash"], "b50");
+    assert_eq!(tx["confirmations"], 2);
+}
+
+#[tokio::test]
+async fn a_coin_the_wallet_does_not_hold_is_no_verdict_not_spent() {
+    let (node, mut wallet) = servers().await;
+    wallet
+        .mock("GET", "/wallet/namehold-p1/coin/aa/1")
+        .with_status(404)
+        .create_async()
+        .await;
+    let c = light(&node, &wallet);
+    // `None` is "spent" to the broadcast evidence; the wallet cannot tell a
+    // coin it spent from one that was never its own.
+    assert!(NodeRpc::get_coin(&c, "aa", 1).await.is_err());
+}
+
+#[tokio::test]
+async fn an_address_history_comes_from_the_wallet() {
+    let (node, mut wallet) = servers().await;
+    wallet
+        .mock("GET", "/wallet/namehold-p1/key/hs1qa")
+        .with_body("{}")
+        .create_async()
+        .await;
+    wallet
+        .mock("GET", "/wallet/namehold-p1/tx/history")
+        .with_body(
+            r#"[{"hash":"t1","height":10,"block":"b","confirmations":1,"tx":"00","inputs":[],"outputs":[{"value":1,"address":"hs1qa"}]}]"#,
+        )
+        .create_async()
+        .await;
+    let c = light(&node, &wallet);
+    let txs = NodeRpc::get_txs_by_address(&c, "hs1qa").await.unwrap();
+    assert_eq!(txs[0]["hash"], "t1");
+    assert_eq!(txs[0]["height"], 10);
+}
+
+#[tokio::test]
+async fn a_full_node_client_is_unchanged_by_light_mode() {
+    let (mut node, _wallet) = servers().await;
+    let m = node
+        .mock("POST", "/")
+        .match_body(mockito::Matcher::PartialJson(serde_json::json!({
+            "method": "getnameinfo", "params": ["alice"]
+        })))
+        .with_body(r#"{"result":{"info":null},"error":null,"id":null}"#)
+        .create_async()
+        .await;
+    let c = NodeRpcClient::new(&node.url(), "", ChainSource::LocalNode);
+    c.get_name_info("alice").await.unwrap();
+    m.assert_async().await;
+}
