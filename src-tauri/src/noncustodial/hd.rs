@@ -313,7 +313,7 @@ pub(crate) fn base58check_decode(s: &str) -> Result<Vec<u8>, AppError> {
 }
 
 /// Encode a payload as base58check (appends a 4-byte SHA256d checksum).
-fn base58check_encode(payload: &[u8]) -> String {
+pub(crate) fn base58check_encode(payload: &[u8]) -> String {
     let digest = sha256d(payload);
     let mut full = Vec::with_capacity(payload.len() + 4);
     full.extend_from_slice(payload);

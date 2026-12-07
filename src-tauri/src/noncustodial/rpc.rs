@@ -200,6 +200,11 @@ pub struct NodeRpcClient {
     node_url: String,
     api_key: String,
     source: ChainSource,
+    /// Light mode (spec 2026-12-07): the profile's watch-only wallet on the
+    /// app's own SPV node. Set only by [`NodeRpcClient::for_profile`] for an
+    /// SPV source on this machine; reads of the profile's coins and
+    /// transactions go to it instead of index routes the SPV node refuses.
+    spv_wallet: Option<crate::noncustodial::spv_wallet::SpvWallet>,
 }
 
 // Manual `Debug` that redacts `api_key` — the key is a bearer credential for
@@ -347,6 +352,12 @@ pub fn is_node_rejection(e: &AppError) -> bool {
 /// (hsd 8.0.0 `lib/node/rpc.js`, `MISC_ERROR` = -1). Any other error hsd sends
 /// — a parameter it refused, a method it lacks — is still its answer
 /// ([`is_node_rejection`]) but says nothing about the transaction.
+/// Light mode: the wallet has not seen a transaction (spec 2026-12-07 R5).
+pub const LIGHT_TX_UNSEEN: &str = "light mode: the wallet has not seen this transaction in a block yet; an SPV node learns its own sends only once they are mined";
+
+/// Light mode: the wallet holds no such unspent coin (spec 2026-12-07 R5).
+pub const LIGHT_COIN_UNKNOWN: &str = "light mode: the wallet holds no such unspent coin, and cannot tell a coin it spent from one that was never its own";
+
 pub fn is_tx_not_found(e: &AppError) -> bool {
     matches!(e, AppError::NodeRefused { message, code: -1 } if message == "Transaction not found.")
 }
@@ -382,7 +393,7 @@ pub fn remote_broadcast_allowed(settings: &HashMap<String, String>) -> bool {
 pub(crate) const NODE_REPLY_MAX_BYTES: usize = 64 * 1024 * 1024;
 
 /// A node reply's body as JSON, at most [`NODE_REPLY_MAX_BYTES`] of it.
-async fn read_node_json(resp: reqwest::Response) -> Result<serde_json::Value, String> {
+pub(crate) async fn read_node_json(resp: reqwest::Response) -> Result<serde_json::Value, String> {
     let body = crate::http::read_capped(resp, NODE_REPLY_MAX_BYTES)
         .await
         .map_err(|e| e.to_string())?;
@@ -462,6 +473,7 @@ impl NodeRpcClient {
             node_url: node_url.trim_end_matches('/').to_string(),
             api_key: String::new(),
             source,
+            spv_wallet: None,
         })
     }
 
@@ -478,6 +490,7 @@ impl NodeRpcClient {
             node_url: node_url.trim_end_matches('/').to_string(),
             api_key: api_key.to_string(),
             source,
+            spv_wallet: None,
         })
     }
 
@@ -516,7 +529,47 @@ impl NodeRpcClient {
     pub fn for_profile(conn: &rusqlite::Connection, profile_id: &str) -> Result<Self, AppError> {
         let cfg =
             crate::noncustodial::node_config::effective_node_config_for_profile(conn, profile_id)?;
-        Ok(Self::from_effective_config(&cfg))
+        let client = Self::from_effective_config(&cfg);
+        if cfg.chain_source != ChainSource::SpvNode {
+            return Ok(client);
+        }
+        Ok(
+            match crate::noncustodial::spv_wallet::wallet_url_for_node(&cfg.node_rpc_url) {
+                Some(url) => {
+                    client.with_spv_wallet(crate::noncustodial::spv_wallet::SpvWallet::new(
+                        &url,
+                        &cfg.node_rpc_api_key,
+                        profile_id,
+                    ))
+                }
+                None => client,
+            },
+        )
+    }
+
+    /// This client with light mode's wallet source (see the `spv_wallet` field).
+    pub(crate) fn with_spv_wallet(
+        mut self,
+        wallet: crate::noncustodial::spv_wallet::SpvWallet,
+    ) -> Self {
+        self.spv_wallet = Some(wallet);
+        self
+    }
+
+    /// The light-mode wallet, when this client reads through one.
+    pub(crate) fn spv_wallet(&self) -> Option<&crate::noncustodial::spv_wallet::SpvWallet> {
+        self.spv_wallet.as_ref()
+    }
+
+    /// `getnameinfo`-family params: an SPV node keeps no name tree, and
+    /// answers only `safe` lookups, proven by peers against the tree root of
+    /// a block at least 12 deep (hsd `rpc.js` `getNameState`).
+    fn name_params(&self, arg: &str) -> serde_json::Value {
+        if self.source == ChainSource::SpvNode {
+            serde_json::json!([arg, true])
+        } else {
+            serde_json::json!([arg])
+        }
     }
 
     pub fn source(&self) -> ChainSource {
@@ -610,7 +663,7 @@ impl NodeRpcClient {
 
     /// `getnameinfo` — on-chain name state (params: `["name"]`).
     pub async fn get_name_info(&self, name: &str) -> Result<serde_json::Value, AppError> {
-        self.call("getnameinfo", serde_json::json!([name])).await
+        self.call("getnameinfo", self.name_params(name)).await
     }
 
     /// `getnamebyhash` — resolve a nameHash (hex) to its raw name string.
@@ -627,7 +680,7 @@ impl NodeRpcClient {
     /// callers can fall back to the paired covenant's `rawName` when present.
     pub async fn get_name_by_hash(&self, name_hash_hex: &str) -> Result<Option<String>, AppError> {
         match self
-            .call::<serde_json::Value>("getnamebyhash", serde_json::json!([name_hash_hex]))
+            .call::<serde_json::Value>("getnamebyhash", self.name_params(name_hash_hex))
             .await
         {
             Ok(serde_json::Value::String(name)) if !name.is_empty() => Ok(Some(name)),
@@ -643,8 +696,7 @@ impl NodeRpcClient {
 
     /// `getnameresource` — current DNS resource for a name (params: `["name"]`).
     pub async fn get_name_resource(&self, name: &str) -> Result<serde_json::Value, AppError> {
-        self.call("getnameresource", serde_json::json!([name]))
-            .await
+        self.call("getnameresource", self.name_params(name)).await
     }
 
     /// The node's status via the REST route `GET /` (not the `getinfo` RPC,
@@ -683,6 +735,9 @@ impl NodeRpcClient {
     /// empty list read the node's indexes first
     /// ([`crate::noncustodial::node_rpc::node_indexes`]).
     pub async fn get_coins_by_address(&self, address: &str) -> Result<Vec<NodeCoin>, AppError> {
+        if let Some(w) = &self.spv_wallet {
+            return w.coins_of_address(address).await;
+        }
         let url = format!("{}/coin/address/{}", self.node_url, address);
         let resp = self
             .http
@@ -711,6 +766,14 @@ impl NodeRpcClient {
     /// dollarydoos, or `None` when it is spent or unknown. (`gettxout` reports
     /// neither the covenant nor a spent coin usefully.)
     pub async fn get_coin(&self, txid: &str, index: u32) -> Result<Option<NodeCoin>, AppError> {
+        if let Some(w) = &self.spv_wallet {
+            // The wallet cannot tell a coin it spent from one never its own,
+            // and `None` reads as "spent": only a held coin is an answer.
+            return match w.coin(txid, index).await? {
+                Some(c) => Ok(Some(c)),
+                None => Err(AppError::Rpc(LIGHT_COIN_UNKNOWN.into())),
+            };
+        }
         let url = format!("{}/coin/{}/{}", self.node_url, txid, index);
         let resp = self
             .http
@@ -776,6 +839,9 @@ impl NodeRpcClient {
         &self,
         address: &str,
     ) -> Result<Vec<serde_json::Value>, AppError> {
+        if let Some(w) = &self.spv_wallet {
+            return w.txs_of_address(address).await;
+        }
         let url = format!("{}/tx/address/{}", self.node_url, address);
         let resp = self
             .http
@@ -826,6 +892,15 @@ impl NodeRpcClient {
 
     /// `getrawtransaction` with verbose=1 — full decoded tx by hash.
     pub async fn get_raw_transaction(&self, txid: &str) -> Result<serde_json::Value, AppError> {
+        if let Some(w) = &self.spv_wallet {
+            // Never hsd's "Transaction not found.": the wallet learns a tx it
+            // broadcast only once a block carries it, so its absence is no
+            // verdict on the mempool.
+            return w
+                .raw_transaction(txid)
+                .await?
+                .ok_or_else(|| AppError::Rpc(LIGHT_TX_UNSEEN.into()));
+        }
         self.call("getrawtransaction", serde_json::json!([txid, 1]))
             .await
     }
@@ -856,6 +931,12 @@ impl NodeRpcClient {
     /// phrase `"tx index not enabled"` so callers can detect it uniformly
     /// across hsd versions (mirrors the address-index normalization above).
     pub async fn get_tx_by_hash(&self, txid: &str) -> Result<serde_json::Value, AppError> {
+        if let Some(w) = &self.spv_wallet {
+            return w
+                .tx_as_node(txid)
+                .await?
+                .ok_or_else(|| AppError::Rpc(LIGHT_TX_UNSEEN.into()));
+        }
         let url = format!("{}/tx/{}", self.node_url, txid);
         let resp = self
             .http
@@ -964,7 +1045,9 @@ impl NodeRpcClient {
     /// chain source is read-only (`Explorer`), so a misconfigured profile can
     /// never silently drop a signed transaction.
     pub async fn send_raw_transaction(&self, raw_tx_hex: &str) -> Result<String, AppError> {
-        if !self.source.can_broadcast() {
+        // Light mode sends through the app's own SPV node, which relays to
+        // its peers; an SPV node without the profile's wallet stays read-only.
+        if !self.source.can_broadcast() && self.spv_wallet.is_none() {
             return Err(AppError::InvalidInput(
                 "chain source is read-only; broadcasting is disabled".to_string(),
             ));
@@ -1296,7 +1379,7 @@ pub fn mined_height(
 /// The node refused the API key (HTTP 401): say so, and where to fix it,
 /// instead of "non-JSON body". Still not hsd's verdict on any transaction, so
 /// a transport error like any other.
-fn refuse_unauthorized(status: reqwest::StatusCode) -> Result<(), AppError> {
+pub(crate) fn refuse_unauthorized(status: reqwest::StatusCode) -> Result<(), AppError> {
     if status == reqwest::StatusCode::UNAUTHORIZED {
         return Err(AppError::Rpc(
             "the node refused the API key (HTTP 401): set the node's API key in \
@@ -1371,7 +1454,8 @@ pub fn send_source(source: ChainSource, node_url: &str) -> ChainSource {
 /// The gates every send passes before a signed transaction leaves the
 /// wallet — the user's broadcast and the sync job's rebroadcast alike:
 ///
-/// - the chain source can broadcast at all (Explorer and SPV are read-only);
+/// - the chain source can broadcast at all (Explorer and an SPV node without
+///   the profile's light-mode wallet are read-only);
 /// - a remote node also needs the user's "Allow sending via remote node"
 ///   opt-in, so no code path broadcasts through someone else's node without
 ///   it. Remote is decided by [`send_source`];
@@ -1383,9 +1467,18 @@ pub async fn broadcast_gates(
     expected_network: Option<&str>,
 ) -> Result<(), AppError> {
     if !client.source().can_broadcast() {
-        return Err(AppError::InvalidInput(
-            "chain source is read-only; broadcasting is disabled".to_string(),
-        ));
+        if !client.light_wallet() {
+            return Err(AppError::InvalidInput(
+                "chain source is read-only; broadcasting is disabled".to_string(),
+            ));
+        }
+        // Light mode proves the coins through the profile's wallet on the
+        // SPV node: none there yet, no send (spec 2026-12-07 R6).
+        if !client.light_wallet_exists().await? {
+            return Err(AppError::InvalidInput(
+                "light mode is not set up for this wallet yet: Sync once first; the transaction was not sent".to_string(),
+            ));
+        }
     }
     if send_source(client.source(), client.node_url()) == ChainSource::RemoteNode
         && !remote_broadcast_allowed(settings)

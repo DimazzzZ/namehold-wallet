@@ -82,7 +82,7 @@ brew install --cask dimazzzz/tap/namehold
 
 The cask installs the same `.dmg` from the latest release and checks it against that release's sha256. The app is still not code-signed, so the first launch needs the step in [macOS](#macos).
 
-Once installed, the app updates itself (see [Auto-update](#auto-update-since-v020)). On first launch it asks how to connect: a local full node, a remote node or SPV. On Windows, a local node needs a Node RPC API key set in Settings › Connections first.
+Once installed, the app updates itself (see [Auto-update](#auto-update-since-v020)). On first launch it asks how to connect: a local full node, a remote node or light mode (a small SPV node on this device that sends). On Windows, a local node needs a Node RPC API key set in Settings › Connections first.
 
 ## Features
 
@@ -171,24 +171,17 @@ Once installed, the app updates itself (see [Auto-update](#auto-update-since-v02
 - Crash recovery: if the daemon dies, the app respawns it on startup.
 - The background daemon never signs; it publishes listings already signed to LearnHNS Market (on mainnet, for listings you chose to publish), keeps your Exchange offers listed and answers takes, sends only the exchange transactions you signed at a trade's Commit, and sends the Shakedex "Ready to finalize" reminders and the Exchange's notifications, so they arrive with the app closed.
 
-### Connections: local node, remote node, SPV
+### Connections: local node, remote node, light mode
 
-- **Chain source** in Settings → Connections (and the first-run screen) picks how
-  the wallet reaches the network: **Local full node** (the app runs hsd on this
-  device; the default), **Remote node** (an hsd you run elsewhere), **SPV** or
-  **Read-only**.
+- **Chain source** in Settings → Connections (and the first-run screen) picks how the wallet reaches the network: **Local full node** (the app runs hsd on this device; the default), **Remote node** (an hsd you run elsewhere), **Light mode** or **Read-only**.
 - **Remote node** — point at an existing hsd's RPC; **Test connection** checks that
   it is reachable, synced and on the wallet's network before you save. Sending
   through it is off until you tick **"Allow sending via remote node"**. Your keys
   never leave the device either way.
-- **SPV** — a **lightweight alternative** to the full node: it downloads only
-  block headers (about 150 MB vs about 125 GB), enabling fast first launch and minimal disk
-  usage. **Balance and name data come from the explorer** — sending is blocked in SPV
-  mode (read-only). hsd then runs with `--spv` instead of `--index-address
-  --index-tx`.
+- **Light mode** — a quick start that still sends: the app runs hsd as an SPV node on this device (`--spv` instead of `--index-address --index-tx`; about 150 MB of headers vs about 125 GB, an hour or two to sync on mainnet). The node's wallet plugin follows your wallet as a watch-only wallet, so coins and history come from blocks the node checked against their headers, not from the explorer; name state comes from proofs a few hours behind the chain. The first sync after choosing it rereads the chain (about half an hour on mainnet); sync again when it is done, then you can send. Shakedex selling and buying, the HNS⇄BTC exchange and Speed up are unavailable in light mode, and the node's peers can tell which addresses are yours. An SPV node on another machine stays read-only and reads from the explorer.
 - **Explorer failover** — all explorer HTTP requests support automatic failover to a
   configurable fallback URL.
-- **SPV indicator** in the readiness pill's panel — reads "Reads from the explorer (SPV)" when in SPV mode.
+- **Light mode indicator** in the readiness pill's panel — reads "Light mode: coins from your SPV node, other reads from the explorer" in light mode.
 
 ### Keyboard-first navigation
 

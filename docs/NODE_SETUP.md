@@ -180,25 +180,18 @@ Wallets on different networks do not share a node. Each network gets its own hsd
 
 - **Which URL a local-node wallet uses.** A wallet whose chain source is a local node, with no node URL of its own, reaches its network's default port (mainnet 12037, testnet 13037, regtest 14037) whenever the app-wide node URL is only a default: empty, or a loopback URL on some network's default port. An app-wide URL you set by hand (another machine on your network, a custom port) is used as is, for every local-node wallet. A per-wallet node URL always wins. Nothing rewrites the app-wide URL when a node starts.
 - **Nodes you run yourself.** A node that answers on the network's port on the right chain but that Namehold did not start is used, never stopped: its Stop button is disabled with "This node was not started by Namehold, so Namehold does not stop it.", and quitting leaves it alone.
-- **Full or SPV is per network.** The Chain source selector sets it for the active wallet's network; your other networks keep theirs.
+- **Full or light mode (SPV) is per network.** The Chain source selector sets it for the active wallet's network; your other networks keep theirs.
 
-## SPV mode (lightweight alternative)
+## Light mode (SPV node that sends)
 
-For users who don't need to send transactions or want faster initial setup:
+For users who want to start quickly without downloading a full node:
 
-- **SPV mode** runs hsd with `--spv` (no `--index-address`), downloading only block
-  headers. Much faster initial sync and minimal disk usage (about 150 MB vs about 125 GB).
-- **Read-only** — cannot send transactions. Balance and name data come from the
-  explorer.
-- **Explorer failover** — set a fallback URL in Settings for when the primary
-  explorer is unreachable.
-- **To enable:** Settings → Connections → Chain source → select "SPV — lightweight, read-only (headers only, explorer for data)" → Save settings. There is no separate "Node mode" dropdown; the one selector sets both the source and, for a local node, whether the active wallet's network's node runs full or SPV. Each network keeps its own choice.
-- **Status indicator:** the readiness pill's panel reads "Reads from the explorer (SPV)" when SPV mode is active.
-
-SPV mode is ideal for:
-- **Viewing your wallet** without waiting for full sync
-- **Monitoring names/auctions** without needing to send
-- **Low-disk environments** where full node storage isn't feasible
-- **Quick setup** for new users who want to see their balance immediately
-
-To send transactions, switch back to "Local full node (this device runs hsd)" and wait for sync.
+- **Light mode** runs hsd with `--spv` (no `--index-address --index-tx`), downloading only block headers: about 150 MB vs about 125 GB, and an hour or two to sync on mainnet.
+- **It sends.** hsd's wallet plugin on the node (RPC port + 2: 12039 on mainnet) holds a watch-only wallet per Namehold wallet, following its account public key. Coins and history come from that wallet, in blocks the node checked against their headers; name state comes from proofs at the node's safe root and can trail the chain by a few hours. Keys and signing stay in the app.
+- **First sync.** The first Sync after choosing light mode makes the node's wallet and has the node reread the chain for it, which takes about half an hour on mainnet. The progress line says so; Sync again when it is done. Until then sending says "Light mode is not set up for this wallet yet: Sync once so your SPV node starts following its addresses."
+- **Not available in light mode:** Shakedex selling and buying, the HNS⇄BTC exchange and Speed up. Use a full node for them.
+- **Privacy:** the bloom filter the node sends to its peers tells them which addresses are yours.
+- **Only on this device.** An SPV node on another machine (a node URL that is not `127.0.0.1`, `localhost` or `[::1]`) stays read-only and reads balance and name data from the explorer.
+- **Explorer failover** — set a fallback URL in Settings for when the primary explorer is unreachable; reads fall back to the explorer while the node is not synced.
+- **To enable:** Settings → Connections → Chain source → select "Light mode — a small SPV node on this device that sends" → Save settings, then stop and start the node so hsd restarts with `--spv`. There is no separate "Node mode" dropdown; the one selector sets both the source and, for a local node, whether the active wallet's network's node runs full or SPV. Each network keeps its own choice.
+- **Status indicator:** the readiness pill's panel reads "Light mode: coins from your SPV node, other reads from the explorer" in light mode.

@@ -88,7 +88,7 @@ Steps:
 
 1. Settings › Connections › `Chain source` → `Remote node (point at someone else's hsd)`, `Node RPC URL (sending)` `http://127.0.0.1:14037`, key `test`, `Allow sending via remote node` ticked → `Save settings` → confirm. Exchange: banner and buttons as E1 step 2.
 2. Untick `Allow sending via remote node` → `Save settings`. Exchange again.
-3. Optional (P3): `Chain source` `SPV — lightweight, read-only (headers only, explorer for data)` (it needs an hsd restart: only if the maintainer agrees), Exchange again.
+3. Optional (P3): `Chain source` `Light mode — a small SPV node on this device that sends` (it needs an hsd restart: only if the maintainer agrees), Exchange again.
 4. Back to `Local full node (this device runs hsd)` with the URL and key → `Save settings` → confirm. Exchange again.
 
 Expected:

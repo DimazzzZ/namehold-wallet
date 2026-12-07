@@ -13,6 +13,7 @@ export interface Guide {
 
 /** Help page order. */
 const ORDER = [
+  "start-quickly-in-light-mode",
   "sell-hns-on-another-chain",
   "get-a-name-at-auction",
   "buy-a-listed-name",

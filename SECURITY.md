@@ -210,45 +210,44 @@ The node and explorer clients follow no redirects and cap replies (node 64 MiB, 
 
 ---
 
-## SPV mode
+## Light mode
 
-### What SPV mode does
+### What light mode does
 
-SPV (Simplified Payment Verification) mode runs hsd with `--spv` instead of
-`--index-address --index-tx`. This means:
+Light mode runs hsd on this device as an SPV node (`--spv` instead of `--index-address --index-tx`): about 150 MB of headers and an hour or two to sync on mainnet. It still sends. hsd's wallet plugin on that node (the node's RPC port + 2, 12039 on mainnet, with the node's API key unless `wallet-api-key` is set) holds a watch-only wallet per profile, `namehold-<profile id>`, that follows the profile's account public key with a lookahead of 200 addresses per branch. Keys and signing stay in the app, as in every mode; the wallet plugin only ever sees the account public key.
 
-- **No address indexing** — the node doesn't track which coins belong to which address.
-- **No transaction indexing** — the node doesn't store full transaction details.
-- **Read-only** — the wallet cannot send transactions in SPV mode.
-- **Explorer-dependent** — balance and name data come from the configured explorer.
+- **Coins and history** come from the light wallet: transactions in blocks the node checked against their headers, matched by the bloom filter the node sends to its peers. No explorer answers for the wallet's coins once the node is synced.
+- **Name state** comes from urkel proofs at the node's safe root, at least 12 confirmations behind the tip. The name tree's root moves only every 36 blocks, so a name's owner, value or covenant can trail the chain by a few hours. Auction phases are computed from the height and do not lag.
+- **The first sync** makes the light wallet and has the node rescan from genesis (about half an hour on mainnet), since the app does not know when the wallet first received coins. Until hsd took that rescan, the next sync rescans again instead of reading the wallet without its older coins. A wallet that exists but follows another account key is refused rather than read as this profile's.
 
-### Security implications
+### What is enforced
 
-1. **Explorer trust**: In SPV mode, the wallet trusts the explorer for balance and name data. If the explorer is compromised, it could show incorrect data. Mitigation: configure a trusted explorer and optionally set a fallback URL. The explorer also says which addresses were used, and the sync derives and stores more addresses from that answer: an explorer that lists a transaction for every address makes each sync derive at most five gap limits of addresses per branch (`EXPLORER_WINDOW_ROUNDS`). That growth derives public keys and addresses only; the sync never signs, sends or touches a private key. Each of those addresses is queried on its own, so the explorer learns up to `EXPLORER_WINDOW_ROUNDS` × gap limit freshly derived addresses of this wallet per branch per sync, on top of the ones it was already asked about, all from the device's IP address.
+1. **Sending only through the app's own SPV node, once its wallet exists.** A light wallet is attached only to an SPV node on a loopback address (`127.0.0.1`, `localhost`, `[::1]`). The broadcast gates let that client through once its wallet exists on the node and hand the signed transaction to the node's `sendrawtransaction`, which relays it to peers. Before the first light sync made the wallet, the gates refuse and the write capability says to sync once. The write capability probes the node as a local full node: reachable, synced and on the wallet's chain.
 
-2. **No local verification**: Unlike full node mode, SPV mode doesn't verify
-   transactions locally against the full chain. The explorer is the source of truth
-   for reads.
+2. **An SPV node elsewhere stays read-only.** An SPV node that is not on loopback holds no wallet of ours, and nothing proves our coins through it: it gets no light wallet, keeps every SPV refusal of sending and name actions at the write-capability and broadcast checks, and reads from the explorer.
 
-3. **Read-only guarantee**: SPV mode blocks all write operations (sending, name
-   actions) at the write-capability check level. Even if the explorer is compromised,
-   it cannot trick the wallet into signing malicious transactions.
+3. **Absence from the light wallet is no verdict.** An SPV wallet learns a transaction it broadcast only once it is mined. A transaction the wallet has not seen is an error, never hsd's "Transaction not found.", so the send path never judges it dropped; a coin the wallet does not hold is an error, never "spent".
 
-4. **hsd still runs locally**: The SPV node still runs on your machine and handles
-   block header verification. The explorer is only used for data reads, not for
-   transaction validation.
+4. **Shakedex, the exchange and Speed up stay off.** They read coins and locks that are not the wallet's, or need a mempool reply an SPV node does not give. A light-mode sync skips the Shakedex and exchange steps; selling, buying, the HNS⇄BTC exchange and Speed up refuse as for any SPV node; the Market cannot verify listings.
 
-### When to use SPV mode
+5. **Explorer trust (explorer source, SPV node elsewhere, node not synced)**: With the explorer as source, or an SPV node on another machine, the wallet trusts the explorer for balance and name data; any node that is not synced falls back to it the same way, a light-mode node included. If the explorer is compromised, it could show incorrect data. Mitigation: configure a trusted explorer and optionally set a fallback URL. The explorer also says which addresses were used, and the sync derives and stores more addresses from that answer: an explorer that lists a transaction for every address makes each sync derive at most five gap limits of addresses per branch (`EXPLORER_WINDOW_ROUNDS`). That growth derives public keys and addresses only; the sync never signs, sends or touches a private key. Each of those addresses is queried on its own, so the explorer learns up to `EXPLORER_WINDOW_ROUNDS` × gap limit freshly derived addresses of this wallet per branch per sync, on top of the ones it was already asked about, all from the device's IP address.
 
-- **Quick setup**: When you want to see your balance immediately without waiting for
-  full sync.
-- **Low-disk environments**: When you can't afford ~15GB for a full node.
-- **Monitoring**: When you only need to watch names/auctions without sending.
+### Explicitly not enforced
 
-### When NOT to use SPV mode
+- **A light-mode send is not reported refused or dropped.** `sendrawtransaction` returns before the transaction reaches a mempool and an SPV node has no mempool to ask, so a send stays broadcasted until it is mined. A transaction peers refused keeps its coins held until it is abandoned.
+- **Name state is not current.** A name action built right after a change of that name can be built on the old state and, per the item above, is not reported refused.
+- **Privacy is not a full node's.** The bloom filter the node sends to its peers tells them which addresses are the wallet's. One node's wallet plugin holds the light wallets of every profile on that network.
+- **Fees:** an SPV node has no fee estimate, so light mode uses the fixed fallback rate, as a node without one does.
 
-- **Sending transactions**: Switch to full node mode to send.
-- **High-security requirements**: Full node mode provides stronger security guarantees.
+### When to use light mode
+
+- **Quick setup**: when you do not want to download a full node and wait a day before the wallet works.
+- **Low-disk environments**: about 150 MB instead of a full node's chain.
+
+### When NOT to use light mode
+
+- **Shakedex, the exchange or Speed up**: switch to a full node.
+- **Address privacy from peers, or current name state**: a full node keeps both.
 
 ---
 

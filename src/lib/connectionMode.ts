@@ -10,7 +10,7 @@ export type ConnectionMode = "local_full" | "local_spv" | "remote_node" | "explo
 
 export const CONNECTION_MODE_LABELS: Record<ConnectionMode, string> = {
   local_full: "Local full node (this device runs hsd)",
-  local_spv: "SPV — lightweight, read-only (headers only, explorer for data)",
+  local_spv: "Light mode — a small SPV node on this device that sends",
   remote_node: "Remote node (point at someone else's hsd)",
   explorer: "Read-only (never send)",
 };

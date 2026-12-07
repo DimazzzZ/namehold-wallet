@@ -40,7 +40,7 @@ use crate::AppState;
 const MNEMONIC: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon \
                         abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon \
                         abandon abandon art";
-const PROFILE: &str = "regit1";
+pub(crate) const PROFILE: &str = "regit1";
 const NET: Network = Network::Regtest;
 
 /// `Some((url, api_key))` when integration tests are enabled, else `None` (skip).
@@ -52,10 +52,10 @@ fn it_env() -> Option<(String, String)> {
     Some((url, key))
 }
 
-fn seed() -> [u8; 64] {
+pub(crate) fn seed() -> [u8; 64] {
     hd::seed_from_mnemonic(MNEMONIC, "").unwrap()
 }
-fn master() -> ExtendedPrivKey {
+pub(crate) fn master() -> ExtendedPrivKey {
     ExtendedPrivKey::from_seed(&seed()).unwrap()
 }
 
@@ -65,7 +65,7 @@ fn account_xpub() -> String {
 }
 
 /// Account xpub for a specific BIP44 account index (m/44'/coin'/acct').
-fn account_xpub_at(acct: u32) -> String {
+pub(crate) fn account_xpub_at(acct: u32) -> String {
     let path = hd::bip44_path(NET, acct, 0, 0);
     let account = master().derive_path(&path[..3]).unwrap();
     ExtendedPubKey::from_priv(&account).to_base58check(NET)
@@ -93,7 +93,7 @@ fn test_acct() -> u32 {
 /// hsd's regtest mempool kept it unmined, and every test spending its change
 /// stalled behind it. Clear of the fixed private accounts (0-24) and of
 /// [`fresh_acct`] (100 000 up); hardened indexes stay below 2^31.
-fn unique_acct() -> u32 {
+pub(crate) fn unique_acct() -> u32 {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -124,7 +124,7 @@ fn fresh_acct(tip: i64) -> u32 {
 /// Used to give a test its OWN funding address so it never inherits the
 /// coin set that sibling tests pile onto the shared `acct 0` address (the
 /// live suite runs serially against one chain).
-fn leaf00_at(acct: u32) -> (String, String, String) {
+pub(crate) fn leaf00_at(acct: u32) -> (String, String, String) {
     let (_sk, pk, addr) = hd::derive_address(NET, &seed(), acct, 0, 0).unwrap();
     let spk = hex::encode(crate::noncustodial::address::script_pubkey_from_pubkey(&pk).unwrap());
     (addr, spk, hex::encode(pk))
@@ -162,7 +162,7 @@ fn seeded_conn_acct(url: &str, api_key: &str, acct: u32) -> rusqlite::Connection
 /// The seeding half of [`seeded_conn_acct`], split out so a test that needs a
 /// FILE-backed DB (the chain scanner reopens the DB by path, which an in-memory
 /// connection cannot share) can reuse the exact same profile fixture.
-fn seed_profile_into(conn: &rusqlite::Connection, url: &str, api_key: &str, acct: u32) {
+pub(crate) fn seed_profile_into(conn: &rusqlite::Connection, url: &str, api_key: &str, acct: u32) {
     let (addr, spk, pubkey) = leaf00_at(acct);
     db::queries::insert_wallet_profile(
         conn,
@@ -206,7 +206,7 @@ fn seed_profile_into(conn: &rusqlite::Connection, url: &str, api_key: &str, acct
     }
 }
 
-fn app_with(conn: rusqlite::Connection) -> tauri::App<tauri::test::MockRuntime> {
+pub(crate) fn app_with(conn: rusqlite::Connection) -> tauri::App<tauri::test::MockRuntime> {
     mock_builder()
         .manage(AppState {
             db: std::sync::Mutex::new(conn),
@@ -223,7 +223,7 @@ fn app_with(conn: rusqlite::Connection) -> tauri::App<tauri::test::MockRuntime> 
         .expect("mock app")
 }
 
-fn unlock(app: &tauri::App<tauri::test::MockRuntime>) {
+pub(crate) fn unlock(app: &tauri::App<tauri::test::MockRuntime>) {
     let state = app.state::<AppState>();
     *state.signer.lock().unwrap() = Some(SignerSession::unlock(
         PROFILE.to_string(),
@@ -251,7 +251,10 @@ fn track_name(app: &tauri::App<tauri::test::MockRuntime>, name: &str) {
     .unwrap();
 }
 
-fn draft_status(app: &tauri::App<tauri::test::MockRuntime>, id: &str) -> db::queries::TxDraftRow {
+pub(crate) fn draft_status(
+    app: &tauri::App<tauri::test::MockRuntime>,
+    id: &str,
+) -> db::queries::TxDraftRow {
     let state = app.state::<AppState>();
     let c = state.db.lock().unwrap();
     db::queries::get_tx_draft(&c, id).unwrap().unwrap()
@@ -1349,7 +1352,7 @@ async fn settle(
 
 /// A profile seeded into a FILE-backed DB, which the chain scanner needs: it
 /// reopens the database by path, so an in-memory connection is invisible to it.
-fn file_backed_app(
+pub(crate) fn file_backed_app(
     url: &str,
     key: &str,
     acct: u32,

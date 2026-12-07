@@ -21,6 +21,11 @@
 #   scripts/regtest.sh start-cpfp         # an indexed node whose blocks hold
 #                                         # only a few transactions (Speed up)
 #   scripts/regtest.sh stop-cpfp          # stop that node
+#   scripts/regtest.sh start-light        # light mode's pair: a full node
+#                                         # serving BIP37 and an SPV node
+#                                         # (wallet plugin on) that peers
+#                                         # only with it
+#   scripts/regtest.sh stop-light         # stop that pair
 #
 # Requires: hsd + hsd-cli on PATH (brew install hsd, or npm i -g hsd).
 set -euo pipefail
@@ -59,6 +64,18 @@ CPFP_PID_FILE="$CPFP_DIR/hsd.pid"
 CPFP_PORT="44037"
 CPFP_URL="http://$RPC_HOST:$CPFP_PORT"
 CPFP_MAX_WEIGHT="5700"
+
+# Light mode's pair (spec 2026-12-07): a full node that serves BIP37 filters
+# (hsd serves merkle blocks only with --bip37) and an SPV node that peers only
+# with it, its wallet plugin two ports above its HTTP port as light mode reads
+# it. Their own data dirs and ports, their own chain.
+LIGHT_FULL_DIR="$REGTEST_DIR/light-full"
+LIGHT_FULL_PORT="54037"
+LIGHT_FULL_P2P="54038"
+LIGHT_FULL_URL="http://$RPC_HOST:$LIGHT_FULL_PORT"
+LIGHT_SPV_DIR="$REGTEST_DIR/light-spv"
+LIGHT_SPV_PORT="64037"
+LIGHT_SPV_URL="http://$RPC_HOST:$LIGHT_SPV_PORT"
 
 log()  { printf '[regtest] %s\n' "$*" >&2; }
 die()  { printf '[regtest] error: %s\n' "$*" >&2; exit 1; }
@@ -273,8 +290,66 @@ cmd_stop_cpfp() {
   log "Speed up node stopped"
 }
 
+light_full_cli() {
+  need hsd-cli
+  hsd-cli --network="$NETWORK" --api-key="$API_KEY" --http-port="$LIGHT_FULL_PORT" rpc "$@"
+}
+
+light_spv_cli() {
+  need hsd-cli
+  hsd-cli --network="$NETWORK" --api-key="$API_KEY" --http-port="$LIGHT_SPV_PORT" rpc "$@"
+}
+
+cmd_start_light() {
+  need hsd
+  assert_safe_regtest_dir
+  # A fresh pair every start: hsd keeps a wallet per profile id, and the live
+  # test's fixed profile id would find an earlier run's key there.
+  if ! light_full_cli getblockchaininfo >/dev/null 2>&1 && ! light_spv_cli getblockchaininfo >/dev/null 2>&1; then
+    rm -rf "$LIGHT_FULL_DIR" "$LIGHT_SPV_DIR"
+  fi
+  mkdir -p "$LIGHT_FULL_DIR" "$LIGHT_SPV_DIR"
+  if ! light_full_cli getblockchaininfo >/dev/null 2>&1; then
+    log "starting light mode's full node (prefix=$LIGHT_FULL_DIR)"
+    hsd --network="$NETWORK" --no-wallet --bip37 \
+        --index-address --index-tx \
+        --http-host="$RPC_HOST" --http-port="$LIGHT_FULL_PORT" \
+        --listen --host="$RPC_HOST" --port="$LIGHT_FULL_P2P" --brontide-port=54048 \
+        --ns-port=55349 --rs-port=55350 --api-key="$API_KEY" \
+        --prefix="$LIGHT_FULL_DIR" --daemon
+  fi
+  if ! light_spv_cli getblockchaininfo >/dev/null 2>&1; then
+    log "starting light mode's SPV node (prefix=$LIGHT_SPV_DIR)"
+    hsd --network="$NETWORK" --spv --listen=false \
+        --only="$RPC_HOST:$LIGHT_FULL_P2P" \
+        --http-host="$RPC_HOST" --http-port="$LIGHT_SPV_PORT" --port=64038 \
+        --wallet-http-host="$RPC_HOST" --wallet-http-port=64039 \
+        --ns-port=65349 --rs-port=65350 --api-key="$API_KEY" \
+        --prefix="$LIGHT_SPV_DIR" --daemon
+  fi
+  local tries=0
+  until light_full_cli getblockchaininfo >/dev/null 2>&1 && light_spv_cli getblockchaininfo >/dev/null 2>&1; do
+    tries=$((tries + 1))
+    [ "$tries" -ge 40 ] && die "light mode's nodes did not answer RPC within ~20s"
+    sleep 0.5
+  done
+  log "light mode's full node: $LIGHT_FULL_URL, SPV node: $LIGHT_SPV_URL (api-key=$API_KEY)"
+  log "run: HNS_IT_LIGHT_FULL_URL=$LIGHT_FULL_URL HNS_IT_LIGHT_URL=$LIGHT_SPV_URL HNS_IT_LIGHT_API_KEY=$API_KEY cargo test --manifest-path src-tauri/Cargo.toml live_light -- --test-threads=1"
+}
+
+cmd_stop_light() {
+  light_spv_cli stop >/dev/null 2>&1 || true
+  light_full_cli stop >/dev/null 2>&1 || true
+  local tries=0
+  while { pgrep -f "hsd .*--prefix=$LIGHT_SPV_DIR" >/dev/null || pgrep -f "hsd .*--prefix=$LIGHT_FULL_DIR" >/dev/null; } && [ "$tries" -lt 40 ]; do
+    sleep 0.5; tries=$((tries + 1))
+  done
+  log "light mode's nodes stopped"
+}
+
 cmd_reset() {
   assert_safe_regtest_dir
+  cmd_stop_light
   cmd_stop_cpfp
   cmd_stop_noaddrindex
   cmd_stop
@@ -342,10 +417,12 @@ main() {
     stop-noaddrindex)  cmd_stop_noaddrindex "$@" ;;
     start-cpfp)        cmd_start_cpfp "$@" ;;
     stop-cpfp)         cmd_stop_cpfp "$@" ;;
+    start-light)       cmd_start_light "$@" ;;
+    stop-light)        cmd_stop_light "$@" ;;
     ""|-h|--help|help)
       sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       ;;
-    *) die "unknown subcommand: '$sub' (try: start stop reset fund mine rpc run-it start-noaddrindex stop-noaddrindex start-cpfp stop-cpfp)" ;;
+    *) die "unknown subcommand: '$sub' (try: start stop reset fund mine rpc run-it start-noaddrindex stop-noaddrindex start-cpfp stop-cpfp start-light stop-light)" ;;
   esac
 }
 

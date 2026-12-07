@@ -375,6 +375,21 @@ scripts/regtest.sh stop-cpfp            # `reset` stops it and wipes its data to
 | `live_cpfp_parent_and_child_confirm_together` | A 1 doo/vB send is left out of `getblocktemplate` while four sends at 20 doos/vB fill the block; after its Speed up child at 50 doos/vB, the parent's `getmempoolentry` counts the child in `descendantsize`, the template takes the parent then the child first, and the next block confirms both while three of the four others wait; a mined send is refused Speed up with hsd's own "not in mempool" answer; a child past hsd's absurd-fee cap is refused naming the cap (about 1.08 HNS) |
 | `live_cpfp_child_of_a_vanished_parent_says_so` | A parent and its child forgotten by the node (restarted, as its 72-hour expiry would): past the grace window the poll drops the parent and drops the child with "The transaction it sped up (…) did not confirm, so this one can never confirm. Nothing was paid by either.", its coin released |
 
+### Light mode (an SPV node and its full node)
+
+`live_light_it.rs` drives light mode against real hsd. `scripts/regtest.sh start-light` starts a pair with its own chain: a regtest full node serving BIP37 filters (`--bip37 --index-address --index-tx`, RPC 54037, p2p 54038) and an SPV node that peers only with it (`--spv --only=127.0.0.1:54038`, RPC 64037, wallet plugin on 64039), both with api-key `test`, data under `.regtest/light-full` and `.regtest/light-spv`. When neither node of the pair answers, the start deletes both data directories first, so every start after `stop-light` gets a fresh pair (hsd keeps a wallet per profile id, and the test's fixed profile id would find an earlier run's key). `reset` stops this pair too. The test is skipped while `HNS_IT_LIGHT_URL` is unset or empty:
+
+```bash
+scripts/regtest.sh start-light
+HNS_IT_LIGHT_FULL_URL=http://127.0.0.1:54037 HNS_IT_LIGHT_URL=http://127.0.0.1:64037 HNS_IT_LIGHT_API_KEY=test \
+  cargo test --manifest-path src-tauri/Cargo.toml live_light -- --test-threads=1
+scripts/regtest.sh stop-light
+```
+
+| Test | Asserts |
+|------|---------|
+| `live_light_mode_syncs_sends_and_confirms_through_the_spv_node` | Coins mined on the full node; the first sync against the SPV node makes the watch-only wallet and the node rescans until the wallet holds the coinbases; the second sync has no errors and `get_write_capability` allows sending; a send built, signed and broadcast through the SPV node is `broadcasted`, reaches the full node, and once mined is `confirmed` from the SPV wallet |
+
 ### Covenant actions (Group D)
 
 | Test | Asserts |

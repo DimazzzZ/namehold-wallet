@@ -69,6 +69,14 @@ describe("Onboarding — Connection choice", () => {
     expect(screen.getByTestId("select-spv-button")).toBeInTheDocument();
   });
 
+  it("offers light mode as a quick start that sends", () => {
+    render(<Onboarding />, { wrapper: wrapper() });
+    const card = screen.getByTestId("select-spv-button");
+    expect(card).toHaveTextContent("Light mode");
+    expect(card).toHaveTextContent(/sends/i);
+    expect(card).not.toHaveTextContent(/read-only/i);
+  });
+
   // The connection settings are protected: they go to the backend only in
   // `update_protected_settings` (confirmed in the secure window), and only
   // those that differ from what is stored.

@@ -1,0 +1,259 @@
+//! The light-mode wallet client (spec 2026-12-07 light mode): the hsd wallet
+//! plugin of the app's own SPV node, one watch-only wallet per profile.
+
+use crate::noncustodial::spv_wallet::{wallet_id, wallet_url_for_node, SpvWallet};
+
+fn coin_json(hash: &str, index: u32, address: &str, height: i64) -> serde_json::Value {
+    serde_json::json!({
+        "version": 0, "height": height, "value": 2_000_000, "address": address,
+        "covenant": {"type": 0, "action": "NONE", "items": []},
+        "coinbase": false, "hash": hash, "index": index
+    })
+}
+
+#[test]
+fn a_wallet_id_is_the_profile_id_under_a_prefix_hsd_accepts() {
+    assert_eq!(
+        wallet_id("1b4e28ba-2fa1-11d2-883f-0016d3cca427"),
+        "namehold-1b4e28ba-2fa1-11d2-883f-0016d3cca427"
+    );
+    // Anything hsd's `isName` refuses is dropped, and the id never ends in `-`.
+    assert_eq!(wallet_id("a b/c_"), "namehold-abc");
+}
+
+#[test]
+fn the_wallet_plugin_listens_two_ports_above_a_loopback_node() {
+    assert_eq!(
+        wallet_url_for_node("http://127.0.0.1:12037").as_deref(),
+        Some("http://127.0.0.1:12039")
+    );
+    assert_eq!(
+        wallet_url_for_node("http://localhost:14037/").as_deref(),
+        Some("http://localhost:14039")
+    );
+    // Another machine's node is not our own SPV node: no wallet client.
+    assert_eq!(wallet_url_for_node("https://10.0.0.5:12037"), None);
+    assert_eq!(wallet_url_for_node("not a url"), None);
+}
+
+#[tokio::test]
+async fn creating_a_watch_wallet_sends_the_account_key_watch_only() {
+    let mut server = mockito::Server::new_async().await;
+    let put = server
+        .mock("PUT", "/wallet/namehold-p1")
+        .match_body(mockito::Matcher::PartialJson(serde_json::json!({
+            "watchOnly": true, "accountKey": "xpubABC", "lookahead": 200
+        })))
+        .with_body(r#"{"id":"namehold-p1","watchOnly":true}"#)
+        .create_async()
+        .await;
+    let w = SpvWallet::new(&server.url(), "", "p1");
+    w.create_watch("xpubABC").await.unwrap();
+    put.assert_async().await;
+}
+
+#[tokio::test]
+async fn a_missing_wallet_is_reported_as_absent_not_as_an_error() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/wallet/namehold-p1")
+        .with_status(404)
+        .create_async()
+        .await;
+    let w = SpvWallet::new(&server.url(), "", "p1");
+    assert!(!w.exists().await.unwrap());
+}
+
+#[tokio::test]
+async fn coins_of_an_address_come_from_the_wallet_and_only_that_address() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/wallet/namehold-p1/key/hs1qa")
+        .with_body(r#"{"address":"hs1qa"}"#)
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/wallet/namehold-p1/coin")
+        .with_body(
+            serde_json::json!([
+                coin_json("aa", 0, "hs1qa", 100),
+                coin_json("bb", 1, "hs1qb", 101)
+            ])
+            .to_string(),
+        )
+        .create_async()
+        .await;
+    let w = SpvWallet::new(&server.url(), "", "p1");
+    let coins = w.coins_of_address("hs1qa").await.unwrap();
+    assert_eq!(coins.len(), 1);
+    assert_eq!(coins[0].txid, "aa");
+    assert_eq!(coins[0].address.as_deref(), Some("hs1qa"));
+}
+
+#[tokio::test]
+async fn an_address_the_wallet_does_not_watch_is_an_error_never_an_empty_list() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/wallet/namehold-p1/key/hs1qforeign")
+        .with_status(404)
+        .create_async()
+        .await;
+    let w = SpvWallet::new(&server.url(), "", "p1");
+    let err = w.coins_of_address("hs1qforeign").await.unwrap_err();
+    assert!(err.to_string().contains("does not watch"), "{err}");
+}
+
+#[tokio::test]
+async fn a_wallet_transaction_reads_like_a_node_reply() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/wallet/namehold-p1/tx/t1")
+        .with_body(
+            serde_json::json!({
+                "hash": "t1", "height": 50, "block": "b50", "confirmations": 3,
+                "tx": "00ff", "inputs": [], "outputs": []
+            })
+            .to_string(),
+        )
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/wallet/namehold-p1/tx/t2")
+        .with_body(
+            serde_json::json!({
+                "hash": "t2", "height": -1, "block": null, "confirmations": 0,
+                "tx": "00ee", "inputs": [], "outputs": []
+            })
+            .to_string(),
+        )
+        .create_async()
+        .await;
+    let w = SpvWallet::new(&server.url(), "", "p1");
+    let mined = w.raw_transaction("t1").await.unwrap().unwrap();
+    assert_eq!(mined["txid"], "t1");
+    assert_eq!(mined["hex"], "00ff");
+    assert_eq!(mined["blockhash"], "b50");
+    assert_eq!(mined["confirmations"], 3);
+    let pending = w.raw_transaction("t2").await.unwrap().unwrap();
+    assert!(pending["blockhash"].is_null());
+    assert_eq!(pending["confirmations"], 0);
+}
+
+#[tokio::test]
+async fn a_transaction_the_wallet_never_saw_is_none() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/wallet/namehold-p1/tx/t9")
+        .with_status(404)
+        .create_async()
+        .await;
+    let w = SpvWallet::new(&server.url(), "", "p1");
+    assert!(w.raw_transaction("t9").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_spent_or_unknown_wallet_coin_is_none() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/wallet/namehold-p1/coin/aa/0")
+        .with_body(coin_json("aa", 0, "hs1qa", 100).to_string())
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/wallet/namehold-p1/coin/aa/1")
+        .with_status(404)
+        .create_async()
+        .await;
+    let w = SpvWallet::new(&server.url(), "", "p1");
+    assert_eq!(w.coin("aa", 0).await.unwrap().unwrap().vout, 0);
+    assert!(w.coin("aa", 1).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_rescan_asks_the_wallet_plugin_from_the_given_height() {
+    let mut server = mockito::Server::new_async().await;
+    let m = server
+        .mock("POST", "/rescan")
+        .match_body(mockito::Matcher::PartialJson(
+            serde_json::json!({"height": 17000}),
+        ))
+        .with_body(r#"{"success":true}"#)
+        .create_async()
+        .await;
+    let w = SpvWallet::new(&server.url(), "", "p1");
+    w.rescan(17000).await.unwrap();
+    m.assert_async().await;
+}
+
+#[tokio::test]
+async fn a_wrong_api_key_is_named_not_parsed() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/wallet/namehold-p1")
+        .with_status(401)
+        .create_async()
+        .await;
+    let w = SpvWallet::new(&server.url(), "bad", "p1");
+    let err = w.exists().await.unwrap_err();
+    assert!(err.to_string().contains("API key"), "{err}");
+}
+
+#[tokio::test]
+async fn an_address_history_reads_like_the_nodes_and_holds_only_that_address() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/wallet/namehold-p1/key/hs1qa")
+        .with_body(r#"{"address":"hs1qa"}"#)
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/wallet/namehold-p1/tx/history")
+        .with_body(
+            serde_json::json!([
+                {"hash": "t1", "height": 10, "block": "b10", "confirmations": 5, "tx": "00",
+                 "inputs": [{"value": 0, "address": null}],
+                 "outputs": [{"value": 7, "address": "hs1qa",
+                              "covenant": {"type": 0, "action": "NONE", "items": []}}]},
+                {"hash": "t2", "height": 11, "block": "b11", "confirmations": 4, "tx": "01",
+                 "inputs": [], "outputs": [{"value": 3, "address": "hs1qb"}]},
+                {"hash": "t3", "height": -1, "block": null, "confirmations": 0, "tx": "02",
+                 "inputs": [{"value": 7, "address": "hs1qa"}],
+                 "outputs": [{"value": 6, "address": "hs1qx"}]}
+            ])
+            .to_string(),
+        )
+        .create_async()
+        .await;
+    let w = SpvWallet::new(&server.url(), "", "p1");
+    let txs = w.txs_of_address("hs1qa").await.unwrap();
+    let hashes: Vec<_> = txs.iter().map(|t| t["hash"].as_str().unwrap()).collect();
+    assert_eq!(hashes, ["t1", "t3"]);
+    assert!(
+        txs[0]["inputs"][0]["coin"].is_null(),
+        "an unpriced input has no coin"
+    );
+    assert_eq!(txs[0]["outputs"][0]["covenant"]["action"], "NONE");
+    assert_eq!(txs[1]["inputs"][0]["coin"]["address"], "hs1qa");
+    assert_eq!(txs[1]["inputs"][0]["coin"]["value"], 7);
+    assert_eq!(txs[1]["height"], -1);
+}
+
+#[test]
+fn the_account_key_takes_the_prefix_hsd_expects_on_each_network() {
+    use crate::noncustodial::hd::{ExtendedPrivKey, ExtendedPubKey};
+    use crate::noncustodial::network::Network;
+    use crate::noncustodial::spv_wallet::hsd_account_key;
+    let xpub = ExtendedPubKey::from_priv(&ExtendedPrivKey::from_seed(&[7u8; 64]).unwrap())
+        .to_base58check(Network::Regtest);
+    // The app stores every network's key under mainnet's version bytes;
+    // hsd refuses them on regtest ("Network mismatch for xpubkey.").
+    assert!(xpub.starts_with("xpub"));
+    assert_eq!(hsd_account_key(Network::Main, &xpub).unwrap(), xpub);
+    assert!(hsd_account_key(Network::Regtest, &xpub)
+        .unwrap()
+        .starts_with("rpub"));
+    assert!(hsd_account_key(Network::Testnet, &xpub)
+        .unwrap()
+        .starts_with("tpub"));
+    assert!(hsd_account_key(Network::Regtest, "not base58").is_err());
+}

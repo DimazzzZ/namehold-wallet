@@ -112,3 +112,77 @@ pub async fn sync_spv_step(db_path: &str, profile_id: &str) -> bool {
     );
     true
 }
+
+/// How long a new light-mode wallet's filter takes to reach the SPV node's
+/// peers, with room to spare over hsd's 100 ms.
+const LIGHT_FILTER_SETTLE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// What the light-mode wallet step found (spec 2026-12-07 R3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LightWallet {
+    /// The profile's watch-only wallet was already on the node.
+    Ready,
+    /// It was just made, and the node rescans from genesis to fill it.
+    Created,
+}
+
+/// Make sure the profile's watch-only wallet exists on its own SPV node.
+/// `None` when the profile's node is not light mode's (an SPV node on another
+/// machine, or a full node). A new wallet starts empty, so the node rescans
+/// from height 0: the app does not know when the wallet first received coins.
+pub async fn ensure_light_wallet(
+    db_path: &str,
+    profile_id: &str,
+) -> Result<Option<LightWallet>, crate::error::AppError> {
+    let (client, xpub, rescanned) = {
+        let conn = open_conn(db_path)?;
+        let client = NodeRpcClient::for_profile(&conn, profile_id)?;
+        let profile = queries::get_wallet_profile(&conn, profile_id)?.ok_or_else(|| {
+            crate::error::AppError::NotFound(format!("wallet profile {profile_id}"))
+        })?;
+        let network = crate::noncustodial::network::Network::from_str_opt(&profile.network)
+            .ok_or_else(|| {
+                crate::error::AppError::InvalidInput(format!("unknown network {}", profile.network))
+            })?;
+        let rescanned = queries::get_settings(&conn)?
+            .get(&light_rescanned_key(profile_id))
+            .is_some_and(|v| v == "1");
+        (client, (network, profile.account_xpub), rescanned)
+    };
+    let Some(wallet) = client.spv_wallet() else {
+        return Ok(None);
+    };
+    let (network, xpub) = xpub;
+    let key = crate::noncustodial::spv_wallet::hsd_account_key(network, &xpub)?;
+    if wallet.exists().await? {
+        // Its coins would be another key's, read as this wallet's balance.
+        if wallet.account_key().await?.as_deref() != Some(key.as_str()) {
+            return Err(crate::error::AppError::InvalidInput(format!(
+                "the SPV node's wallet {} follows another key than this wallet",
+                wallet.id()
+            )));
+        }
+        if rescanned {
+            return Ok(Some(LightWallet::Ready));
+        }
+        // Made by an earlier sync whose rescan did not go through: without
+        // it the wallet holds none of the coins mined before it was made.
+    } else {
+        wallet.create_watch(&key).await?;
+        // hsd sends the grown filter to its peers 100 ms after the wallet is
+        // made (net/pool.js `queueFilterLoad`); a rescan before that downloads
+        // every block under the old filter and finds none of this wallet's
+        // coins.
+        tokio::time::sleep(LIGHT_FILTER_SETTLE).await;
+    }
+    wallet.rescan(0).await?;
+    let conn = open_conn(db_path)?;
+    queries::set_setting(&conn, &light_rescanned_key(profile_id), "1")?;
+    Ok(Some(LightWallet::Created))
+}
+
+/// The setting that records a profile's light-mode wallet was rescanned from
+/// genesis, written only once hsd took the rescan.
+pub fn light_rescanned_key(profile_id: &str) -> String {
+    format!("light_wallet_rescanned.{profile_id}")
+}

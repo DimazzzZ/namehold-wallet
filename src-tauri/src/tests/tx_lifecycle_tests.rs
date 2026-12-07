@@ -351,14 +351,12 @@ async fn broadcast_refused_in_spv_mode() {
         .await
         .expect("sign");
 
-    // Broadcast must be refused with a read-only error.
-    let err = broadcast_tx_draft(app.state(), draft.id.clone())
+    // Broadcast must be refused. The mock is on loopback, so this is light
+    // mode (spec 2026-12-07) with no wallet plugin answering two ports up:
+    // nothing proves the coins, and nothing is sent.
+    broadcast_tx_draft(app.state(), draft.id.clone())
         .await
-        .expect_err("SPV broadcast must be refused");
-    assert!(
-        matches!(&err, AppError::InvalidInput(msg) if msg.contains("read-only")),
-        "expected InvalidInput read-only error, got {err:?}"
-    );
+        .expect_err("SPV broadcast without its light wallet must be refused");
 
     // Nothing was sent to the mock node.
     m.assert_async().await;
@@ -4653,5 +4651,79 @@ async fn rosen_markets_says_which_chains_have_a_tracked_price() {
             (Target::Ethereum, true),
             (Target::Binance, true)
         ]
+    );
+}
+
+use crate::tests::light_mode_support::node_and_wallet_servers;
+
+/// Spec 2026-12-07 R6: an own SPV node with the profile's light-mode wallet
+/// sends.
+#[tokio::test]
+async fn light_mode_with_its_wallet_can_send() {
+    let (mut server, mut wallet) = node_and_wallet_servers().await;
+    let _bi = server
+        .mock("POST", "/")
+        .match_body(mockito::Matcher::Regex("getblockchaininfo".into()))
+        .with_body(bi_full(100, 100, 0.9999))
+        .create_async()
+        .await;
+    let _w = wallet
+        .mock(
+            "GET",
+            format!(
+                "/wallet/{}",
+                crate::noncustodial::spv_wallet::wallet_id(PROFILE)
+            )
+            .as_str(),
+        )
+        .with_body(r#"{"id":"w","watchOnly":true}"#)
+        .create_async()
+        .await;
+    let conn = seeded_conn(&server.url(), 2_000_000);
+    db::queries::set_setting(&conn, "node_mode", "spv").unwrap();
+    let app = app_with(conn);
+    unlock(&app, PROFILE);
+
+    let cap = get_write_capability(app.state()).await.expect("cap");
+    assert!(
+        cap.can_write,
+        "light mode must send; reason: {:?}",
+        cap.reason
+    );
+}
+
+/// Spec 2026-12-07 R6: before its first sync makes the wallet, light mode
+/// asks for one instead of offering a send it cannot prove coins for.
+#[tokio::test]
+async fn light_mode_without_its_wallet_asks_for_a_sync() {
+    let (mut server, mut wallet) = node_and_wallet_servers().await;
+    let _bi = server
+        .mock("POST", "/")
+        .match_body(mockito::Matcher::Regex("getblockchaininfo".into()))
+        .with_body(bi_full(100, 100, 0.9999))
+        .create_async()
+        .await;
+    let _w = wallet
+        .mock(
+            "GET",
+            format!(
+                "/wallet/{}",
+                crate::noncustodial::spv_wallet::wallet_id(PROFILE)
+            )
+            .as_str(),
+        )
+        .with_status(404)
+        .create_async()
+        .await;
+    let conn = seeded_conn(&server.url(), 2_000_000);
+    db::queries::set_setting(&conn, "node_mode", "spv").unwrap();
+    let app = app_with(conn);
+    unlock(&app, PROFILE);
+
+    let cap = get_write_capability(app.state()).await.expect("cap");
+    assert!(!cap.can_write);
+    assert!(
+        cap.reason.unwrap_or_default().contains("Sync"),
+        "reason should ask for a sync"
     );
 }

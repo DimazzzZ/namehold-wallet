@@ -312,8 +312,8 @@ export function ReadinessPill() {
   const readLocal = node?.read_source === "local";
   const source = isSpv
     ? {
-        text: "Reads from the explorer (SPV)",
-        tip: "SPV mode: data comes from explorer (no local UTXO cache)",
+        text: "Light mode: coins from your SPV node, other reads from the explorer",
+        tip: "Light mode: the wallet's coins and history come from your SPV node's wallet at each sync; name details and other screens still read the explorer",
       }
     : readLocal
       ? { text: "Reads from your local node", tip: "Reading from local node cache (node synced)" }

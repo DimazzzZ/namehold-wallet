@@ -75,6 +75,15 @@ pub(crate) struct NodeIndexes {
 /// no `indexers` at all is an hsd older than 7.0, and its error is
 /// [`NODE_INDEXES_UNREPORTED`].
 pub(crate) async fn node_indexes(node: &dyn NodeRpc) -> Result<NodeIndexes, AppError> {
+    // Light mode: the watch-only wallet answers the profile's address and tx
+    // reads, and refuses any address it does not watch, so the indexes these
+    // reads would otherwise need are not missing (spec 2026-12-07 R4).
+    if node.light_wallet() {
+        return Ok(NodeIndexes {
+            tx: true,
+            address: true,
+        });
+    }
     let status = node.get_node_status().await?;
     if status
         .get("chain")
@@ -114,6 +123,18 @@ pub trait NodeRpc: Send + Sync {
     /// The URL requests go to. `rpc::broadcast_gates` decides by it whether a
     /// send leaves this machine.
     fn node_url(&self) -> &str;
+
+    /// Whether this client reads the profile's coins and transactions from a
+    /// light-mode wallet (spec 2026-12-07) rather than from node indexes.
+    fn light_wallet(&self) -> bool {
+        false
+    }
+
+    /// Whether the light-mode wallet is on the SPV node yet (the first
+    /// light-mode sync makes it). `false` for any other client.
+    async fn light_wallet_exists(&self) -> Result<bool, AppError> {
+        Ok(false)
+    }
 
     // --- Chain reads -------------------------------------------------------
 
@@ -185,6 +206,17 @@ pub trait NodeRpc: Send + Sync {
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[async_trait]
 impl NodeRpc for NodeRpcClient {
+    fn light_wallet(&self) -> bool {
+        self.spv_wallet().is_some()
+    }
+
+    async fn light_wallet_exists(&self) -> Result<bool, AppError> {
+        match self.spv_wallet() {
+            Some(w) => w.exists().await,
+            None => Ok(false),
+        }
+    }
+
     fn source(&self) -> ChainSource {
         NodeRpcClient::source(self)
     }

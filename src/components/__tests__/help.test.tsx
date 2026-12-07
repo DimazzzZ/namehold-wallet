@@ -165,8 +165,9 @@ describe("Help page", () => {
 });
 
 describe("guides", () => {
-  it("are the five task guides, in order, each with a title and summary", () => {
+  it("are the six task guides, in order, each with a title and summary", () => {
     expect(GUIDES.map((g) => g.slug)).toEqual([
+      "start-quickly-in-light-mode",
       "sell-hns-on-another-chain",
       "get-a-name-at-auction",
       "buy-a-listed-name",
