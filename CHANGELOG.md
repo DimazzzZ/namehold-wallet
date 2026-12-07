@@ -34,6 +34,7 @@
 - **A node start refused in the background now shows in Settings.** When the automatic start at launch or a restart was refused, Settings showed nothing; it now shows the reason until a start succeeds.
 
 ### Security
+- **serde_json updated to 1.0.157**, past advisories RUSTSEC-2026-0649 (a `RawValue` read from a map skipped JSON validation) and RUSTSEC-2026-0650 (parsing a deeply nested untrusted `Value` could overflow the stack).
 - **react-router updated to 7.18.7**, past advisories GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj, GHSA-x8j4-g9rr-8j87, GHSA-mjj8-rxh9-q8f5, GHSA-7m2v-44vx-v55w and GHSA-8wpx-2pj4-ggvx.
 
 ### CI / tooling
