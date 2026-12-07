@@ -14,6 +14,9 @@ Names their owners sell through Shakedex are listed on the [Market](/market). Yo
 1. Open [Market](/market). Find the name with **Find a name**, or sort by the lowest price.
 2. Click the listing. The panel shows the price now, for a falling-price auction when it drops next, and what your node checked.
 3. Check the total: the price, the LearnHNS fee and the network fee.
+
+   ![A listing's panel: the price now, what your node checked, the total with the LearnHNS fee, and the steps to finalize](../assets/guides/buy.png)
+
 4. Press **Buy**, unlock in the secure window and confirm. The purchase appears under **Your purchases**.
 5. Wait for the transfer lockup: about two days. A notification tells you when it is over.
 6. Press **Finalize** in **Your purchases** or on the [Names](/names) page. The name is yours only after this.

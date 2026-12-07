@@ -17,6 +17,8 @@ You sell a name through Shakedex: you lock it, set a price, and anyone can buy i
 5. Open [Market](/market) › **My listings** and press **Finalize & sign**. Set the price, or the reverse auction's start, floor and steps, then confirm. The listing reads **Listed for sale** once that is mined.
 6. When someone buys it, the row reads **Sold** and the HNS arrives in your wallet.
 
+   ![My listings: two names listed for sale, one still in its transfer lockup](../assets/guides/sell.png)
+
 ## Changing your mind
 
 - **Lower price** signs a lower price. A price can only go down, never up.

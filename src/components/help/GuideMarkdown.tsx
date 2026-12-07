@@ -1,7 +1,7 @@
 import ReactMarkdown, { type Components } from "react-markdown";
 import { Link } from "react-router-dom";
 import { openExternal } from "../../lib/openExternal";
-import { linkTarget } from "../../lib/guides";
+import { guideImage, linkTarget } from "../../lib/guides";
 
 const LINK = "text-blue-700 hover:underline";
 
@@ -18,6 +18,21 @@ const COMPONENTS: Components = {
       {children}
     </code>
   ),
+  img: ({ src, alt }) => {
+    const url = guideImage(typeof src === "string" ? src : undefined);
+    return url ? (
+      <img
+        src={url}
+        alt={alt ?? ""}
+        // The pictures are shot at 2x (screenshots/shoot.ts): show them at
+        // their CSS size, as the screen looked.
+        onLoad={(e) => {
+          e.currentTarget.style.width = `${e.currentTarget.naturalWidth / 2}px`;
+        }}
+        className="my-3 block max-w-full rounded border border-gray-200"
+      />
+    ) : null;
+  },
   a: ({ href, children }) => {
     const t = linkTarget(href);
     if (t.kind === "app")
@@ -43,7 +58,7 @@ const COMPONENTS: Components = {
   },
 };
 
-/** A guide's Markdown; links go through `linkTarget`. */
+/** A guide's Markdown; links go through `linkTarget`, pictures through `guideImage`. */
 export function GuideMarkdown({ text }: { text: string }) {
   return (
     <div className="text-sm leading-relaxed text-gray-700">

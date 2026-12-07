@@ -45,6 +45,14 @@ Built with Tauri v2, React + TypeScript, Rust, and SQLite.
     <td align="center">Your trades</td>
   </tr>
   <tr>
+    <td width="50%"><a href="docs/assets/bridge.png"><img src="docs/assets/bridge.png" alt="Bridge HNS: move HNS to BNB Chain, Ethereum, Ergo or Cardano through the Rosen bridge, with Rosen's minimum, fees and what you receive" /></a></td>
+    <td width="50%"><a href="docs/assets/help.png"><img src="docs/assets/help.png" alt="Help: step-by-step guides for bridging and selling HNS on another chain, auctions, buying and selling names, and the BTC exchange" /></a></td>
+  </tr>
+  <tr>
+    <td align="center">Bridge HNS to another chain</td>
+    <td align="center">Help</td>
+  </tr>
+  <tr>
     <td width="50%"><a href="docs/assets/activity.png"><img src="docs/assets/activity.png" alt="Activity: what is left to finish, what waits for a block, and the history of this wallet" /></a></td>
     <td width="50%"><a href="docs/assets/settings.png"><img src="docs/assets/settings.png" alt="Settings: connections, node and tray, notifications, backup and import, updates and advanced" /></a></td>
   </tr>

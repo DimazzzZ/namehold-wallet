@@ -11,6 +11,9 @@ The [Exchange](/exchange) is an order book where people trade HNS and BTC direct
 ## Steps
 
 1. **Take an offer** in the **Order book** tab, or press **Make an offer…** to publish your own: the HNS per trade and the price in sats for 1 HNS.
+
+   ![The order book: offers to sell HNS and to buy HNS, each with Take](../assets/guides/exchange.png)
+
 2. **The buyer confirms** in the secure window. That signs the buyer's whole side, and the BTC is locked.
 3. **The seller confirms** once the BTC lock has its confirmations, before the deadline the trade card shows. The HNS is locked.
 4. **The rest happens on its own**: the buyer's Namehold claims the HNS, then the seller's claims the BTC. Follow it under **My trades**.

@@ -65,4 +65,21 @@ globalThis.__webqa_overrides = {
   exchange_list_trades: exchange.trades(now),
   exchange_refresh: exchange.trades(now),
   exchange_btc_balance: exchange.btcBalance(now),
+  // Rosen's quote at the size of its real fees (several thousand HNS), not the
+  // mock's token 2 HNS.
+  rosen_bridge_quote: (args?: Record<string, unknown>) => {
+    const amount = Number(args?.valueDoos ?? 0);
+    const bridgeFee = 2_400_000_000;
+    const networkFee = 150_000_000;
+    return {
+      target: args?.target ?? "binance",
+      amount,
+      bridgeFee,
+      networkFee,
+      worstBridgeFee: bridgeFee,
+      worstNetworkFee: networkFee,
+      minimum: bridgeFee + networkFee,
+      receive: Math.max(0, amount - bridgeFee - networkFee),
+    };
+  },
 };

@@ -13,6 +13,9 @@ HNS also trades on decentralized exchanges on other chains. The [Rosen](https://
 
 1. Open [Exchange](/exchange) and press **Bridge…** in the **Bridge HNS** card. Pick the chain where wrapped HNS trades: today the only pool is PancakeSwap on BNB Chain.
 2. Pick **To chain**, paste your **Address on that chain** and type the **Amount (HNS)**. The dialog shows the minimum, the fees and what you receive.
+
+   ![The Bridge HNS dialog for BNB Chain: the address, the amount, and Rosen's minimum, fees and what you receive](../assets/guides/bridge.png)
+
 3. Press **Review** and check the amount and the address.
 4. Press **Sign & Broadcast**. Check the fees Rosen charges now in the secure window, then confirm.
 5. Follow it in [Activity](/activity). Rosen takes about an hour. The status comes from Rosen.

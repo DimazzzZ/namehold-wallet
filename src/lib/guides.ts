@@ -49,6 +49,22 @@ export const GUIDES: Guide[] = ORDER.flatMap((slug) => {
   return text == null ? [] : [parse(slug, text)];
 });
 
+const IMAGES = import.meta.glob<string>("../../docs/assets/guides/*.png", {
+  query: "?url",
+  import: "default",
+  eager: true,
+});
+
+/**
+ * A guide picture's bundled URL. Guides point at `../assets/guides/<file>.png`,
+ * which GitHub shows too; any other picture (a web address among them) is not
+ * shown.
+ */
+export function guideImage(src: string | undefined): string | undefined {
+  const file = /^\.\.\/assets\/guides\/([\w-]+\.png)$/.exec(src ?? "")?.[1];
+  return file ? IMAGES[`../../docs/assets/guides/${file}`] : undefined;
+}
+
 export const guideBySlug = (slug: string): Guide | undefined => GUIDES.find((g) => g.slug === slug);
 
 export const guidePath = (slug: GuideSlug): string => `/help/${slug}`;

@@ -57,10 +57,13 @@ async function main() {
       await settle(page);
       await scene.prepare?.(page);
       await settle(page);
-      const shot = await page.screenshot({ type: "png" });
+      // A guide's picture is one part of the screen, unframed.
+      const shot = scene.clip
+        ? await scene.clip(page).screenshot({ type: "png" })
+        : await page.screenshot({ type: "png" });
       await page.close();
       const out = path.join(OUT_DIR, `${scene.file}.png`);
-      shots.push({ out, png: await frame(browser, shot) });
+      shots.push({ out, png: scene.clip ? shot : await frame(browser, shot) });
       const missing = [...unmocked].join(", ");
       console.log(
         `✓ ${path.relative(ROOT, out)}${missing ? `  (no mock answer: ${missing})` : ""}`,
@@ -71,8 +74,10 @@ async function main() {
     // Detached into its own process group: this ends vite, not only `pnpm exec`.
     process.kill(-server.pid!);
   }
-  mkdirSync(OUT_DIR, { recursive: true });
-  for (const { out, png } of shots) writeFileSync(out, png);
+  for (const { out, png } of shots) {
+    mkdirSync(path.dirname(out), { recursive: true });
+    writeFileSync(out, png);
+  }
 }
 
 /** The showcase as one script the page runs before the app's own code. */

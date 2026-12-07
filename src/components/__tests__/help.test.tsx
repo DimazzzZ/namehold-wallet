@@ -12,7 +12,8 @@ vi.mock("../../lib/openExternal", async (importOriginal) => {
 });
 
 import { openExternal } from "../../lib/openExternal";
-import { GUIDES, guideBySlug, guidePath, linkTarget } from "../../lib/guides";
+import { GUIDES, guideBySlug, guideImage, guidePath, linkTarget } from "../../lib/guides";
+import { GuideMarkdown } from "../help/GuideMarkdown";
 import { PRIMARY_ROUTES } from "../../lib/navigation";
 import { HelpPage } from "../help/HelpPage";
 import { GuideLink } from "../help/GuideLink";
@@ -55,6 +56,27 @@ describe("linkTarget", () => {
     ]) {
       expect(linkTarget(href), String(href)).toEqual({ kind: "none" });
     }
+  });
+});
+
+describe("guide pictures", () => {
+  it("shows a picture from docs/assets/guides and no other", () => {
+    render(
+      <MemoryRouter>
+        <GuideMarkdown
+          text={[
+            "![The bridge dialog](../assets/guides/bridge.png)",
+            "![remote](https://example.com/x.png)",
+            "![missing](../assets/guides/nope.png)",
+            "![outside](../assets/wallet.png)",
+          ].join("\n\n")}
+        />
+      </MemoryRouter>,
+    );
+    const imgs = screen.getAllByRole("img");
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0]).toHaveAccessibleName("The bridge dialog");
+    expect(imgs[0]!.getAttribute("src")).toMatch(/bridge.*\.png/);
   });
 });
 
@@ -178,6 +200,14 @@ describe("guides", () => {
         const ok = known.has(path) || /^\/names\/[^/]+$/.test(path);
         expect(ok, `${g.slug} links to ${href}`).toBe(true);
       }
+    }
+  });
+
+  it("each show at least one picture, and every picture exists", () => {
+    for (const g of GUIDES) {
+      const srcs = [...g.body.matchAll(/!\[[^\]]*\]\(([^)\s]+)\)/g)].map((m) => m[1]!);
+      expect(srcs.length, g.slug).toBeGreaterThan(0);
+      for (const src of srcs) expect(guideImage(src), `${g.slug}: ${src}`).toBeDefined();
     }
   });
 
