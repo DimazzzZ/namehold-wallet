@@ -10,9 +10,14 @@ name: Labeler
 #
 # `priority:`, triage and flag labels are intentionally NOT auto-applied —
 # those are judgement calls left to the author or triager.
+#
+# It runs on `pull_request`, not `pull_request_target`: since December 2026
+# GitHub blocks `pull_request_target` in public repositories by default. On
+# `pull_request` a PR from a fork or from Dependabot gets a read-only token, so
+# the job skips those instead of failing; their labels are set by hand.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
@@ -23,6 +28,8 @@ jobs:
   label:
     name: Apply domain and type labels
     runs-on: ubuntu-26.04
+    # Only a branch of this repository gets a token that can write labels.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     steps:
       - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         with:
@@ -32,8 +39,7 @@ jobs:
       # After the path labeler on purpose: with sync-labels on, it drops a
       # `type: docs` it did not put there, so a `docs:` title gets it back
       # here. The title is read from the environment, never pasted into the
-      # script: on pull_request_target it is the author's text under a write
-      # token.
+      # script: it is the author's text, run under a write token.
       - name: Apply the type label the title names
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

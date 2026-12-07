@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import "@testing-library/jest-dom";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import type { ReactNode } from "react";
@@ -18,6 +18,12 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
   writeText: vi.fn(),
   readText: vi.fn().mockResolvedValue(""),
+}));
+
+const openExternalMock = vi.fn();
+vi.mock("../../lib/openExternal", async (orig) => ({
+  ...(await orig<typeof import("../../lib/openExternal")>()),
+  openExternal: (url: string) => openExternalMock(url),
 }));
 
 import { BridgeDialog } from "../BridgeDialog";
@@ -122,6 +128,7 @@ function fill(amount: string, chain = "ethereum") {
 
 beforeEach(() => {
   invokeMock.mockReset();
+  openExternalMock.mockReset();
 });
 
 describe("BridgeDialog", () => {
@@ -137,6 +144,37 @@ describe("BridgeDialog", () => {
       ["ethereum", "Ethereum"],
       ["binance", "BNB Chain"],
     ]);
+  });
+
+  it("estimates in dollars what arrives on a chain whose price was read", async () => {
+    invokeMock.mockImplementation(route({ rosen_markets: () => MARKETS }));
+    renderDialog();
+    fill("20000", "binance");
+    expect(
+      await screen.findByText("≈ $28.43 at the PancakeSwap price, before the pool's slippage"),
+    ).toBeInTheDocument();
+  });
+
+  it("gives no dollar estimate for a chain with no price, or when prices fail", async () => {
+    invokeMock.mockImplementation(route({ rosen_markets: () => MARKETS }));
+    renderDialog();
+    fill("20000", "ergo");
+    await screen.findByText(/You receive ≈ .* HNS on Ergo/);
+    expect(screen.queryByText(/≈ \$/)).toBeNull();
+
+    cleanup();
+    invokeMock.mockImplementation(
+      route({
+        rosen_markets: () => {
+          throw "Rosen markets down";
+        },
+      }),
+    );
+    renderDialog();
+    fill("50", "binance");
+    await screen.findByText(/You receive ≈ .* HNS on BNB Chain/);
+    expect(screen.queryByText(/≈ \$/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Review" })).toBeEnabled();
   });
 
   it("shows the minimum, both fees and what arrives, from the quote", async () => {
@@ -351,12 +389,209 @@ function walletRoute(profile: Record<string, unknown>, extra: Record<string, Han
       totalDoos: 100 * HNS,
     }),
     list_tx_drafts: () => [],
+    rosen_markets: () => MARKETS,
     read_names: () => [],
     ...extra,
   });
 }
 
+const PAIR_URL = "https://dexscreener.com/bsc/0xaadfb1eccf675a32c1a882ed486f87a52691b713";
+
+/** The card's read as rosen_markets answers it today (fees from the fee box, the PancakeSwap pool). */
+const MARKETS = {
+  chains: [
+    {
+      target: "ergo",
+      tracked: false,
+      networkFee: 40_057_961,
+      bridgeFee: 9_531_434_672,
+      ratioBp: 0,
+      minimum: 10_050_067_330,
+      market: null,
+      marketError: null,
+    },
+    {
+      target: "cardano",
+      tracked: false,
+      networkFee: 558_050_250,
+      bridgeFee: 9_531_434_672,
+      ratioBp: 0,
+      minimum: 10_593_959_168,
+      market: null,
+      marketError: null,
+    },
+    {
+      target: "ethereum",
+      tracked: true,
+      networkFee: 7_140_145,
+      bridgeFee: 9_531_434_672,
+      ratioBp: 0,
+      minimum: 10_015_503_558,
+      market: null,
+      marketError: null,
+    },
+    {
+      target: "binance",
+      tracked: true,
+      networkFee: 10_519_654,
+      bridgeFee: 9_531_434_672,
+      ratioBp: 0,
+      minimum: 10_019_051_043,
+      market: { dex: "pancakeswap", pairUrl: PAIR_URL, priceUsd: 0.001422, liquidityUsd: 1053.5 },
+      marketError: null,
+    },
+  ],
+  feeError: null,
+  hnsUsd: 0.00104916,
+  hnsUsdError: null,
+};
+
+const rowOf = (chain: string) => screen.getByText(chain, { selector: "td" }).closest("tr")!;
+
 describe("Exchange: the Bridge HNS card", () => {
+  it("says what the bridge is for and the three steps", async () => {
+    invokeMock.mockImplementation(walletRoute({}));
+    render(<BridgeCard />, { wrapper: wrapper() });
+    expect(
+      screen.getByText("Sell or use HNS on another chain, where it trades on DEXes."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/^There: swap or hold it with that chain's wallet/),
+    ).toBeInTheDocument();
+    // The in-app guide, not the manual on GitHub.
+    expect(screen.getByRole("link", { name: "How it works" })).toHaveAttribute(
+      "href",
+      "/help/sell-hns-on-another-chain",
+    );
+    expect(openExternalMock).not.toHaveBeenCalled();
+  });
+
+  it("shows each chain's market, network fee and minimum", async () => {
+    invokeMock.mockImplementation(walletRoute({}));
+    render(<BridgeCard />, { wrapper: wrapper() });
+    await screen.findByTestId("bridge-markets");
+    const bnb = rowOf("BNB Chain");
+    expect(bnb).toHaveTextContent("PancakeSwap $0.00142");
+    expect(bnb).toHaveTextContent("+36% vs HNS · pool $1.1k");
+    expect(bnb).toHaveTextContent("10.52 HNS");
+    expect(bnb).toHaveTextContent("10,020 HNS");
+    expect(rowOf("Ergo")).toHaveTextContent("Price not tracked");
+    expect(rowOf("Ethereum")).toHaveTextContent("No DEX price found");
+    expect(rowOf("Cardano")).toHaveTextContent("558.05 HNS");
+    expect(screen.getByText(/^Bridge fee: 9,531.43 HNS\.$/)).toBeInTheDocument();
+    expect(screen.getByText(/HNS: \$0\.00105 \(CoinGecko\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("bridge-market-binance"));
+    expect(openExternalMock).toHaveBeenCalledWith(PAIR_URL);
+  });
+
+  it("says a price was not read, never zero, and drops the HNS comparison without HNS's price", async () => {
+    const chains = MARKETS.chains.map((c) =>
+      c.target === "binance"
+        ? { ...c, market: null, marketError: "The DEX price could not be read: HTTP 500" }
+        : c,
+    );
+    invokeMock.mockImplementation(
+      walletRoute(
+        {},
+        { rosen_markets: () => ({ ...MARKETS, chains, hnsUsd: null, hnsUsdError: "x" }) },
+      ),
+    );
+    render(<BridgeCard />, { wrapper: wrapper() });
+    await screen.findByTestId("bridge-markets");
+    expect(rowOf("BNB Chain")).toHaveTextContent("Price not read");
+    expect(screen.queryByText(/vs HNS/)).toBeNull();
+    expect(screen.getByText(/HNS price not read\./)).toBeInTheDocument();
+  });
+
+  it("keeps the prices and says why when the fees do not read", async () => {
+    const chains = MARKETS.chains.map((c) => ({
+      ...c,
+      networkFee: null,
+      bridgeFee: null,
+      ratioBp: null,
+      minimum: null,
+    }));
+    invokeMock.mockImplementation(
+      walletRoute(
+        {},
+        {
+          rosen_markets: () => ({
+            ...MARKETS,
+            chains,
+            feeError:
+              "Invalid input: node is still syncing (block 1 of 2): try again when it has caught up",
+          }),
+        },
+      ),
+    );
+    render(<BridgeCard />, { wrapper: wrapper() });
+    await screen.findByTestId("bridge-markets");
+    expect(rowOf("Ergo")).toHaveTextContent("Not read");
+    expect(screen.getByTestId("bridge-fee-error")).toHaveTextContent("node is still syncing");
+    expect(rowOf("BNB Chain")).toHaveTextContent("PancakeSwap $0.00142");
+    expect(screen.queryByText(/^Bridge fee:/)).toBeNull();
+  });
+
+  it("opens no pool link that is not DexScreener's", async () => {
+    const chains = MARKETS.chains.map((c) =>
+      c.market ? { ...c, market: { ...c.market, pairUrl: "https://evil.example/phish" } } : c,
+    );
+    invokeMock.mockImplementation(
+      walletRoute({}, { rosen_markets: () => ({ ...MARKETS, chains }) }),
+    );
+    render(<BridgeCard />, { wrapper: wrapper() });
+    fireEvent.click(await screen.findByTestId("bridge-market-binance"));
+    expect(openExternalMock).not.toHaveBeenCalled();
+  });
+
+  it("reads the fees again for the wallet switched to, not the cached answer of the last one", async () => {
+    let profile: Record<string, unknown> = { id: "p0", network: "regtest" };
+    invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) =>
+      walletRoute(profile)(cmd, args),
+    );
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <BridgeCard />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId("bridge-markets");
+    const before = calls("rosen_markets").length;
+    profile = { id: "p1" };
+    await queryClient.invalidateQueries({ queryKey: ["wallet"] });
+    await waitFor(() => expect(calls("rosen_markets").length).toBeGreaterThan(before));
+  });
+
+  it("lists the bridge fee per chain when chains differ", async () => {
+    const chains = MARKETS.chains.map((c) =>
+      c.target === "cardano" ? { ...c, bridgeFee: 12_000_000_000 } : c,
+    );
+    invokeMock.mockImplementation(
+      walletRoute({}, { rosen_markets: () => ({ ...MARKETS, chains }) }),
+    );
+    render(<BridgeCard />, { wrapper: wrapper() });
+    expect(
+      await screen.findByText(
+        "Bridge fee: Ergo 9,531.43 HNS, Cardano 12,000 HNS, Ethereum 9,531.43 HNS, BNB Chain 9,531.43 HNS.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("names the ratio when the bridge fee has one", async () => {
+    const chains = MARKETS.chains.map((c) => ({ ...c, ratioBp: 50 }));
+    invokeMock.mockImplementation(
+      walletRoute({}, { rosen_markets: () => ({ ...MARKETS, chains }) }),
+    );
+    render(<BridgeCard />, { wrapper: wrapper() });
+    expect(
+      await screen.findByText(
+        "Bridge fee: 9,531.43 HNS or 0.5% of the amount, whichever is larger.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("opens the bridge from a mainnet recovery-phrase wallet", async () => {
     invokeMock.mockImplementation(walletRoute({}));
     render(<BridgeCard />, { wrapper: wrapper() });

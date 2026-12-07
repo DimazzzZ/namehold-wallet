@@ -34,6 +34,7 @@ mod csv_tests;
 mod daemon_ctl_cmd_tests;
 mod deadlines_cmd_tests;
 mod derivation_tests;
+mod dex_prices_tests;
 mod discover_names_tests;
 mod draft_ctx_tests;
 mod draft_status_tests;

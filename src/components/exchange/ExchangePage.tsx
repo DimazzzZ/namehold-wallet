@@ -239,7 +239,7 @@ export default function ExchangePage() {
               />
             )}
           </div>
-          <div className="w-full flex-[1_1_300px] space-y-4 lg:max-w-sm">
+          <div className="w-full flex-[1_1_300px] lg:max-w-sm">
             <BtcAccountCard
               enabled={enabled}
               balance={balanceQ.data}
@@ -248,9 +248,10 @@ export default function ExchangePage() {
               refusal={actionRefusal}
               onWithdraw={() => setWithdrawingBtc(true)}
             />
-            <BridgeCard />
           </div>
         </div>
+        {/* Full width: the per-chain table does not fit the side column. */}
+        <BridgeCard />
       </div>
 
       {/* Mounted while open only: each opening starts empty. */}

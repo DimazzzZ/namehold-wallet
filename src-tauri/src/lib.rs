@@ -759,6 +759,7 @@ pub fn run() {
             commands::tx::build_send_hns_draft,
             commands::tx::estimate_tx_draft_fee,
             commands::rosen::rosen_bridge_quote,
+            commands::rosen::rosen_markets,
             commands::rosen::build_bridge_hns_draft,
             commands::rosen::rosen_bridge_status,
             commands::tx::sign_tx_draft,

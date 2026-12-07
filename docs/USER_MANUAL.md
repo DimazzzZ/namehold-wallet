@@ -562,6 +562,8 @@ Specs: [docs/specs/2026-11-07-hns-btc-exchange.md](specs/2026-11-07-hns-btc-exch
 
 Bridge HNS sends HNS to Ergo, Ethereum, BNB Chain or Cardano through the Rosen Bridge. You get wrapped HNS at an address you name on that chain. It takes about an hour.
 
+**Why bridge:** HNS has few exchanges left. On other chains, wrapped HNS trades on DEXes; today the one pool with real liquidity is PancakeSwap HNS/WBNB on BNB Chain. The bridge moves HNS one to one, minus its fees. The price is set on the DEX, after the bridge.
+
 **What you need:**
 
 - A wallet with its recovery phrase on this computer, on mainnet. Ledger and watch-only wallets cannot bridge.
@@ -570,16 +572,18 @@ Bridge HNS sends HNS to Ergo, Ethereum, BNB Chain or Cardano through the Rosen B
 
 **How to bridge:**
 
-1. On the **Exchange** page, press **Bridge…** in the **Bridge HNS** card. It works without turning the exchange on.
+1. On the **Exchange** page, find the **Bridge HNS to other chains** card. Per chain it lists where wrapped HNS trades, its price against HNS and the size of its pool, the network fee and the minimum. Press **Bridge…**. It works without turning the exchange on.
 2. Choose the chain and type your address on it. Namehold checks that it is a mainnet address of that chain and refuses one that is not.
-3. Type the amount. The dialog shows the bridge fee, the network fee and what you will receive. If Rosen may charge more (a fee change is scheduled, or Rosen recently charged more), the dialog says up to how much. The minimum is those highest fees plus 5%, rounded up. Below the minimum it refuses.
+3. Type the amount. The dialog shows the bridge fee, the network fee and what you will receive, and, when a price was read for that chain, about what that comes to in dollars. If Rosen may charge more (a fee change is scheduled, or Rosen recently charged more), the dialog says up to how much. The minimum is those highest fees plus 5%, rounded up. Below the minimum it refuses.
 4. Confirm in the secure window. The rows show the chain, the address, the fees and the amount locked.
 5. Follow the bridge in **Activity**. Its status comes from Rosen.
+6. On the other chain, open your wallet there (MetaMask for Ethereum or BNB Chain, for example). To sell, swap on a DEX: PancakeSwap on BNB Chain. You need that chain's coin for its fees, BNB on BNB Chain.
 
 **Good to know:**
 
 - Fees are read live from the Ergo explorer and from Rosen. If any read fails, the bridge refuses instead of guessing. They are read again before you sign and before the bridge is sent: if Rosen's fee changed since you built the bridge, Namehold refuses and asks you to build it again. Rosen can raise its fee before its guards process your transfer, and then you pay more than the dialog showed. There is no refund: HNS locked with too small an amount stays in the lock.
 - Each bridge transaction carries 1 to 4 extra outputs of about 0.001 HNS each. They are Rosen's data. Nobody holds a key for them, so they cannot be spent in practice.
+- Prices on the card come from DexScreener (wrapped HNS, Rosen's own token only) and CoinGecko (HNS). They are estimates and never change the transaction. A small pool moves when you sell into it, so a large sale gets less than the price shown. Reading the prices tells those services your IP address. The card also reads the fees from Rosen and the Ergo explorer each time the Exchange page opens, at most once every 5 minutes. For Ergo and Cardano the card says **Price not tracked**: Namehold does not look up a price there.
 - **Speed up** does not work on a bridge transaction.
 - Sending HNS to Rosen's lock address from the Send form is refused. Use Bridge HNS on the Exchange page.
 - To bring it back to HNS, bridge it on the other chain with that chain's wallet.
