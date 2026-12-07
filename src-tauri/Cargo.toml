@@ -48,6 +48,9 @@ tauri-plugin-opener = "2"
 # System-tray "Launch at login" toggle (macOS LaunchAgent, Windows Run key,
 # Linux .desktop autostart).
 tauri-plugin-autostart = "2"
+# One running copy per user: a second launch (login restore + the "Launch at
+# login" LaunchAgent both firing after a reboot) focuses the first and exits.
+tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.41", features = ["bundled"] }

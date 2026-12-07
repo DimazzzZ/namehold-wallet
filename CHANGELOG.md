@@ -19,6 +19,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **Only one Namehold runs at a time.** After a restart macOS could open Namehold twice: once to reopen its windows and once more for **Launch at login**. Both copies used the same database and ran every background job twice. Opening Namehold while it is already running now brings the open window to the front instead.
+
 ## [0.9.0] - 2026-12-07
 
 ### Added
