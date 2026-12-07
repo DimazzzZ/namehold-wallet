@@ -140,8 +140,8 @@ export function BridgeDialog({
           >
             <p>
               Rosen is a third-party bridge. Its guards hold the HNS you lock, and 6 of 10 must
-              agree to pay it out on the other chain. There is a minimum, it takes about an hour,
-              and there is no refund.
+              agree to pay it out on the other chain. There is a minimum, it takes a few hours, up
+              to about 5 while the guards sign, and there is no refund.
             </p>
             <p>
               The bridge may charge more if Rosen changes its fee before it processes the transfer.

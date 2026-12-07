@@ -33,7 +33,7 @@ export const BRIDGE_NO_COINS =
 
 const STEPS = [
   "Here: send HNS to the bridge with your address on that chain.",
-  "Rosen: about an hour later, wrapped HNS arrives at that address.",
+  "Rosen: a few hours later (up to about 5), wrapped HNS arrives at that address.",
   "There: swap or hold it with that chain's wallet. You need that chain's coin for its fees (BNB on BNB Chain).",
 ];
 
