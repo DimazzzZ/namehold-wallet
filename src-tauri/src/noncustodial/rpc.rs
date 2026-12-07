@@ -1045,7 +1045,9 @@ impl NodeRpcClient {
     /// chain source is read-only (`Explorer`), so a misconfigured profile can
     /// never silently drop a signed transaction.
     pub async fn send_raw_transaction(&self, raw_tx_hex: &str) -> Result<String, AppError> {
-        if !self.source.can_broadcast() {
+        // Light mode sends through the app's own SPV node, which relays to
+        // its peers; an SPV node without the profile's wallet stays read-only.
+        if !self.source.can_broadcast() && self.spv_wallet.is_none() {
             return Err(AppError::InvalidInput(
                 "chain source is read-only; broadcasting is disabled".to_string(),
             ));
@@ -1452,7 +1454,8 @@ pub fn send_source(source: ChainSource, node_url: &str) -> ChainSource {
 /// The gates every send passes before a signed transaction leaves the
 /// wallet — the user's broadcast and the sync job's rebroadcast alike:
 ///
-/// - the chain source can broadcast at all (Explorer and SPV are read-only);
+/// - the chain source can broadcast at all (Explorer and an SPV node without
+///   the profile's light-mode wallet are read-only);
 /// - a remote node also needs the user's "Allow sending via remote node"
 ///   opt-in, so no code path broadcasts through someone else's node without
 ///   it. Remote is decided by [`send_source`];
@@ -1463,7 +1466,7 @@ pub async fn broadcast_gates(
     settings: &HashMap<String, String>,
     expected_network: Option<&str>,
 ) -> Result<(), AppError> {
-    if !client.source().can_broadcast() {
+    if !client.source().can_broadcast() && !client.light_wallet() {
         return Err(AppError::InvalidInput(
             "chain source is read-only; broadcasting is disabled".to_string(),
         ));

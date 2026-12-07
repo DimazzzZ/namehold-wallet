@@ -153,3 +153,54 @@ async fn a_full_node_client_is_unchanged_by_light_mode() {
     c.get_name_info("alice").await.unwrap();
     m.assert_async().await;
 }
+
+fn chain_main() -> String {
+    r#"{"result":{"chain":"main","blocks":100,"headers":100,"verificationprogress":1,"mediantime":1},"error":null,"id":null}"#.to_string()
+}
+
+#[tokio::test]
+async fn the_broadcast_gates_let_a_light_wallet_client_send() {
+    let (mut node, wallet) = servers().await;
+    node.mock("POST", "/")
+        .match_body(mockito::Matcher::PartialJson(
+            serde_json::json!({"method": "getblockchaininfo"}),
+        ))
+        .with_body(chain_main())
+        .create_async()
+        .await;
+    let c = light(&node, &wallet);
+    let settings = std::collections::HashMap::new();
+    crate::noncustodial::rpc::broadcast_gates(&c, &settings, Some("main"))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_spv_node_without_a_light_wallet_still_sends_nothing() {
+    let (node, _wallet) = servers().await;
+    // A remote SPV node: no wallet of ours there, nothing proves our coins.
+    let c = NodeRpcClient::new(&node.url(), "", ChainSource::SpvNode);
+    let settings = std::collections::HashMap::new();
+    assert!(
+        crate::noncustodial::rpc::broadcast_gates(&c, &settings, Some("main"))
+            .await
+            .is_err()
+    );
+    assert!(c.send_raw_transaction("00").await.is_err());
+}
+
+#[tokio::test]
+async fn a_light_wallet_client_hands_a_signed_tx_to_the_spv_node() {
+    let (mut node, wallet) = servers().await;
+    let m = node
+        .mock("POST", "/")
+        .match_body(mockito::Matcher::PartialJson(serde_json::json!({
+            "method": "sendrawtransaction", "params": ["00ff"]
+        })))
+        .with_body(r#"{"result":"t1","error":null,"id":null}"#)
+        .create_async()
+        .await;
+    let c = light(&node, &wallet);
+    assert_eq!(c.send_raw_transaction("00ff").await.unwrap(), "t1");
+    m.assert_async().await;
+}

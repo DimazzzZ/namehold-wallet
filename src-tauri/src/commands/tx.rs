@@ -2924,9 +2924,16 @@ pub async fn get_write_capability(
     let client = client_opt.unwrap_or_else(|| NodeRpcClient::from_settings(&settings));
     // The same question `rpc::broadcast_gates` asks, so a send it would refuse
     // is not offered for signing first.
+    // Light mode (spec 2026-12-07 R6): the app's own SPV node with the
+    // profile's watch-only wallet sends like the local full node.
+    let light = client.spv_wallet().cloned();
     let mut cap = crate::providers::WriteCapability::evaluate(
         signer_unlocked,
-        crate::noncustodial::rpc::send_source(source, client.node_url()),
+        if light.is_some() {
+            ChainSource::LocalNode
+        } else {
+            crate::noncustodial::rpc::send_source(source, client.node_url())
+        },
         allow_remote,
     );
 
@@ -2937,11 +2944,11 @@ pub async fn get_write_capability(
         .as_deref()
         .and_then(crate::noncustodial::network::Network::from_str_opt);
     let node_mode = crate::noncustodial::rpc::resolve_node_mode_for(&settings, network);
-    if node_mode.is_spv() {
+    if node_mode.is_spv() && light.is_none() {
         cap.broadcaster_available = false;
         cap.can_write = false;
         cap.reason = Some(
-            "SPV mode cannot send transactions. Choose \"Local full node\" or a remote node under Settings → Connections → Chain source."
+            "An SPV node on another machine cannot send: light mode sends only through the SPV node on this computer. Choose \"Light mode\" or \"Local full node\" under Settings → Connections → Chain source."
                 .to_string(),
         );
         return Ok(cap);
@@ -2960,7 +2967,30 @@ pub async fn get_write_capability(
         )
         .await;
     }
+    if cap.can_write {
+        if let Some(wallet) = &light {
+            apply_light_wallet_probe(wallet, &mut cap).await;
+        }
+    }
     Ok(cap)
+}
+
+/// Light mode needs the profile's watch-only wallet on the SPV node, which the
+/// first light-mode sync creates (spec 2026-12-07 R6).
+pub const LIGHT_WALLET_MISSING_REASON: &str = "Light mode is not set up for this wallet yet: Sync once so your SPV node starts following its addresses.";
+
+async fn apply_light_wallet_probe(
+    wallet: &crate::noncustodial::spv_wallet::SpvWallet,
+    cap: &mut crate::providers::WriteCapability,
+) {
+    let reason = match wallet.exists().await {
+        Ok(true) => return,
+        Ok(false) => LIGHT_WALLET_MISSING_REASON.to_string(),
+        Err(e) => format!("Light mode could not read this wallet on your SPV node: {e}"),
+    };
+    cap.broadcaster_available = false;
+    cap.can_write = false;
+    cap.reason = Some(reason);
 }
 
 /// Client-injected node write-capability probe for [`get_write_capability`].
