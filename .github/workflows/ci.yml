@@ -60,6 +60,10 @@ jobs:
     env:
       RUSTC_WRAPPER: sccache
       SCCACHE_GHA_ENABLED: "true"
+      # Only main writes the compiler cache. A pull request's entries could be
+      # read by that pull request alone, and they push main's out of the
+      # repository's 10 GB cache.
+      SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
       # Post-startup ghac IO errors fall back to a direct compile instead of
       # aborting the build. Does NOT cover startup-time backend outages — the
       # "Verify sccache backend" step below handles that (see sccache#1751).
@@ -146,6 +150,8 @@ jobs:
         with:
           workspaces: src-tauri
           shared-key: rust-ci
+          # Saved from main only, see SCCACHE_GHA_RW_MODE above.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Format check
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
@@ -158,7 +164,15 @@ jobs:
         run: sccache --show-stats
 
   rust-test:
-    name: Rust tests
+    # Two runners, each running half the tests (nextest --partition hash:N/2).
+    # Each builds the tests itself: passing one build to both as an artifact
+    # costs more in upload and download than the warm-cache build it saves.
+    # The required check "Rust tests" is the rust-tests job below.
+    name: Rust tests shard ${{ matrix.shard }}/2
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-26.04
     # A single flaky apt mirror or a stuck runner step must not eat a 6-hour
     # slot — bound the whole job so a hang fails fast and can be re-run.
@@ -166,6 +180,10 @@ jobs:
     env:
       RUSTC_WRAPPER: sccache
       SCCACHE_GHA_ENABLED: "true"
+      # Only main writes the compiler cache. A pull request's entries could be
+      # read by that pull request alone, and they push main's out of the
+      # repository's 10 GB cache.
+      SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
       # Post-startup ghac IO errors fall back to a direct compile instead of
       # aborting the build. Does NOT cover startup-time backend outages — the
       # "Verify sccache backend" step below handles that (see sccache#1751).
@@ -246,6 +264,9 @@ jobs:
         with:
           workspaces: src-tauri
           shared-key: rust-ci
+          # Saved from main only, see SCCACHE_GHA_RW_MODE above. The shards
+          # build the same tree, so one of them saves it.
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
 
       - uses: taiki-e/install-action@25f51f6b1bf4e18876107cece836f4f77ac17c8c # v2.90.7
         with:
@@ -275,15 +296,30 @@ jobs:
         # today the fast lane runs everything; replace with a real filter (e.g.
         # `test(/legacy_nhv1_blob_decrypts/) | test(/some_other_slow/)`) if a
         # future test genuinely needs to be detached.
-        run: cargo nextest run --manifest-path src-tauri/Cargo.toml --locked -E 'not test(/^$/)'
+        run: cargo nextest run --manifest-path src-tauri/Cargo.toml --locked --partition hash:${{ matrix.shard }}/2 -E 'not test(/^$/)'
 
       - name: Test (nextest — full lane, main)
         if: github.event_name != 'pull_request'
-        run: cargo nextest run --manifest-path src-tauri/Cargo.toml --locked --profile ci-full
+        run: cargo nextest run --manifest-path src-tauri/Cargo.toml --locked --profile ci-full --partition hash:${{ matrix.shard }}/2
 
       - name: sccache stats
         if: always()
         run: sccache --show-stats
+
+  # The required check: green only when every shard passed. Branch protection
+  # and scripts/release-gate.mjs read this name.
+  rust-tests:
+    name: Rust tests
+    needs: rust-test
+    if: always()
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.rust-test.result }}
+        run: |
+          echo "shards: $RESULT"
+          [ "$RESULT" = "success" ]
 
   audit:
     name: Dependency audit (cargo audit · pnpm audit)
@@ -321,20 +357,16 @@ jobs:
         run: pnpm audit --audit-level moderate --prod
 
       # --- cargo audit (backend) ---
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch head on 2026-10-16 (no version tags)
+      # A prebuilt binary checked against the action's manifest, instead of
+      # compiling cargo-audit and caching ~/.cargo for it. It reads only
+      # Cargo.lock, so no Rust toolchain is set up for it.
+      - uses: taiki-e/install-action@25f51f6b1bf4e18876107cece836f4f77ac17c8c # v2.90.7
         with:
-          toolchain: 1.99.1
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: src-tauri
-          shared-key: audit
-
-      - name: Install cargo-audit
-        run: cargo install cargo-audit --version 0.22.2 --locked
+          tool: cargo-audit@0.22.2
+          fallback: none
 
       # Scans Cargo.lock against the RustSec advisory database. `--deny warnings`
       # fails on any advisory (informational or vulnerability).
       - name: cargo audit
-        run: cargo audit --deny warnings
+        run: cargo-audit audit --deny warnings
         working-directory: src-tauri
