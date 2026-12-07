@@ -29,7 +29,7 @@
 <main>
 <section class="wrap hero">
   <h1>Own your <em>.names</em>.<br>Keep your keys.</h1>
-  <p class="lede">Namehold is a desktop wallet for Handshake: hold HNS, win and renew top-level names, edit their DNS, buy or sell them on the Shakedex market, and trade HNS for BTC with other people. Your recovery phrase stays on your computer.</p>
+  <p class="lede">Namehold is a desktop wallet for Handshake: hold HNS, win and renew top-level names, edit their DNS, buy or sell them on the Shakedex market, trade HNS for BTC with other people, and bridge HNS to other chains. Your recovery phrase stays on your computer.</p>
   <div class="actions">
     <a class="btn primary" id="dl-hero" href="#download">Download</a>
     <a class="btn" href="https://github.com/DimazzzZ/namehold-wallet">Read the source</a>
@@ -91,6 +91,19 @@
     <a class="zoom" href="img/exchange.jpg"><img class="shot" src="img/exchange.jpg" width="1500" height="1032" loading="lazy" alt="The Exchange page: offers to sell and to buy HNS for BTC, and the Bitcoin account made from your recovery phrase"></a>
   </section>
 
+  <section class="feature" id="bridge">
+    <div class="text">
+      <h2>Bridge HNS to other chains</h2>
+      <p>Send HNS to Ergo, Ethereum, BNB Chain or Cardano through the Rosen bridge, and see where wrapped HNS trades and at what price. Rosen takes a fee of thousands of HNS, so the bridge is for large amounts. <a href="https://github.com/DimazzzZ/namehold-wallet/blob/main/docs/guides/sell-hns-on-another-chain.md">Read the guide</a>.</p>
+      <ul>
+        <li>The fee is read live, and a failed read refuses the bridge</li>
+        <li>The minimum, the fees and what arrives, shown before you sign</li>
+        <li>Step-by-step guides on the app's Help page</li>
+      </ul>
+    </div>
+    <a class="zoom" href="img/bridge.jpg"><img class="shot" src="img/bridge.jpg" width="1500" height="1032" loading="lazy" alt="The Bridge HNS dialog: the chain, the address there, the amount, and Rosen's minimum, fees and what you receive"></a>
+  </section>
+
   <section class="feature">
     <div class="text">
       <h2>One page for each name</h2>
@@ -113,7 +126,8 @@
   <div>
     <h2>You choose whom to trust</h2>
     <ul class="facts">
-      <li><b>Your own node.</b> Run hsd from the app, or point it at one you trust. Sending and the Exchange need a node. <a href="https://github.com/DimazzzZ/namehold-wallet/blob/main/docs/USER_MANUAL.md#11-node-control">How nodes work here</a>.</li>
+      <li><b>Your own node.</b> Run hsd from the app, or point it at one you trust. A full node takes about 125 GB and a day or more for its first sync. Sending and the Exchange need a node. <a href="https://github.com/DimazzzZ/namehold-wallet/blob/main/docs/USER_MANUAL.md#11-node-control">How nodes work here</a>.</li>
+      <li><b>Light mode.</b> A small node on your computer, about 150 MB and an hour or two to sync, that sends. The Market and the Exchange still need a full node. <a href="https://github.com/DimazzzZ/namehold-wallet/blob/main/docs/guides/start-quickly-in-light-mode.md">Start in light mode</a>.</li>
       <li><b>Read without one.</b> Check balances and names through an explorer while you get set up.</li>
       <li><b>Open source.</b> Read the code and check every release file against its signature.</li>
     </ul>

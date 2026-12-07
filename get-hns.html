@@ -22,7 +22,7 @@
 <main class="wrap">
   <section class="page-head">
     <h1>Get HNS</h1>
-    <p class="lede">Every name needs a little HNS: the lockup of a bid, a renewal each year and the fee of every transaction. Fewer places sell it each month. This page says what was true on <strong>30 November 2026</strong>. None of these services is run by Namehold, and every one has little trading on it, so check each one yourself before you send money.</p>
+    <p class="lede">Every name needs a little HNS: the lockup of a bid, a renewal each year and the fee of every transaction. Fewer places sell it each month. This page says what was true on <strong>30 November 2026</strong>; the Rosen bridge part, on <strong>7 December 2026</strong>. None of these services is run by Namehold, and every one has little trading on it, so check each one yourself before you send money.</p>
   </section>
 
   <section class="check">
@@ -57,9 +57,20 @@
   </section>
 
   <section class="check">
+    <h2>Wrapped HNS on BNB Chain, through the Rosen bridge</h2>
+    <p>The <a href="https://app.rosen.tech">Rosen bridge</a> carries HNS between Handshake and Ergo, Cardano, Ethereum and BNB Chain. On BNB Chain, Rosen's wrapped HNS trades on PancakeSwap. Buy it there, then bridge it to Handshake in Rosen's app with a receive address from Namehold as the destination.</p>
+    <ul>
+      <li>Rosen takes a bridge fee of thousands of HNS (about 9,500 in early December 2026), so this is only for large amounts.</li>
+      <li>The pool is small: a large purchase moves the price against you. Check the price PancakeSwap quotes before you confirm.</li>
+      <li>Import the token by Rosen's address, <code>0x034ab5561e64194b583aa2d3b0a0382c7d3ebf8a</code>. Never add an "HNS" token found by name: anyone can make one.</li>
+      <li>There is no refund, and Rosen's guards hold what you lock until they sign the transfer, which takes a few hours, up to about 5.</li>
+    </ul>
+    <p class="result">Since version 0.9.0, Namehold bridges the other way from its Exchange page: HNS out to another chain, with the fees and the minimum shown before you sign. <a href="https://github.com/DimazzzZ/namehold-wallet/blob/main/docs/guides/sell-hns-on-another-chain.md">Read the guide</a>.</p>
+  </section>
+
+  <section class="check">
     <h2>Not ready yet</h2>
     <ul>
-      <li><strong>Rosen Bridge</strong> is about to carry HNS to other chains (Ergo, Cardano, Ethereum, BNB Chain). Its contracts for HNS are deployed, but on 30 November 2026 its app did not yet let anyone bridge HNS, and the bridged HNS had no market on any chain. A bridge costs at least about 9,600 HNS in fees, so it is not for small amounts.</li>
       <li><strong>Hero Wallet</strong> has announced an HNS swap in beta. It is closed source and we have not tried it.</li>
     </ul>
   </section>
