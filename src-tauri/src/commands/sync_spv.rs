@@ -134,7 +134,7 @@ pub async fn ensure_light_wallet(
     db_path: &str,
     profile_id: &str,
 ) -> Result<Option<LightWallet>, crate::error::AppError> {
-    let (client, xpub) = {
+    let (client, xpub, rescanned) = {
         let conn = open_conn(db_path)?;
         let client = NodeRpcClient::for_profile(&conn, profile_id)?;
         let profile = queries::get_wallet_profile(&conn, profile_id)?.ok_or_else(|| {
@@ -144,7 +144,10 @@ pub async fn ensure_light_wallet(
             .ok_or_else(|| {
                 crate::error::AppError::InvalidInput(format!("unknown network {}", profile.network))
             })?;
-        (client, (network, profile.account_xpub))
+        let rescanned = queries::get_settings(&conn)?
+            .get(&light_rescanned_key(profile_id))
+            .is_some_and(|v| v == "1");
+        (client, (network, profile.account_xpub), rescanned)
     };
     let Some(wallet) = client.spv_wallet() else {
         return Ok(None);
@@ -159,13 +162,27 @@ pub async fn ensure_light_wallet(
                 wallet.id()
             )));
         }
-        return Ok(Some(LightWallet::Ready));
+        if rescanned {
+            return Ok(Some(LightWallet::Ready));
+        }
+        // Made by an earlier sync whose rescan did not go through: without
+        // it the wallet holds none of the coins mined before it was made.
+    } else {
+        wallet.create_watch(&key).await?;
+        // hsd sends the grown filter to its peers 100 ms after the wallet is
+        // made (net/pool.js `queueFilterLoad`); a rescan before that downloads
+        // every block under the old filter and finds none of this wallet's
+        // coins.
+        tokio::time::sleep(LIGHT_FILTER_SETTLE).await;
     }
-    wallet.create_watch(&key).await?;
-    // hsd sends the grown filter to its peers 100 ms after the wallet is made
-    // (net/pool.js `queueFilterLoad`); a rescan before that downloads every
-    // block under the old filter and finds none of this wallet's coins.
-    tokio::time::sleep(LIGHT_FILTER_SETTLE).await;
     wallet.rescan(0).await?;
+    let conn = open_conn(db_path)?;
+    queries::set_setting(&conn, &light_rescanned_key(profile_id), "1")?;
     Ok(Some(LightWallet::Created))
+}
+
+/// The setting that records a profile's light-mode wallet was rescanned from
+/// genesis, written only once hsd took the rescan.
+pub fn light_rescanned_key(profile_id: &str) -> String {
+    format!("light_wallet_rescanned.{profile_id}")
 }

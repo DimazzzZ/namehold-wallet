@@ -430,9 +430,10 @@ export function Settings() {
                   <div className="text-xs text-gray-500">
                     Where the wallet sends transactions. Reads come from your node when it is
                     synced, otherwise the explorer. Remote and SPV are a privacy/trust tradeoff, not
-                    custody — your keys never leave this device. SPV downloads only block headers
-                    and reads balances/names from the explorer; switching to or from SPV needs an
-                    hsd restart (use "Re-sync node data" below if it misbehaves).
+                    custody — your keys never leave this device. Light mode runs a small SPV node
+                    that reads your coins through its own wallet and sends; the first sync after
+                    choosing it rereads the chain for about half an hour. Switching to or from light
+                    mode needs an hsd restart (use "Re-sync node data" below if it misbehaves).
                   </div>
                   <RemoteNodeFields
                     url={form.node_rpc_url ?? ""}

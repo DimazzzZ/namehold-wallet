@@ -327,6 +327,15 @@ describe("ReadinessPill popover", () => {
     expect(await screen.findByText("Reads from your local node")).toBeInTheDocument();
   });
 
+  it("says light mode reads from the SPV node, not the explorer", async () => {
+    invokeMock.mockImplementation(
+      route(node({ connected: true, synced: true, ownership: "own", node_mode: "spv" })),
+    );
+    render(<ReadinessPill />, { wrapper: wrapper() });
+    await openPopover();
+    expect(await screen.findByText("Reads from your SPV node (light mode)")).toBeInTheDocument();
+  });
+
   it("shows the signer row with its passphrase hint for a hot wallet", async () => {
     invokeMock.mockImplementation(route(node()));
     render(<ReadinessPill />, { wrapper: wrapper() });

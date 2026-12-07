@@ -60,7 +60,7 @@ export function Onboarding() {
 
 /**
  * First-run connection choice: "How do you want to connect?"
- * Three options: Local full node (default), Remote node, or SPV.
+ * Three options: Local full node (default), Remote node, or light mode (SPV).
  * Persists chain_source and node_mode (and the node URL, API key and
  * remote-send choice for a remote node), then advances to wallet creation.
  */
@@ -115,8 +115,8 @@ function ConnectionChoice({
         <h1 className="text-2xl font-bold text-gray-900 mb-2">How do you want to connect?</h1>
         <p className="text-gray-500 mb-6">
           Your keys stay on this device. Choose how the wallet reads and sends transactions. Remote
-          and SPV are a privacy/trust tradeoff, not custody — your recovery phrase never leaves this
-          device.
+          and light mode are a privacy/trust tradeoff, not custody — your recovery phrase never
+          leaves this device.
         </p>
 
         {/* G1: network picked here gates the remote-node probe and seeds the
@@ -205,10 +205,13 @@ function ConnectionChoice({
             className="border-2 border-gray-300 rounded-lg p-4 text-left hover:border-blue-500 hover:bg-blue-50 transition"
             data-testid="select-spv-button"
           >
-            <h3 className="font-bold text-gray-900">SPV (Lightweight)</h3>
+            <h3 className="font-bold text-gray-900">
+              Light mode <span className="font-normal text-blue-600">(new, quick start)</span>
+            </h3>
             <p className="text-xs text-gray-600 mt-2">
-              Headers only, about 150 MB. Syncs in about an hour or two. Uses explorer for data.
-              Read-only.
+              A small SPV node on this device: about 150 MB and an hour or two to sync, then sends
+              like a full node. Name details trail the chain by a few hours, and the node&apos;s
+              peers can tell which addresses are yours.
             </p>
           </button>
         </div>

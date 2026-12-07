@@ -378,6 +378,11 @@ async fn an_existing_light_wallet_is_used_as_it_is() {
     let id = crate::noncustodial::spv_wallet::wallet_id(PROFILE);
     let (path, _g) = light_db(&node.url());
     let xpub = real_xpub(&path);
+    set_setting(
+        &path,
+        &crate::commands::sync_spv::light_rescanned_key(PROFILE),
+        "1",
+    );
     wallet
         .mock("GET", format!("/wallet/{id}").as_str())
         .with_body("{}")
@@ -440,4 +445,43 @@ async fn a_light_wallet_that_follows_another_key_is_refused() {
         .await
         .unwrap_err();
     assert!(err.to_string().contains("another key"), "{err}");
+}
+
+#[tokio::test]
+async fn a_light_wallet_whose_first_rescan_never_finished_rescans_again() {
+    let (node, mut wallet) = node_and_wallet_servers().await;
+    let id = crate::noncustodial::spv_wallet::wallet_id(PROFILE);
+    let (path, _g) = light_db(&node.url());
+    let xpub = real_xpub(&path);
+    wallet
+        .mock("GET", format!("/wallet/{id}").as_str())
+        .with_body("{}")
+        .create_async()
+        .await;
+    wallet
+        .mock("GET", format!("/wallet/{id}/account/default").as_str())
+        .with_body(serde_json::json!({"accountKey": xpub}).to_string())
+        .create_async()
+        .await;
+    let rescan = wallet
+        .mock("POST", "/rescan")
+        .with_body(r#"{"success":true}"#)
+        .expect(1)
+        .create_async()
+        .await;
+    // An earlier sync made the wallet and its rescan failed: no record.
+    assert_eq!(
+        ensure_light_wallet(path.to_str().unwrap(), PROFILE)
+            .await
+            .unwrap(),
+        Some(LightWallet::Created)
+    );
+    // Recorded now: the next sync uses the wallet as it is.
+    assert_eq!(
+        ensure_light_wallet(path.to_str().unwrap(), PROFILE)
+            .await
+            .unwrap(),
+        Some(LightWallet::Ready)
+    );
+    rescan.assert_async().await;
 }
