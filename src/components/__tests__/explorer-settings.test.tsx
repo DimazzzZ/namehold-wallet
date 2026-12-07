@@ -47,16 +47,16 @@ describe("validateExplorerUrl (unit)", () => {
   });
 
   it("accepts http:// and https:// URLs", () => {
-    expect(validateExplorerUrl("https://e.hnsfans.com")).toBeNull();
+    expect(validateExplorerUrl("https://api.hnsfans.com")).toBeNull();
     expect(validateExplorerUrl("http://127.0.0.1:8080")).toBeNull();
   });
 
   it("rejects a URL without a scheme", () => {
-    expect(validateExplorerUrl("e.hnsfans.com")).toMatch(/http/i);
+    expect(validateExplorerUrl("api.hnsfans.com")).toMatch(/http/i);
   });
 
   it("rejects a non-http(s) scheme", () => {
-    expect(validateExplorerUrl("ftp://e.hnsfans.com")).toMatch(/http/i);
+    expect(validateExplorerUrl("ftp://api.hnsfans.com")).toMatch(/http/i);
   });
 });
 

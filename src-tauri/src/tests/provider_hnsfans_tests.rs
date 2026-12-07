@@ -3,11 +3,11 @@
 //! These exercise URL normalization, the health probe's lenient reachability
 //! behavior, and the defensive JSON parsing in balance/name/transaction
 //! mappers using a mock HTTP server. The provider targets the
-//! `e.hnsfans.com` explorer API contract:
-//!   * balance:      GET /api/addresses/:address
-//!   * name detail:  GET /api/names/:name
-//!   * txs:          GET /api/txs/:hash and GET /api/txs?...
-//!   * health probe: GET /api/txs?limit=1
+//! `api.hnsfans.com` explorer API contract:
+//!   * balance:      GET /addresses/:address
+//!   * name detail:  GET /names/:name
+//!   * txs:          GET /txs/:hash and GET /txs?...
+//!   * health probe: GET /txs?limit=1
 
 use crate::providers::hnsfans::HnsFansClient;
 use mockito::Server;
@@ -20,7 +20,7 @@ async fn test_explorer_client_from_settings_uses_configured_url() {
     // client actually talks to — not the hard-coded default.
     let mut server = Server::new_async().await;
     let mock = server
-        .mock("GET", "/api/names/customname")
+        .mock("GET", "/names/customname")
         .with_status(200)
         .with_body(r#"{"name":"customname","state":"CLOSED"}"#)
         .create_async()
@@ -51,7 +51,7 @@ async fn test_explorer_client_from_settings_uses_configured_url() {
 async fn test_health_succeeds_on_probe_endpoint() {
     let mut server = Server::new_async().await;
     let mock = server
-        .mock("GET", "/api/txs")
+        .mock("GET", "/txs")
         .match_query(mockito::Matcher::UrlEncoded("limit".into(), "1".into()))
         .with_status(200)
         .with_body(r#"{"limit":1,"offset":0,"total":0,"result":[]}"#)
@@ -71,7 +71,7 @@ async fn test_health_succeeds_when_probe_endpoint_responds_with_error() {
     // returns Ok without needing to fall back to the base URL.
     let mut server = Server::new_async().await;
     let probe_mock = server
-        .mock("GET", "/api/txs")
+        .mock("GET", "/txs")
         .match_query(mockito::Matcher::Any)
         .with_status(404)
         .create_async()
@@ -94,11 +94,11 @@ async fn test_health_errors_when_unreachable() {
 
 #[tokio::test]
 async fn test_get_balance_reads_explorer_address_payload() {
-    // Mirrors GET /api/addresses/:address -> { confirmed, unconfirmed, ... }.
+    // Mirrors GET /addresses/:address -> { confirmed, unconfirmed, ... }.
     let mut server = Server::new_async().await;
     let addr = "hs1qexampleaddress";
     let mock = server
-        .mock("GET", format!("/api/addresses/{}", addr).as_str())
+        .mock("GET", format!("/addresses/{}", addr).as_str())
         .with_status(200)
         .with_body(r#"{"hash":"hs1qexampleaddress","received":1000000,"spent":0,"confirmed":1000000,"unconfirmed":0}"#)
         .create_async()
@@ -121,7 +121,7 @@ async fn test_get_balance_errors_when_all_addresses_fail() {
     let mut server = Server::new_async().await;
     let addr = "hs1qfailingaddress";
     let mock = server
-        .mock("GET", format!("/api/addresses/{}", addr).as_str())
+        .mock("GET", format!("/addresses/{}", addr).as_str())
         .with_status(500)
         .create_async()
         .await;
@@ -152,7 +152,7 @@ async fn test_get_balance_zero_with_no_addresses() {
 async fn test_get_name_info_uses_names_endpoint() {
     let mut server = Server::new_async().await;
     let mock = server
-        .mock("GET", "/api/names/examplename")
+        .mock("GET", "/names/examplename")
         .with_status(200)
         .with_body(r#"{"name":"examplename","hash":"deadbeef","state":"CLOSED","height":5040,"value":400000,"renewal":329999,"transfer":335606,"revoked":0}"#)
         .create_async()
@@ -190,7 +190,7 @@ async fn test_get_name_info_optional_returns_none_on_404() {
     // return Ok(None) so the caller can synthesize an AVAILABLE response.
     let mut server = Server::new_async().await;
     let mock = server
-        .mock("GET", "/api/names/neveropened")
+        .mock("GET", "/names/neveropened")
         .with_status(404)
         .create_async()
         .await;
@@ -213,7 +213,7 @@ async fn test_get_name_info_optional_returns_none_on_empty_body() {
     // so the caller treats the name as AVAILABLE.
     let mut server = Server::new_async().await;
     let mock = server
-        .mock("GET", "/api/names/emptyname")
+        .mock("GET", "/names/emptyname")
         .with_status(200)
         .with_body("{}")
         .create_async()
@@ -238,7 +238,7 @@ async fn test_get_name_info_optional_propagates_5xx_errors() {
     // the explorer is simply down.
     let mut server = Server::new_async().await;
     let mock = server
-        .mock("GET", "/api/names/servererror")
+        .mock("GET", "/names/servererror")
         .with_status(500)
         .create_async()
         .await;
@@ -261,7 +261,7 @@ async fn test_get_name_info_optional_errors_on_unrecognized_200_shape() {
     // to "you own nothing".
     let mut server = Server::new_async().await;
     let mock = server
-        .mock("GET", "/api/names/driftedname")
+        .mock("GET", "/names/driftedname")
         .with_status(200)
         .with_body(r#"{"domain":"driftedname","status":"ok"}"#)
         .create_async()
@@ -281,7 +281,7 @@ async fn test_get_name_info_optional_returns_some_for_known_name() {
     // A normal name with valid data should return Some(HsdName), not None.
     let mut server = Server::new_async().await;
     let mock = server
-        .mock("GET", "/api/names/knownname")
+        .mock("GET", "/names/knownname")
         .with_status(200)
         .with_body(r#"{"name":"knownname","hash":"cafebabe","state":"CLOSED","height":5040,"value":400000,"renewal":329999,"transfer":0,"revoked":0}"#)
         .create_async()
@@ -306,7 +306,7 @@ async fn test_get_name_current_owner_returns_none_on_recognized_empty_history() 
     // that's simply empty. This is a legitimate "not owned", not an error.
     let mut server = Server::new_async().await;
     let mock = server
-        .mock("GET", "/api/names/neverowned/history")
+        .mock("GET", "/names/neverowned/history")
         .with_status(200)
         .with_body(r#"{"result":[]}"#)
         .create_async()
@@ -329,7 +329,7 @@ async fn test_get_name_current_owner_errors_on_unrecognized_200_shape() {
     // every owned name was transferred away.
     let mut server = Server::new_async().await;
     let mock = server
-        .mock("GET", "/api/names/driftedhistory/history")
+        .mock("GET", "/names/driftedhistory/history")
         .with_status(200)
         .with_body(r#"{"entries":[{"txid":"aa","index":0}]}"#)
         .create_async()
@@ -348,7 +348,7 @@ async fn test_get_name_current_owner_errors_on_unrecognized_200_shape() {
 async fn test_get_name_current_owner_returns_owner_for_recognized_history() {
     let mut server = Server::new_async().await;
     let mock = server
-        .mock("GET", "/api/names/owned/history")
+        .mock("GET", "/names/owned/history")
         .with_status(200)
         .with_body(r#"{"result":[{"action":"Finalize","txid":"aa","index":32}]}"#)
         .create_async()
@@ -370,7 +370,7 @@ async fn test_get_address_txids_errors_on_unrecognized_200_shape() {
     let mut server = Server::new_async().await;
     let addr = "hs1qexampleaddress";
     let mock = server
-        .mock("GET", "/api/txs")
+        .mock("GET", "/txs")
         .match_query(mockito::Matcher::UrlEncoded("address".into(), addr.into()))
         .with_status(200)
         .with_body(r#"{"unexpected":"payload"}"#)
@@ -391,7 +391,7 @@ async fn test_get_address_txids_returns_empty_on_recognized_empty_result() {
     let mut server = Server::new_async().await;
     let addr = "hs1qexampleaddress";
     let mock = server
-        .mock("GET", "/api/txs")
+        .mock("GET", "/txs")
         .match_query(mockito::Matcher::UrlEncoded("address".into(), addr.into()))
         .with_status(200)
         .with_body(r#"{"limit":25,"offset":0,"total":0,"result":[]}"#)
@@ -412,7 +412,7 @@ async fn test_get_address_txids_returns_empty_on_recognized_empty_result() {
 async fn test_get_tx_named_outputs_errors_on_unrecognized_200_shape() {
     let mut server = Server::new_async().await;
     let mock = server
-        .mock("GET", "/api/txs/drifted")
+        .mock("GET", "/txs/drifted")
         .with_status(200)
         .with_body(r#"{"vout":[]}"#)
         .create_async()
@@ -431,7 +431,7 @@ async fn test_get_tx_named_outputs_errors_on_unrecognized_200_shape() {
 async fn test_get_tx_named_outputs_returns_empty_on_recognized_empty_outputs() {
     let mut server = Server::new_async().await;
     let mock = server
-        .mock("GET", "/api/txs/plain")
+        .mock("GET", "/txs/plain")
         .with_status(200)
         .with_body(r#"{"outputs":[]}"#)
         .create_async()
@@ -455,7 +455,7 @@ async fn test_explorer_client_from_settings_uses_fallback_url() {
     // Primary server: returns 500 on the request to force fallback.
     let mut primary = Server::new_async().await;
     let primary_mock = primary
-        .mock("GET", "/api/names/fallbackname")
+        .mock("GET", "/names/fallbackname")
         .with_status(500)
         .create_async()
         .await;
@@ -463,7 +463,7 @@ async fn test_explorer_client_from_settings_uses_fallback_url() {
     // Fallback server: returns a valid response.
     let mut fallback = Server::new_async().await;
     let fallback_mock = fallback
-        .mock("GET", "/api/names/fallbackname")
+        .mock("GET", "/names/fallbackname")
         .with_status(200)
         .with_body(r#"{"name":"fallbackname","state":"CLOSED"}"#)
         .create_async()
@@ -495,14 +495,14 @@ async fn test_fallback_returns_error_when_both_primary_and_fallback_return_5xx()
     // Primary 5xx → fallback attempted → fallback also 5xx → error.
     let mut primary = Server::new_async().await;
     let _primary_mock = primary
-        .mock("GET", "/api/names/failboth")
+        .mock("GET", "/names/failboth")
         .with_status(500)
         .create_async()
         .await;
 
     let mut fallback = Server::new_async().await;
     let _fallback_mock = fallback
-        .mock("GET", "/api/names/failboth")
+        .mock("GET", "/names/failboth")
         .with_status(502)
         .create_async()
         .await;
@@ -527,7 +527,7 @@ async fn test_fallback_transport_error_after_primary_5xx() {
     // transport error. Covers the `Err(e) => Transport` arm in the 5xx branch.
     let mut primary = Server::new_async().await;
     let _primary_mock = primary
-        .mock("GET", "/api/names/mixedfail")
+        .mock("GET", "/names/mixedfail")
         .with_status(503)
         .create_async()
         .await;
@@ -544,7 +544,7 @@ async fn test_health_ok_on_5xx_without_fallback() {
     // Err(Http), and health() maps that to Ok(()) ("reachable but unhealthy").
     let mut server = Server::new_async().await;
     let _probe_mock = server
-        .mock("GET", "/api/txs")
+        .mock("GET", "/txs")
         .match_query(mockito::Matcher::Any)
         .with_status(500)
         .create_async()
@@ -561,19 +561,19 @@ async fn test_get_balance_continues_past_bad_json_and_transport_errors() {
     // errors at transport. Aggregation counts only the good one and succeeds.
     let mut server = Server::new_async().await;
     let _ok = server
-        .mock("GET", "/api/addresses/good")
+        .mock("GET", "/addresses/good")
         .with_status(200)
         .with_body(r#"{"confirmed":500,"unconfirmed":10}"#)
         .create_async()
         .await;
     let _bad_json = server
-        .mock("GET", "/api/addresses/badjson")
+        .mock("GET", "/addresses/badjson")
         .with_status(200)
         .with_body("<<not json>>")
         .create_async()
         .await;
     let _err = server
-        .mock("GET", "/api/addresses/err")
+        .mock("GET", "/addresses/err")
         .with_status(500)
         .create_async()
         .await;
@@ -594,7 +594,7 @@ async fn test_get_name_info_optional_returns_some_on_non_empty_recognized_body()
     // success tail of get_name_info_optional (the non-404, non-empty path).
     let mut server = Server::new_async().await;
     let _m = server
-        .mock("GET", "/api/names/present")
+        .mock("GET", "/names/present")
         .with_status(200)
         .with_body(r#"{"name":"present","state":"CLOSED","height":42}"#)
         .create_async()
@@ -615,7 +615,7 @@ async fn test_fallback_recovers_from_primary_transport_error() {
     // Primary is unreachable → fallback should be tried → succeeds.
     let mut fallback = Server::new_async().await;
     let fallback_mock = fallback
-        .mock("GET", "/api/names/recovered")
+        .mock("GET", "/names/recovered")
         .with_status(200)
         .with_body(r#"{"name":"recovered","state":"CLOSED"}"#)
         .create_async()
@@ -635,13 +635,13 @@ async fn test_fallback_recovers_from_primary_transport_error() {
 async fn test_get_names_returns_unique_names_and_skips_empty() {
     let mut server = Server::new_async().await;
     let m1 = server
-        .mock("GET", "/api/names/alpha")
+        .mock("GET", "/names/alpha")
         .with_status(200)
         .with_body(r#"{"name":"alpha","state":"CLOSED"}"#)
         .create_async()
         .await;
     let m2 = server
-        .mock("GET", "/api/names/beta")
+        .mock("GET", "/names/beta")
         .with_status(200)
         .with_body(r#"{"name":"beta","state":"OPENING"}"#)
         .create_async()
@@ -670,13 +670,13 @@ async fn test_get_names_returns_unique_names_and_skips_empty() {
 async fn test_get_names_skips_failed_lookups() {
     let mut server = Server::new_async().await;
     let _m1 = server
-        .mock("GET", "/api/names/known")
+        .mock("GET", "/names/known")
         .with_status(200)
         .with_body(r#"{"name":"known","state":"CLOSED"}"#)
         .create_async()
         .await;
     let _m2 = server
-        .mock("GET", "/api/names/missing")
+        .mock("GET", "/names/missing")
         .with_status(404)
         .create_async()
         .await;
@@ -695,14 +695,14 @@ async fn test_get_names_skips_failed_lookups() {
 async fn get_names_keeps_one_row_when_two_watch_entries_resolve_to_one_name() {
     let mut server = Server::new_async().await;
     let lower = server
-        .mock("GET", "/api/names/alpha")
+        .mock("GET", "/names/alpha")
         .with_status(200)
         .with_body(r#"{"name":"alpha","state":"CLOSED"}"#)
         .expect(1)
         .create_async()
         .await;
     let upper = server
-        .mock("GET", "/api/names/ALPHA")
+        .mock("GET", "/names/ALPHA")
         .with_status(200)
         .with_body(r#"{"name":"alpha","state":"CLOSED"}"#)
         .expect(1)
@@ -727,7 +727,7 @@ async fn get_names_keeps_one_row_when_two_watch_entries_resolve_to_one_name() {
 async fn test_get_name_info_errors_on_missing_name_field() {
     let mut server = Server::new_async().await;
     let _m = server
-        .mock("GET", "/api/names/badshape")
+        .mock("GET", "/names/badshape")
         .with_status(200)
         .with_body(r#"{"state":"CLOSED","height":100}"#)
         .create_async()
@@ -745,7 +745,7 @@ async fn test_get_name_info_returns_name_on_recognized_body() {
     // is returned as Ok(HsdName).
     let mut server = Server::new_async().await;
     let _m = server
-        .mock("GET", "/api/names/happy")
+        .mock("GET", "/names/happy")
         .with_status(200)
         .with_body(r#"{"name":"happy","state":"CLOSED","height":7}"#)
         .create_async()
@@ -770,14 +770,14 @@ async fn test_get_balance_continues_past_transport_error() {
     // overall call still succeeds.
     let mut fallback = Server::new_async().await;
     let _bad = fallback
-        .mock("GET", "/api/addresses/willfail")
+        .mock("GET", "/addresses/willfail")
         // Fallback returns transport-unfriendly 500 for the first addr so its
         // per-address request errors out and is skipped.
         .with_status(500)
         .create_async()
         .await;
     let _good = fallback
-        .mock("GET", "/api/addresses/willwork")
+        .mock("GET", "/addresses/willwork")
         .with_status(200)
         .with_body(r#"{"confirmed":900,"unconfirmed":0}"#)
         .create_async()
@@ -800,7 +800,7 @@ async fn test_explorer_provider_trait_delegates_get_name_info_optional() {
 
     let mut server = Server::new_async().await;
     let _m = server
-        .mock("GET", "/api/names/traited")
+        .mock("GET", "/names/traited")
         .with_status(200)
         .with_body(r#"{"name":"traited","state":"CLOSED"}"#)
         .create_async()
@@ -819,7 +819,7 @@ async fn test_explorer_provider_trait_delegates_get_balance() {
 
     let mut server = Server::new_async().await;
     let _m = server
-        .mock("GET", "/api/addresses/hs1qtrait")
+        .mock("GET", "/addresses/hs1qtrait")
         .with_status(200)
         .with_body(r#"{"confirmed":42,"unconfirmed":7}"#)
         .create_async()
@@ -839,7 +839,7 @@ async fn test_explorer_provider_trait_delegates_get_name_current_owner() {
 
     let mut server = Server::new_async().await;
     let _m = server
-        .mock("GET", "/api/names/owned/history")
+        .mock("GET", "/names/owned/history")
         .with_status(200)
         .with_body(r#"{"result":[{"txid":"aa","index":1}]}"#)
         .create_async()
@@ -858,7 +858,7 @@ async fn test_explorer_provider_trait_delegates_get_tx_named_outputs() {
 
     let mut server = Server::new_async().await;
     let _m = server
-        .mock("GET", "/api/txs/deadbeef")
+        .mock("GET", "/txs/deadbeef")
         .with_status(200)
         .with_body(r#"{"outputs":[]}"#)
         .create_async()
@@ -879,7 +879,7 @@ async fn test_explorer_provider_trait_delegates_get_address_txids() {
     let _m = server
         .mock(
             "GET",
-            mockito::Matcher::Regex(r"^/api/txs\?.*address=hs1qaddr.*".to_string()),
+            mockito::Matcher::Regex(r"^/txs\?.*address=hs1qaddr.*".to_string()),
         )
         .with_status(200)
         .with_body(r#"{"result":[]}"#)
@@ -896,10 +896,11 @@ async fn test_explorer_provider_trait_delegates_get_address_txids() {
 
 // --- The seeded mainnet explorer must not leak onto another network (032) ---
 
-/// The value migration 009 used to seed into `explorer_api_url`. Installations
-/// that ran that version still carry it, and an explicit setting outranks the
-/// network default, so it has to be refused rather than trusted.
-const SEEDED_MAINNET_EXPLORER: &str = "https://e.hnsfans.com";
+/// The mainnet explorer default, as an old migration seeded it into
+/// `explorer_api_url` (048 moved a saved HNSFans URL to the new host). An
+/// explicit setting outranks the network default, so it has to be refused off
+/// mainnet rather than trusted.
+const SEEDED_MAINNET_EXPLORER: &str = "https://api.hnsfans.com";
 
 #[test]
 fn seeded_mainnet_explorer_is_refused_off_mainnet() {

@@ -382,7 +382,7 @@ pub fn confirmation_rows(
 
 /// Explorers that serve this app's reads. Exact hosts: a look-alike or a
 /// subdomain of another site is exactly what the warning is for.
-const KNOWN_EXPLORER_HOSTS: &[&str] = &["e.hnsfans.com", "shakeshift.com"];
+const KNOWN_EXPLORER_HOSTS: &[&str] = &["api.hnsfans.com", "shakeshift.com"];
 
 /// The hosts of explorer URLs in `changes` that are neither known nor this
 /// machine. A warning, not a refusal: running your own explorer is legitimate.

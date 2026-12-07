@@ -160,7 +160,7 @@ fn test_default_is_main() {
 fn test_default_explorer_base_url_mainnet_only() {
     assert_eq!(
         Network::Main.default_explorer_base_url(),
-        Some("https://e.hnsfans.com")
+        Some("https://api.hnsfans.com")
     );
     assert_eq!(Network::Testnet.default_explorer_base_url(), None);
     assert_eq!(Network::Regtest.default_explorer_base_url(), None);

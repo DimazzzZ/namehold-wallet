@@ -309,10 +309,10 @@ async fn discover_owned_names_no_active_profile_returns_zero() {
 async fn read_name_info_uses_explorer_response_deterministically() {
     let mut server = mockito::Server::new_async().await;
     // A CLOSED name the explorer knows about — modeled on the HsdName shape the
-    // `/api/names/*` endpoint returns. No node is mocked, so `read_name_info`
+    // `/names/*` endpoint returns. No node is mocked, so `read_name_info`
     // falls through to the explorer path.
     let ex = server
-        .mock("GET", "/api/names/nonexistent12345")
+        .mock("GET", "/names/nonexistent12345")
         .with_status(200)
         .with_header("content-type", "application/json")
         .with_body(r#"{"name":"nonexistent12345","state":"CLOSED","height":100}"#)
@@ -883,7 +883,7 @@ async fn read_name_bids_no_profile_returns_empty_response() {
 async fn read_name_bids_explorer_404_returns_empty_response_not_error() {
     let mut server = mockito::Server::new_async().await;
     let _m = server
-        .mock("GET", "/api/names/ghostname")
+        .mock("GET", "/names/ghostname")
         .with_status(404)
         .create_async()
         .await;
@@ -904,7 +904,7 @@ async fn read_name_bids_explorer_404_returns_empty_response_not_error() {
 async fn read_name_bids_matches_own_commitment_and_computes_count() {
     let mut server = mockito::Server::new_async().await;
     let _m = server
-        .mock("GET", "/api/names/foo")
+        .mock("GET", "/names/foo")
         .with_status(200)
         .with_body(
             r#"{
@@ -953,7 +953,7 @@ async fn read_name_bids_per_wallet_isolation() {
     // never mark a bid as "mine" for the profile being queried.
     let mut server = mockito::Server::new_async().await;
     let _m = server
-        .mock("GET", "/api/names/foo")
+        .mock("GET", "/names/foo")
         .with_status(200)
         .with_body(
             r#"{
@@ -1034,7 +1034,7 @@ async fn read_name_bids_falls_through_to_explorer_when_scanner_behind() {
         .await;
     // Explorer returns a bid the local index does NOT have.
     let _explorer = server
-        .mock("GET", "/api/names/behindname")
+        .mock("GET", "/names/behindname")
         .with_status(200)
         .with_body(
             r#"{"name":"behindname","state":"BIDDING","highest":4200000,
@@ -1154,7 +1154,7 @@ async fn read_name_bids_ignores_another_networks_cursor_and_index() {
     let mut server = mockito::Server::new_async().await;
     let _bi = mock_synced_node(&mut server).await;
     let _bids = server
-        .mock("GET", "/api/names/leakname")
+        .mock("GET", "/names/leakname")
         .with_status(200)
         .with_body(
             r#"{"name":"leakname","state":"BIDDING","highest":4200000,
@@ -1290,7 +1290,7 @@ async fn read_name_bids_lists_nothing_for_a_name_the_node_reports_expired() {
         .create_async()
         .await;
     let _explorer = server
-        .mock("GET", "/api/names/expired")
+        .mock("GET", "/names/expired")
         .with_status(200)
         .with_body(
             r#"{"name":"expired","state":"CLOSED","highest":2000000,
@@ -1390,7 +1390,7 @@ fn our_old_auction_bid(
 
 async fn mock_explorer_with_our_bid(server: &mut mockito::Server, name: &str) -> mockito::Mock {
     server
-        .mock("GET", format!("/api/names/{name}").as_str())
+        .mock("GET", format!("/names/{name}").as_str())
         .with_status(200)
         .with_body(format!(
             r#"{{"name":"{name}","state":"BIDDING","highest":2000000,
@@ -1802,7 +1802,7 @@ async fn get_resource_explorer_path_when_node_not_ready() {
     // No node mocked → is_node_ready is false → explorer path.
     let mut server = mockito::Server::new_async().await;
     let _ex = server
-        .mock("GET", "/api/names/foo")
+        .mock("GET", "/names/foo")
         .with_status(200)
         .with_body(
             r#"{"name":"foo","state":"CLOSED","height":500,"renewal":600,
@@ -1832,7 +1832,7 @@ async fn get_resource_explorer_404_synthesizes_available() {
     // get_resource maps to `{ name, state: "AVAILABLE" }`.
     let mut server = mockito::Server::new_async().await;
     let _ex = server
-        .mock("GET", "/api/names/newname")
+        .mock("GET", "/names/newname")
         .with_status(404)
         .with_body("{}")
         .create_async()
@@ -1896,7 +1896,7 @@ async fn get_resource_node_ready_reads_info_and_records() {
 async fn read_name_info_explorer_404_synthesizes_available() {
     let mut server = mockito::Server::new_async().await;
     let _ex = server
-        .mock("GET", "/api/names/newname")
+        .mock("GET", "/names/newname")
         .with_status(404)
         .with_body("")
         .create_async()
@@ -2003,7 +2003,7 @@ async fn read_balance_explorer_fallback_returns_addressed_balance() {
     let mut server = mockito::Server::new_async().await;
     // No node mocked (so is_node_ready is false → explorer path).
     let _addr = server
-        .mock("GET", "/api/addresses/addr0")
+        .mock("GET", "/addresses/addr0")
         .with_status(200)
         .with_body(r#"{"confirmed":123456,"unconfirmed":7890}"#)
         .create_async()
@@ -2038,7 +2038,7 @@ async fn read_balance_explorer_fails_falls_back_to_cache() {
     // `get_balance` returns Err → command falls back to the DB cache.
     let mut server = mockito::Server::new_async().await;
     let _err = server
-        .mock("GET", "/api/addresses/addr0")
+        .mock("GET", "/addresses/addr0")
         .with_status(500)
         .with_body("boom")
         .create_async()
@@ -2074,10 +2074,7 @@ async fn read_balance_auto_provisions_addresses_from_valid_xpub() {
     // now has 20 receive rows, proving `ensure_addresses` actually ran.
     let mut server = mockito::Server::new_async().await;
     let _catchall = server
-        .mock(
-            "GET",
-            mockito::Matcher::Regex(r"^/api/addresses/.+$".into()),
-        )
+        .mock("GET", mockito::Matcher::Regex(r"^/addresses/.+$".into()))
         .with_status(200)
         .with_body(r#"{"confirmed":42,"unconfirmed":0}"#)
         .expect_at_least(1)
@@ -3398,7 +3395,7 @@ async fn get_resource_explorer_error_degrades_to_empty_info() {
     // so `get_name_info_optional` returns Err → info becomes `{}`.
     let mut server = mockito::Server::new_async().await;
     let _ex = server
-        .mock("GET", "/api/names/broken")
+        .mock("GET", "/names/broken")
         .with_status(500)
         .with_body("upstream boom")
         .expect_at_least(1)
@@ -3946,7 +3943,7 @@ async fn read_name_info_falls_back_to_the_explorer_when_the_node_cannot_answer()
         .create_async()
         .await;
     let ex = server
-        .mock("GET", "/api/names/foo")
+        .mock("GET", "/names/foo")
         .with_body(r#"{"name":"foo","state":"CLOSED","height":100}"#)
         .expect(1)
         .create_async()
@@ -3970,7 +3967,7 @@ async fn read_name_info_falls_back_to_the_explorer_when_the_node_cannot_answer()
 async fn read_name_info_surfaces_an_explorer_failure() {
     let mut server = mockito::Server::new_async().await;
     let _ex = server
-        .mock("GET", "/api/names/foo")
+        .mock("GET", "/names/foo")
         .with_status(500)
         .with_body("boom")
         .create_async()

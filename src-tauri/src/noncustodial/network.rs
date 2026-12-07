@@ -101,7 +101,7 @@ impl Network {
 
     /// Default read-only explorer base URL for this network, or `None` when no
     /// public explorer is known. Only mainnet has a documented HNSFans host
-    /// (`e.hnsfans.com`); testnet/regtest/simnet have none, so the explorer
+    /// (`api.hnsfans.com`); testnet/regtest/simnet have none, so the explorer
     /// fallback is *disabled* there rather than silently pointing a non-mainnet
     /// wallet at mainnet data (which produced false "no data" results). See
     /// [`crate::providers::explorer_client_from_settings`], which returns
