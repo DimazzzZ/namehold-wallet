@@ -19,6 +19,8 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-07
+
 ### Added
 - **Light mode: start in an hour, not a day, and still send.** The SPV choice is now **Light mode**: a small SPV node on this device (about 150 MB, an hour or two to sync on mainnet) that sends like a full node. The node's own wallet follows your account key watch-only, so coins and history come from blocks the node checked, not from an explorer; name details come from proofs a few hours behind the chain. The first sync after choosing it rereads the chain for about half an hour; sync again when it is done. Shakedex, the Exchange and Speed up still need a full node, a send is not reported refused or dropped until it is mined, and the node's peers can tell which addresses are yours. An SPV node on another machine stays read-only. See `docs/specs/2026-12-07-light-mode.md`.
 - **Help.** A Help page (last in the sidebar, key `7`) with step-by-step guides: selling HNS on another chain through the Rosen bridge and PancakeSwap, getting a name at auction, buying a listed name, selling a name, and trading HNS for BTC. "How it works" on the bridge card, the Market and the Exchange opens the matching guide, with a Back button to that screen; on the bid form it opens over the form, so the amounts typed stay. Each guide has a picture of the screen its steps talk about. The guides are also in `docs/guides/`.
