@@ -35,6 +35,7 @@
 - **react-router updated to 7.18.7**, past advisories GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj, GHSA-x8j4-g9rr-8j87, GHSA-mjj8-rxh9-q8f5, GHSA-7m2v-44vx-v55w and GHSA-8wpx-2pj4-ggvx.
 
 ### CI / tooling
+- The Labeler runs again: it moved from `pull_request_target`, which GitHub now blocks in public repositories by default, to `pull_request`. Pull requests from forks and from Dependabot are skipped, since their token cannot write labels.
 - CI takes `taiki-e/install-action` 2.90.7 (was 2.90.4).
 
 ## [0.8.2] - 2026-11-30
