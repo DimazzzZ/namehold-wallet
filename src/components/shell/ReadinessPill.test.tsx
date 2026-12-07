@@ -333,7 +333,7 @@ describe("ReadinessPill popover", () => {
     );
     render(<ReadinessPill />, { wrapper: wrapper() });
     await openPopover();
-    expect(await screen.findByText("Reads from your SPV node (light mode)")).toBeInTheDocument();
+    expect(await screen.findByText("Light mode: coins from your SPV node, other reads from the explorer")).toBeInTheDocument();
   });
 
   it("shows the signer row with its passphrase hint for a hot wallet", async () => {

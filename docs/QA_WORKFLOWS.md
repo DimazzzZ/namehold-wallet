@@ -144,18 +144,22 @@ scripts/regtest.sh mine 10 <address> # advance through REVEAL phase
 - [ ] Read source label: "Explorer" when node not synced, "Local node cache" when synced
 - [ ] Last error shown when node start fails
 - [ ] Re-sync button appears on index mismatch
-- [ ] **Chain source** selector offers Local full node, SPV, Remote node and Read-only (no separate Node mode dropdown)
+- [ ] **Chain source** selector offers Local full node, Light mode ("Light mode — a small SPV node on this device that sends"), Remote node and Read-only (no separate Node mode dropdown)
 - [ ] "Allow sending via remote node" shown only for Remote node; Test connection probes the node URL in every mode
 - [ ] **Explorer fallback URL** field editable and saveable
 
-### B2. SPV mode
-- [ ] Switch to SPV in Settings → Chain source
+### B2. Light mode
+- [ ] Onboarding offers "Light mode (new, quick start)" with its text (about 150 MB, an hour or two to sync, sends like a full node, name details trail by a few hours, peers can tell which addresses are yours)
+- [ ] Switch to "Light mode — a small SPV node on this device that sends" in Settings → Chain source
 - [ ] After stopping and starting the node, hsd runs with `--spv` (check logs)
-- [ ] Readiness panel shows "Reads from the explorer (SPV)"
-- [ ] Balance loads from explorer (not local cache)
-- [ ] Name info loads from explorer
-- [ ] Send HNS blocked with "SPV mode cannot send transactions" message
-- [ ] Name actions blocked with clear SPV message
+- [ ] Readiness panel shows "Light mode: coins from your SPV node, other reads from the explorer"
+- [ ] Before the first Sync, Send HNS is refused with "Light mode is not set up for this wallet yet: Sync once so your SPV node starts following its addresses."
+- [ ] First Sync after the node synced: the progress line reads "Light mode: your SPV node is reading this wallet's history from the chain. The first time takes about half an hour; Sync again when it is done."; the node's wallet plugin (RPC port + 2) has a watch-only wallet `namehold-<profile id>` and the node rescans from height 0
+- [ ] When the rescan is done, a second Sync shows the balance and history from the node (not the explorer)
+- [ ] Send HNS works and the transaction is relayed; it stays sent (not refused or dropped) until it is mined, then confirms
+- [ ] Name actions (bid, reveal, transfer…) are allowed
+- [ ] Shakedex selling and buying, the HNS⇄BTC exchange and Speed up are refused as for SPV; the Market says listings can't be checked yet
+- [ ] An SPV node on another machine (non-loopback node URL) stays read-only: sending refused, balance from the explorer
 - [ ] Switch back to Local full node; after stopping and starting the node, hsd runs with `--index-address`
 - [ ] Full sync begins after switching back
 - [ ] Explorer failover works (set invalid primary, valid fallback)

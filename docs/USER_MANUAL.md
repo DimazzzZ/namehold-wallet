@@ -63,7 +63,7 @@ entered and displayed only inside a small **Rust-owned secure window**.
 
 ### First launch — Onboarding
 
-On first launch **How do you want to connect?** opens: pick a **Network**, then Local Full Node, Remote Node or SPV. The **Welcome to Namehold** screen follows. Pick one of four flows, enter a **Wallet Name**, check the **Network**, and click the button:
+On first launch **How do you want to connect?** opens: pick a **Network**, then Local Full Node, Remote Node or **Light mode (new, quick start)** (see [Light mode](#light-mode)). The **Welcome to Namehold** screen follows. Pick one of four flows, enter a **Wallet Name**, check the **Network**, and click the button:
 
 | Flow | Button | What it does |
 |------|--------|--------------|
@@ -598,7 +598,7 @@ Connection settings are under **Settings › Connections**: chain source, node R
 
 | Field | Default | Notes |
 |-------|---------|-------|
-| **Chain source** | **Local full node** | Which node the wallet sends through: **Local full node** (hsd on this device, full indexes), **SPV — lightweight, read-only** (headers only, explorer for data), **Remote node** (someone else's hsd RPC), or **Read-only (never send)**. Reads are not routed by this selector: they come from the node whenever it is synced and on your wallet's network, and from the explorer otherwise. |
+| **Chain source** | **Local full node** | Which node the wallet sends through: **Local full node** (hsd on this device, full indexes), **Light mode — a small SPV node on this device that sends**, **Remote node** (someone else's hsd RPC), or **Read-only (never send)**. Reads are not routed by this selector: they come from the node whenever it is synced and on your wallet's network, and from the explorer otherwise. |
 | **Node RPC URL** | `http://127.0.0.1:12037` | Mainnet 12037, testnet 13037, regtest 14037. |
 | **Node RPC API key** | (empty) | For remote nodes: match the remote hsd's `--api-key`. For a node the app starts it is that node's key; left empty, and with no `api-key` in the `hsd.conf` of a configured data directory, the app generates a new one at every start and never shows it. With no key configured, that node answers 401 to keyless `hsd-cli` and `hsw-cli` and on its wallet API (12039): to use them, set a key here, then stop and start the node. On Windows, set a key before starting a node from the app. |
 | **Allow sending via remote node** | **off** | When chain source is Remote node, enable this to broadcast signed transactions to the remote node. Off by default for safety. |
@@ -631,28 +631,29 @@ data fresh without the app being open.
   and respawns it (as long as the toggle is ON).
 - **Never signs:** The background daemon never signs. It publishes listings already signed to LearnHNS Market and, for the Exchange, sends only the transactions you signed at a trade's confirmation. It reads from hsd, writes sync data to the local database and, for a listing you chose to publish on mainnet, keeps it on LearnHNS Market. Your keys stay locked in the encrypted vault.
 
-### SPV mode (lightweight)
+### Light mode
 
-The **Chain source** selector (Settings → Connections) offers SPV beside the
-full node:
+The **Chain source** selector (Settings → Connections) offers light mode beside the full node:
 
 - **Full node** (default): hsd runs with `--index-address --index-tx`. Requires
   about 125 GB of disk and a day or more for the first sync. Supports sending and full local data.
-- **SPV** (lightweight): hsd runs with `--spv`. Downloads only block headers
-  (about 150 MB). Faster initial sync, less disk usage. **Read-only** — cannot send
-  transactions. Balance and name data come from the explorer.
+- **Light mode**: hsd runs with `--spv` on this device. It downloads only block headers (about 150 MB) and takes an hour or two to sync on mainnet, then sends like a full node. The node's own wallet follows your wallet's addresses (it never holds your keys), so your coins and history come from the chain, not from the explorer. Name details (owner, records) come from proofs that trail the chain by a few hours; auction phases do not lag.
 
-When SPV mode is active:
-- The readiness pill's panel reads "Reads from the explorer (SPV)".
-- **Sending is blocked** with a clear message: "SPV mode cannot send transactions."
-- **Explorer failover** is available — set a fallback URL in Settings for when the
-  primary explorer is unreachable.
+When light mode is active:
+- The readiness pill's panel reads "Light mode: coins from your SPV node, other reads from the explorer".
+- **The first Sync takes about half an hour** on mainnet: the node rereads the chain for this wallet, and the progress line reads "Light mode: your SPV node is reading this wallet's history from the chain. The first time takes about half an hour; Sync again when it is done." Sync again when it is done to see your balance.
+- Until that first Sync has run, sending says "Light mode is not set up for this wallet yet: Sync once so your SPV node starts following its addresses."
+- **Sending and name actions** (bid, reveal, transfer and the rest) work. A send shows as sent until it is mined: the app cannot tell in light mode whether peers refused it.
+- **Not available:** Shakedex selling and buying, the HNS⇄BTC exchange and Speed up. The Market cannot check listings.
+- **Privacy:** the node's peers can tell which addresses are yours.
+- **Explorer failover** is available — set a fallback URL in Settings; reads come from the explorer while the node is not synced.
+- An SPV node on another machine stays read-only and reads from the explorer.
 
-**To enable SPV mode:**
+**To enable light mode:**
 1. Go to **Settings → Connections**
-2. Change **Chain source** from "Local full node" to "SPV — lightweight, read-only"
+2. Change **Chain source** from "Local full node" to "Light mode — a small SPV node on this device that sends"
 3. **Save settings**, confirm in the secure window, then stop and start the node (Settings › Node & tray); it then runs with `--spv`
-4. Data reads now come from the explorer; sending is blocked
+4. Wait for the node to sync, then **Sync**; when the first Sync is done, **Sync** again
 
 **To switch back to full node:**
 1. Change **Chain source** back to "Local full node"

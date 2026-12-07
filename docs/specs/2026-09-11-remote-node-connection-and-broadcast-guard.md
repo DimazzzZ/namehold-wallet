@@ -151,6 +151,8 @@ broadcasting is disabled" and leaves the draft untouched (neither `failed` nor
 `broadcast_pending`). Pinned by `broadcast_refused_in_spv_mode` in
 `src-tauri/src/tests/tx_lifecycle_tests.rs`.
 
+> **Amended 2026-12-07** by [Light mode](./2026-12-07-light-mode.md): the app's own SPV node (on a loopback address) sends once the profile's light wallet exists on it. An SPV node elsewhere, and light mode before that wallet exists, are still refused.
+
 **R11 — Remote broadcast needs the opt-in.** With `chain_source =
 remote_node`, `broadcast_tx_draft` refuses unless
 `remote_broadcast_allowed(&settings)` (setting `allow_remote_broadcast ==
@@ -179,6 +181,7 @@ frontend fixture that builds a `NodeConnectionCheck` includes `networkMatches`.
   capability only. Exception: with `node_mode = spv` the node is never
   authoritative for reads (`is_node_ready_for_local_reads` returns false), so
   SPV reads always come from the explorer.
+  *Amended 2026-12-07* by [Light mode](./2026-12-07-light-mode.md): in light mode the sync reads the wallet's coins and history from the SPV node's light wallet and treats a synced node as authoritative; `is_node_ready_for_local_reads` still returns false for every SPV node, and an SPV node without a light wallet still leaves the sync to the explorer.
 - **The read gate does not fail closed on a DB error.** In
   `is_node_ready_for_local_reads` a failure to load the profile network
   degrades to "no network to compare" (routing decision, not a security

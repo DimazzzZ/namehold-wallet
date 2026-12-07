@@ -349,6 +349,7 @@ cmd_stop_light() {
 
 cmd_reset() {
   assert_safe_regtest_dir
+  cmd_stop_light
   cmd_stop_cpfp
   cmd_stop_noaddrindex
   cmd_stop

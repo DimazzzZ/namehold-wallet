@@ -18,7 +18,7 @@ Each spec has at least these sections, in this order. A spec may add sections of
 
 | Spec | Status |
 |------|--------|
-| [2026-09-11 Remote-node connection & broadcast guard](./2026-09-11-remote-node-connection-and-broadcast-guard.md) | Implemented |
+| [2026-09-11 Remote-node connection & broadcast guard](./2026-09-11-remote-node-connection-and-broadcast-guard.md) | Implemented; R10 amended by 2026-12-07 Light mode |
 | [2026-09-14 Network-derived behaviour](./2026-09-14-network-derived-behaviour.md) | Implemented |
 | [2026-09-15 Batch name operations](./2026-09-15-batch-name-operations.md) | Implemented; spec written after the fact |
 | [2026-09-15 Per-profile node banner & preflight](./2026-09-15-per-profile-node-banner-and-preflight.md) | Steps 1-2 of 9 implemented — see the spec's own status table |
@@ -31,3 +31,4 @@ Each spec has at least these sections, in this order. A spec may add sections of
 | [2026-10-29 ICANN collision flag](./2026-10-29-icann-collision-flag.md) | Implemented |
 | [2026-11-07 HNS ⇄ BTC exchange](./2026-11-07-hns-btc-exchange.md) | Implemented (#161), released in 0.8.0 (beta) |
 | [2026-11-12 Exchange over Nostr](./2026-11-12-exchange-nostr-transport.md) | Implemented (#162), released in 0.8.0 (beta) |
+| [2026-12-07 Light mode](./2026-12-07-light-mode.md) | Implemented |
