@@ -21,7 +21,7 @@ HNS also trades on decentralized exchanges on other chains. The [Rosen](https://
 
 3. Press **Review** and check the amount and the address.
 4. Press **Sign & Broadcast**. Check the fees Rosen charges now in the secure window, then confirm.
-5. Follow it in [Activity](/activity). Rosen takes about an hour. The status comes from Rosen.
+5. Follow it in [Activity](/activity). Rosen takes a few hours, up to about 5, while its guards sign the transfer. The status comes from Rosen.
 
 ## Sell it on BNB Chain
 

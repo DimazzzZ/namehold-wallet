@@ -274,14 +274,14 @@ describe("BridgeDialog", () => {
     expect(screen.getByRole("button", { name: "Review" })).toBeDisabled();
   });
 
-  it("explains Rosen in the dialog: third party, guards, minimum, an hour, no refund, the way back", () => {
+  it("explains Rosen in the dialog: third party, guards, minimum, a few hours, no refund, the way back", () => {
     invokeMock.mockImplementation(route());
     renderDialog();
     const note = screen.getByTestId("bridge-help").textContent ?? "";
     expect(note).toMatch(/third-party/i);
     expect(note).toMatch(/6 of 10/);
     expect(note).toMatch(/minimum/i);
-    expect(note).toMatch(/about an hour/i);
+    expect(note).toMatch(/a few hours, up to about 5/i);
     expect(note).toMatch(/no refund/i);
     expect(note).toMatch(/back to HNS/i);
     expect(note).toMatch(/charge more if Rosen changes its fee/i);
