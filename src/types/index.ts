@@ -638,8 +638,8 @@ export interface WatchlistStatus {
   expiry: number | null;
 }
 
-/** The five primary nav sections (shell v2). */
-export type NavKey = "wallet" | "names" | "market" | "exchange" | "activity" | "settings";
+/** The primary nav sections. */
+export type NavKey = "wallet" | "names" | "market" | "exchange" | "activity" | "settings" | "help";
 
 export type StatusTone = "default" | "info" | "success" | "warning" | "error";
 

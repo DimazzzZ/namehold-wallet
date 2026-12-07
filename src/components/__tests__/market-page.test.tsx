@@ -185,6 +185,16 @@ afterEach(() => {
 });
 
 describe("MarketPage: tabs", () => {
+  it("links to the buying guide in the app", async () => {
+    mock();
+    renderPage();
+    await screen.findAllByText(".dexreviews");
+    expect(screen.getByRole("link", { name: "How it works" })).toHaveAttribute(
+      "href",
+      "/help/buy-a-listed-name",
+    );
+  });
+
   it("opens on Browse, and on My listings with ?tab=mine", async () => {
     mock();
     renderPage("/market?tab=mine");

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
+import { GuideLink } from "../help/GuideLink";
 
 /**
  * The bid + lockup input pair, forfeit warning, and submit button of the
@@ -100,9 +101,12 @@ export function BidForm({
         Lockup must be ≥ bid. Excess is returned after reveal.
       </div>
       {forfeitWarning}
-      <Button variant="primary" disabled={disabled} onClick={onSubmit}>
-        {busy ? busyLabel : idleLabel}
-      </Button>
+      <div className="flex items-center gap-3">
+        <Button variant="primary" disabled={disabled} onClick={onSubmit}>
+          {busy ? busyLabel : idleLabel}
+        </Button>
+        <GuideLink slug="get-a-name-at-auction" inDialog />
+      </div>
     </div>
   );
 }

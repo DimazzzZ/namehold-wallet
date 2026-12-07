@@ -458,10 +458,12 @@ describe("Exchange: the Bridge HNS card", () => {
     expect(
       screen.getByText(/^There: swap or hold it with that chain's wallet/),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("bridge-guide"));
-    expect(openExternalMock).toHaveBeenCalledWith(
-      "https://github.com/DimazzzZ/namehold-wallet/blob/main/docs/USER_MANUAL.md#10d-bridge-hns",
+    // The in-app guide, not the manual on GitHub.
+    expect(screen.getByRole("link", { name: "How it works" })).toHaveAttribute(
+      "href",
+      "/help/sell-hns-on-another-chain",
     );
+    expect(openExternalMock).not.toHaveBeenCalled();
   });
 
   it("shows each chain's market, network fee and minimum", async () => {

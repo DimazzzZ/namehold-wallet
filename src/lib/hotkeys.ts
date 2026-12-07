@@ -38,6 +38,7 @@ export const HOTKEY_BINDINGS: HotkeyBinding[] = [
   { keys: "4", label: "4", description: "Go to Exchange", category: "nav", scope: "*" },
   { keys: "5", label: "5", description: "Go to Activity", category: "nav", scope: "*" },
   { keys: "6", label: "6", description: "Go to Settings", category: "nav", scope: "*" },
+  { keys: "7", label: "7", description: "Go to Help", category: "nav", scope: "*" },
 
   // --- Dialogs (global) ---
   {

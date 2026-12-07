@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { GuideLink } from "../help/GuideLink";
 import { ArrowLeftRight, ExternalLink } from "lucide-react";
 import { Card } from "../ui/Card";
 import { Icon } from "../ui/Icon";
@@ -7,7 +8,7 @@ import { GatedButton } from "./GatedButton";
 import { BridgeDialog } from "../BridgeDialog";
 import { isSignerUnlockedFor } from "../../lib/signer";
 import { mapError } from "../../lib/errors";
-import { GITHUB_REPO_URL, openExternal } from "../../lib/openExternal";
+import { openExternal } from "../../lib/openExternal";
 import { formatHnsShort } from "../../lib/utils";
 import {
   useActiveProfile,
@@ -29,7 +30,6 @@ export const BRIDGE_WALLET_ONLY =
   "Bridging works only from a mainnet wallet whose recovery phrase is on this computer.";
 export const BRIDGE_NO_COINS =
   "This wallet has no spendable HNS. Sync your coins on the wallet page first.";
-export const BRIDGE_GUIDE_URL = `${GITHUB_REPO_URL}/blob/main/docs/USER_MANUAL.md#10d-bridge-hns`;
 
 const STEPS = [
   "Here: send HNS to the bridge with your address on that chain.",
@@ -189,14 +189,7 @@ export function BridgeCard() {
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-amber-700">No refund: HNS locked below Rosen's fee stays locked.</p>
-          <button
-            type="button"
-            className="inline-flex items-center gap-1 text-blue-700 hover:underline"
-            onClick={() => void openExternal(BRIDGE_GUIDE_URL)}
-            data-testid="bridge-guide"
-          >
-            How it works <Icon icon={ExternalLink} size={12} />
-          </button>
+          <GuideLink slug="sell-hns-on-another-chain" />
         </div>
       </div>
       {open && profile && (
