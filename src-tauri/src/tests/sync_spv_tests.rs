@@ -126,15 +126,15 @@ async fn happy_path_advances_cursor_and_returns_true() {
         )
         .create_async()
         .await;
-    // Explorer health probe: GET /api/txs?limit=1 -> 200.
+    // Explorer health probe: GET /txs?limit=1 -> 200.
     let _health = server
-        .mock("GET", mockito::Matcher::Regex("^/api/txs".into()))
+        .mock("GET", mockito::Matcher::Regex("^/txs".into()))
         .with_body(r#"{"result":[]}"#)
         .create_async()
         .await;
 
     // Both node RPC and explorer share the same mock server — the paths don't
-    // collide (POST / vs GET /api/txs).
+    // collide (POST / vs GET /txs).
     set_setting(&path, "node_rpc_url", &server.url());
     set_setting(&path, "explorer_api_url", &server.url());
 

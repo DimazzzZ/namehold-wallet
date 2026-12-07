@@ -9,7 +9,7 @@ describe("mapError (non-custodial)", () => {
   });
 
   it("maps explorer/network unreachable to an explorer hint", () => {
-    expect(mapError("HNSFans is unreachable at https://e.hnsfans.com")).toMatch(
+    expect(mapError("HNSFans is unreachable at https://api.hnsfans.com")).toMatch(
       /reach the explorer/i,
     );
   });

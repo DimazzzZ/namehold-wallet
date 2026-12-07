@@ -4,7 +4,7 @@ This wallet is **non-custodial**: it holds your keys locally and signs on your
 device. It splits how it talks to the Handshake network:
 
 - **Reading (balance + names): no node needed.** Balances and name info are read
-  from the **HNSFans explorer** (`https://e.hnsfans.com`) using your wallet's own
+  from the **HNSFans explorer** (`https://api.hnsfans.com`) using your wallet's own
   addresses. You can view your wallet immediately after creating/importing it.
 - **Sending (HNS sends + name covenant actions): needs an hsd node, local or remote.** Spending
   requires the wallet's unspent-coin set (UTXOs) and the ability to broadcast a
@@ -171,7 +171,7 @@ The node's chain data is per-network and lives under `~/.hsd` (or a custom
 - `scripts/regtest.sh` is the exception: for reproducible, throwaway testing it
   runs hsd with `--prefix=<repo>/.regtest` (git-ignored) and `--api-key=test`, so
   test runs never touch your real `~/.hsd` chain. See `REGTEST_TESTING.md`.
-- Only mainnet has a built-in public explorer (`e.hnsfans.com`); testnet, regtest
+- Only mainnet has a built-in public explorer (`api.hnsfans.com`); testnet, regtest
   and simnet have no explorer fallback.
 
 ### One node per network

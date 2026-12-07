@@ -617,16 +617,16 @@ async fn an_explorer_this_app_does_not_know_is_warned_about_and_can_still_be_sav
         assert!(found[0].starts_with("e-hnsfans.example is not an explorer"));
         // Near misses of a known host are what this is for.
         for lookalike in [
-            "https://e.hnsfans.com.evil.example",
+            "https://api.hnsfans.com.evil.example",
             "https://shakeshift.co",
             "https://x.shakeshift.com",
         ] {
             assert_eq!(warnings(&[(key, lookalike)]).await.len(), 1, "{lookalike}");
         }
         for known in [
-            "https://e.hnsfans.com",
+            "https://api.hnsfans.com",
             "https://shakeshift.com/",
-            "https://E.HNSFANS.COM",
+            "https://API.HNSFANS.COM",
             "http://127.0.0.1:8080",
         ] {
             assert!(warnings(&[(key, known)]).await.is_empty(), "{known}");

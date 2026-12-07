@@ -71,7 +71,7 @@ async fn inventory_name_owned_by_wallet_gets_tracked_row_and_finalized_status() 
 
     // Name detail (get_name_info_optional).
     let _name = server
-        .mock("GET", "/api/names/mine")
+        .mock("GET", "/names/mine")
         .with_body(
             r#"{"name":"mine","hash":"deadbeef","state":"CLOSED","height":100,"renewal":200}"#,
         )
@@ -79,13 +79,13 @@ async fn inventory_name_owned_by_wallet_gets_tracked_row_and_finalized_status() 
         .await;
     // History → current owner outpoint txA[2].
     let _hist = server
-        .mock("GET", "/api/names/mine/history")
+        .mock("GET", "/names/mine/history")
         .with_body(r#"{"result":[{"action":"Finalize","txid":"txA","index":2}]}"#)
         .create_async()
         .await;
     // Owner tx → output at index 2 pays OUR address.
     let _tx = server
-        .mock("GET", "/api/txs/txA")
+        .mock("GET", "/txs/txA")
         .with_body(format!(
             r#"{{"outputs":[{{"address":"{OTHER}","value":0}},{{"action":"NONE","address":"{OTHER}","value":5}},{{"action":"FINALIZE","name":"mine","address":"{MINE}","value":400000}}]}}"#
         ))
@@ -139,20 +139,20 @@ async fn inventory_name_owned_by_foreign_address_touches_but_creates_no_tracked_
     let mut server = mockito::Server::new_async().await;
 
     let _name = server
-        .mock("GET", "/api/names/foreign")
+        .mock("GET", "/names/foreign")
         .with_body(
             r#"{"name":"foreign","hash":"deadbeef","state":"CLOSED","height":100,"renewal":200}"#,
         )
         .create_async()
         .await;
     let _hist = server
-        .mock("GET", "/api/names/foreign/history")
+        .mock("GET", "/names/foreign/history")
         .with_body(r#"{"result":[{"action":"Finalize","txid":"txA","index":0}]}"#)
         .create_async()
         .await;
     // Owner tx → output pays a FOREIGN address (not ours).
     let _tx = server
-        .mock("GET", "/api/txs/txA")
+        .mock("GET", "/txs/txA")
         .with_body(format!(
             r#"{{"outputs":[{{"action":"FINALIZE","name":"foreign","address":"{OTHER}","value":400000}}]}}"#
         ))

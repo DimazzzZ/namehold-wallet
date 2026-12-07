@@ -125,7 +125,7 @@ fn loopback_connect_sources(policy: &str) -> Vec<String> {
 #[test]
 fn the_loopback_check_sees_loopback_sources() {
     let before = "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost \
-                  https://e.hnsfans.com https://sunset.namebase.io http://127.0.0.1:* \
+                  https://api.hnsfans.com https://sunset.namebase.io http://127.0.0.1:* \
                   http://localhost:*; frame-src 'none'";
     assert_eq!(
         loopback_connect_sources(before),
@@ -149,7 +149,7 @@ fn the_loopback_check_sees_loopback_sources() {
         "'self'",
         "ipc:",
         "http://ipc.localhost",
-        "https://e.hnsfans.com",
+        "https://api.hnsfans.com",
         "data:",
     ] {
         assert!(!reaches_loopback(ok), "{ok}");

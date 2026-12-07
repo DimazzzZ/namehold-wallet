@@ -7,14 +7,14 @@
 //!
 //! COVERAGE: 92.06% line / 88.31% region — realistic ceiling. Remaining ~104
 //! missed lines: (a) the explorer-crawl path of `repair_owned_names` (~15 lines
-//! — needs multi-endpoint mocking of `/api/names/*` + `/api/names/*/history`
+//! — needs multi-endpoint mocking of `/names/*` + `/names/*/history`
 //! per candidate, diminishing returns); (b) explorer-crawl edges of
 //! `discover_owned_names` (rate-limit `break 'crawl`, `get_address_txids`
 //! transport error — fragile to trigger); (c) `.map_err(AppError::Lock)`
 //! closures across ~14 lines (only firing on Mutex poison, structurally
 //! untestable). Test harness in `src/tests/read_cmd_tests.rs` supports both
 //! mockito node (`getblockchaininfo` at `node_rpc_url`) and mockito explorer
-//! (`/api/names/*` at `explorer_api_url`) — reusable for future work.
+//! (`/names/*` at `explorer_api_url`) — reusable for future work.
 //! GOTCHA: `resolve_profile` gracefully falls back from an unknown explicit id
 //! to the active profile — so the `list_receive_addresses` "wallet profile not
 //! found" branch is unreachable through the command surface and effectively

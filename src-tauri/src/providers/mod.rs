@@ -49,7 +49,7 @@ pub const EXPLORER_UNAVAILABLE: &str =
 ///
 /// Network-aware (G2): the HNSFans default explorer only serves *mainnet*
 /// data. On testnet/regtest/simnet there is no known public explorer, so
-/// pointing a non-mainnet wallet at `e.hnsfans.com` produced false "no data"
+/// pointing a non-mainnet wallet at `api.hnsfans.com` produced false "no data"
 /// results. Resolution order:
 ///   1. explicit `explorer_api_url` from settings, unless it is the known
 ///      mainnet explorer and the profile is not on mainnet, else

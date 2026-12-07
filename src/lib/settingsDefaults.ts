@@ -35,7 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   hsd_prefix: "",
   hsd_path: "",
   autostart_hsd: "true",
-  explorer_api_url: "https://e.hnsfans.com",
+  explorer_api_url: "https://api.hnsfans.com",
   address_gap_limit: "20",
   signer_session_timeout_seconds: "900",
   onboarding_complete: "false",

@@ -71,7 +71,7 @@ async fn discovers_owned_name_and_excludes_transferred_away() {
     // 1. The address's tx list: it touched txA (owns "mine") and txB (received
     //    "gone", later transferred away).
     let _txs = server
-        .mock("GET", "/api/txs")
+        .mock("GET", "/txs")
         .match_query(mockito::Matcher::Any)
         .with_body(r#"{"limit":25,"offset":0,"total":2,"result":[{"hash":"txA"},{"hash":"txB"}]}"#)
         .expect_at_least(1)
@@ -80,7 +80,7 @@ async fn discovers_owned_name_and_excludes_transferred_away() {
 
     // 2. Per-tx detail. txA: a FINALIZE for "mine" paying our address at index 2.
     let _tx_a = server
-        .mock("GET", "/api/txs/txA")
+        .mock("GET", "/txs/txA")
         .with_body(format!(
             r#"{{"outputs":[{{"address":"{OTHER}","value":0}},{{"action":"NONE","address":"{MINE}","value":5}},{{"action":"FINALIZE","name":"mine","address":"{MINE}","value":400000}}]}}"#
         ))
@@ -89,7 +89,7 @@ async fn discovers_owned_name_and_excludes_transferred_away() {
         .await;
     // txB: a TRANSFER output for "gone" paying our address (so it's a candidate).
     let _tx_b = server
-        .mock("GET", "/api/txs/txB")
+        .mock("GET", "/txs/txB")
         .with_body(format!(
             r#"{{"outputs":[{{"action":"TRANSFER","name":"gone","address":"{MINE}","value":1}}]}}"#
         ))
@@ -97,7 +97,7 @@ async fn discovers_owned_name_and_excludes_transferred_away() {
         .await;
     // txC: the later tx where "gone" was transferred AWAY to someone else.
     let _tx_c = server
-        .mock("GET", "/api/txs/txC")
+        .mock("GET", "/txs/txC")
         .with_body(format!(
             r#"{{"outputs":[{{"action":"FINALIZE","name":"gone","address":"{OTHER}","value":1}}]}}"#
         ))
@@ -106,19 +106,19 @@ async fn discovers_owned_name_and_excludes_transferred_away() {
 
     // 3. History: "mine" currently lives at txA[2] (ours); "gone" at txC[0] (not).
     let _hist_mine = server
-        .mock("GET", "/api/names/mine/history")
+        .mock("GET", "/names/mine/history")
         .with_body(r#"{"result":[{"action":"Finalize","txid":"txA","index":2}]}"#)
         .create_async()
         .await;
     let _hist_gone = server
-        .mock("GET", "/api/names/gone/history")
+        .mock("GET", "/names/gone/history")
         .with_body(r#"{"result":[{"action":"Finalize","txid":"txC","index":0}]}"#)
         .create_async()
         .await;
 
     // 4. Name detail for the confirmed-owned name.
     let _name_mine = server
-        .mock("GET", "/api/names/mine")
+        .mock("GET", "/names/mine")
         .with_body(
             r#"{"name":"mine","hash":"deadbeef","state":"CLOSED","height":100,"renewal":200}"#,
         )
@@ -186,12 +186,12 @@ mod resolve_owner_via_history_tests {
     async fn owner_output_address_in_wallet_set_resolves_owned_true() {
         let mut server = mockito::Server::new_async().await;
         let _hist = server
-            .mock("GET", "/api/names/mine/history")
+            .mock("GET", "/names/mine/history")
             .with_body(r#"{"result":[{"action":"Finalize","txid":"txA","index":2}]}"#)
             .create_async()
             .await;
         let _tx = server
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body(format!(
                 r#"{{"outputs":[{{"address":"{OTHER}","value":0}},{{"action":"NONE","address":"{OTHER}","value":5}},{{"action":"FINALIZE","name":"mine","address":"{MINE}","value":400000}}]}}"#
             ))
@@ -216,12 +216,12 @@ mod resolve_owner_via_history_tests {
     async fn owner_output_address_not_in_wallet_set_resolves_owned_false() {
         let mut server = mockito::Server::new_async().await;
         let _hist = server
-            .mock("GET", "/api/names/notmine/history")
+            .mock("GET", "/names/notmine/history")
             .with_body(r#"{"result":[{"action":"Finalize","txid":"txA","index":0}]}"#)
             .create_async()
             .await;
         let _tx = server
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"FINALIZE","name":"notmine","address":"{OTHER}","value":400000}}]}}"#
             ))
@@ -244,7 +244,7 @@ mod resolve_owner_via_history_tests {
     async fn no_history_resolves_none() {
         let mut server = mockito::Server::new_async().await;
         let _hist = server
-            .mock("GET", "/api/names/nohistory/history")
+            .mock("GET", "/names/nohistory/history")
             .with_body(r#"{"result":[]}"#)
             .create_async()
             .await;
@@ -264,12 +264,12 @@ mod resolve_owner_via_history_tests {
         let mut server = mockito::Server::new_async().await;
         // History points at index 5, but the tx only has outputs at 0 and 1.
         let _hist = server
-            .mock("GET", "/api/names/mismatched/history")
+            .mock("GET", "/names/mismatched/history")
             .with_body(r#"{"result":[{"action":"Finalize","txid":"txA","index":5}]}"#)
             .create_async()
             .await;
         let _tx = server
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body(format!(
                 r#"{{"outputs":[{{"address":"{OTHER}","value":0}},{{"action":"FINALIZE","name":"mismatched","address":"{MINE}","value":400000}}]}}"#
             ))
@@ -371,13 +371,13 @@ mod discover_step_tests {
         // Phase 1 crawl: our address touched one tx, which pays us via a
         // FINALIZE output naming "mine" — a candidate.
         let _txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(r#"{"limit":25,"offset":0,"total":1,"result":[{"hash":"txA"}]}"#)
             .create_async()
             .await;
         let _tx_a = server
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"FINALIZE","name":"mine","address":"{MINE}","value":400000}}]}}"#
             ))
@@ -387,19 +387,19 @@ mod discover_step_tests {
         // Phase 2: name-info lookup, then history-based owner resolution —
         // owner tx output pays OUR address.
         let _name = server
-            .mock("GET", "/api/names/mine")
+            .mock("GET", "/names/mine")
             .with_body(
                 r#"{"name":"mine","hash":"deadbeef","state":"CLOSED","height":100,"renewal":200}"#,
             )
             .create_async()
             .await;
         let _hist = server
-            .mock("GET", "/api/names/mine/history")
+            .mock("GET", "/names/mine/history")
             .with_body(r#"{"result":[{"action":"Finalize","txid":"txB","index":2}]}"#)
             .create_async()
             .await;
         let _owner_tx = server
-            .mock("GET", "/api/txs/txB")
+            .mock("GET", "/txs/txB")
             .with_body(format!(
                 r#"{{"outputs":[{{"address":"{OTHER}","value":0}},{{"action":"NONE","address":"{OTHER}","value":5}},{{"action":"FINALIZE","name":"mine","address":"{MINE}","value":400000}}]}}"#
             ))
@@ -446,13 +446,13 @@ mod discover_step_tests {
         // naming "notmine" that pays us — a candidate (we received it), but
         // its CURRENT owner (per history) is a foreign address.
         let _txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(r#"{"limit":25,"offset":0,"total":1,"result":[{"hash":"txA"}]}"#)
             .create_async()
             .await;
         let _tx_a = server
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"TRANSFER","name":"notmine","address":"{MINE}","value":1}}]}}"#
             ))
@@ -460,17 +460,17 @@ mod discover_step_tests {
             .await;
 
         let _name = server
-            .mock("GET", "/api/names/notmine")
+            .mock("GET", "/names/notmine")
             .with_body(r#"{"name":"notmine","hash":"deadbeef","state":"CLOSED","height":100,"renewal":200}"#)
             .create_async()
             .await;
         let _hist = server
-            .mock("GET", "/api/names/notmine/history")
+            .mock("GET", "/names/notmine/history")
             .with_body(r#"{"result":[{"action":"Finalize","txid":"txC","index":0}]}"#)
             .create_async()
             .await;
         let _owner_tx = server
-            .mock("GET", "/api/txs/txC")
+            .mock("GET", "/txs/txC")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"FINALIZE","name":"notmine","address":"{OTHER}","value":400000}}]}}"#
             ))
@@ -526,13 +526,13 @@ mod discover_step_tests {
         let tx_body = format!(r#"{{"outputs":[{outputs}]}}"#);
 
         let _txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(r#"{"limit":25,"offset":0,"total":1,"result":[{"hash":"txA"}]}"#)
             .create_async()
             .await;
         let _tx_a = server
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body(tx_body)
             .create_async()
             .await;
@@ -542,7 +542,7 @@ mod discover_step_tests {
         let _name = server
             .mock(
                 "GET",
-                mockito::Matcher::Regex(r"^/api/names/[^/]+$".to_string()),
+                mockito::Matcher::Regex(r"^/names/[^/]+$".to_string()),
             )
             .with_body(
                 r#"{"name":"n","hash":"deadbeef","state":"CLOSED","height":100,"renewal":200}"#,
@@ -553,13 +553,13 @@ mod discover_step_tests {
         let _hist = server
             .mock(
                 "GET",
-                mockito::Matcher::Regex(r"^/api/names/[^/]+/history$".to_string()),
+                mockito::Matcher::Regex(r"^/names/[^/]+/history$".to_string()),
             )
             .with_body(r#"{"result":[{"action":"Finalize","txid":"txB","index":0}]}"#)
             .create_async()
             .await;
         let _owner_tx = server
-            .mock("GET", "/api/txs/txB")
+            .mock("GET", "/txs/txB")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"FINALIZE","name":"n","address":"{MINE}","value":400000}}]}}"#
             ))
@@ -595,13 +595,13 @@ mod discover_step_tests {
 
         // Phase 1: one tx names TWO candidates paying us — "fresh" and "stale".
         let _txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .with_body(r#"{"limit":25,"offset":0,"total":1,"result":[{"hash":"txA"}]}"#)
             .create_async()
             .await;
         let _tx_a = server
-            .mock("GET", "/api/txs/txA")
+            .mock("GET", "/txs/txA")
             .with_body(format!(
                 r#"{{"outputs":[{{"action":"FINALIZE","name":"fresh","address":"{MINE}","value":1}},{{"action":"FINALIZE","name":"stale","address":"{MINE}","value":1}}]}}"#
             ))
@@ -611,19 +611,19 @@ mod discover_step_tests {
         // "fresh" is memoized (recent `last_synced_at`): its routes must NEVER
         // be hit. `.expect(0)` is verified when the mock guard drops.
         let fresh_name = server
-            .mock("GET", "/api/names/fresh")
+            .mock("GET", "/names/fresh")
             .expect(0)
             .create_async()
             .await;
         let fresh_hist = server
-            .mock("GET", "/api/names/fresh/history")
+            .mock("GET", "/names/fresh/history")
             .expect(0)
             .create_async()
             .await;
 
         // "stale" has no fresh memo → it IS checked (empty history → not owned).
         let _stale_name = server
-            .mock("GET", "/api/names/stale")
+            .mock("GET", "/names/stale")
             .with_body(
                 r#"{"name":"stale","hash":"deadbeef","state":"CLOSED","height":100,"renewal":200}"#,
             )
@@ -631,7 +631,7 @@ mod discover_step_tests {
             .create_async()
             .await;
         let _stale_hist = server
-            .mock("GET", "/api/names/stale/history")
+            .mock("GET", "/names/stale/history")
             .with_body(r#"{"result":[]}"#)
             .expect_at_least(1)
             .create_async()
@@ -663,14 +663,14 @@ mod discover_step_tests {
 
     // -----------------------------------------------------------------------
     // Task B: cancellation. A pre-set `cancel_requested` makes discover_step
-    // bail before any explorer crawl — proven by `.expect(0)` on /api/txs.
+    // bail before any explorer crawl — proven by `.expect(0)` on /txs.
     // -----------------------------------------------------------------------
     #[tokio::test]
     async fn cancellation_before_run_bails_out_without_explorer_calls() {
         let mut server = mockito::Server::new_async().await;
 
         let txs = server
-            .mock("GET", "/api/txs")
+            .mock("GET", "/txs")
             .match_query(mockito::Matcher::Any)
             .expect(0)
             .create_async()

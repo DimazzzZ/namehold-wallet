@@ -81,7 +81,7 @@ fn test_schema_version_tracking() {
     // 040 (shakedex_managed_elsewhere: a listing another device manages).
     // 041 (shakedex_signed_lock_txids: every FINALIZE price steps were
     //      signed over).
-    assert_eq!(count, 47);
+    assert_eq!(count, 48);
 }
 
 #[test]
@@ -301,5 +301,61 @@ fn migration_030_offsets_match_the_name_params_they_were_derived_from() {
     assert!(
         rejected.is_err(),
         "030 assumes simnet cannot be stored; the CHECK must keep it out"
+    );
+}
+
+// --- 048: the HNSFans explorer moved its API to api.hnsfans.com ---
+
+fn explorer_setting(conn: &rusqlite::Connection, key: &str) -> Option<String> {
+    conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+        r.get(0)
+    })
+    .ok()
+}
+
+#[test]
+fn migration_048_moves_saved_hnsfans_urls_to_the_new_api_host() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    crate::db::migrations::run(&conn).unwrap();
+    for (key, value) in [
+        ("explorer_api_url", "https://e.hnsfans.com"),
+        ("explorer_fallback_url", "https://e.hnsfans.com/"),
+        ("external_read_api_url", "https://e.hnsfans.com"),
+    ] {
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+            [key, value],
+        )
+        .unwrap();
+    }
+    conn.execute_batch(include_str!("../sql/048_hnsfans_api_host.sql"))
+        .unwrap();
+    for key in [
+        "explorer_api_url",
+        "explorer_fallback_url",
+        "external_read_api_url",
+    ] {
+        assert_eq!(
+            explorer_setting(&conn, key).as_deref(),
+            Some("https://api.hnsfans.com"),
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn migration_048_keeps_other_explorer_urls() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    crate::db::migrations::run(&conn).unwrap();
+    conn.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES ('explorer_fallback_url', 'https://shakeshift.com')",
+        [],
+    )
+    .unwrap();
+    conn.execute_batch(include_str!("../sql/048_hnsfans_api_host.sql"))
+        .unwrap();
+    assert_eq!(
+        explorer_setting(&conn, "explorer_fallback_url").as_deref(),
+        Some("https://shakeshift.com")
     );
 }
