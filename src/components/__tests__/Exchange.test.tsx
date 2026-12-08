@@ -229,6 +229,9 @@ describe("Exchange page: header and gate (R17)", () => {
     for (const id of ["exchange-refresh", "btc-withdraw-open"]) {
       expect(screen.getByTestId(id), id).not.toBeDisabled();
     }
+    // Withdrawing an offer starts no trade.
+    fireEvent.click(screen.getByRole("tab", { name: /My offers/ }));
+    expect(await screen.findByTestId("withdraw-offer-mine-1")).not.toBeDisabled();
     fireEvent.click(screen.getByRole("tab", { name: /My trades/ }));
     expect(await screen.findByTestId("trade-commit-buying")).toBeDisabled();
     expect(refusalOf("trade-commit-buying")).toBe(START);

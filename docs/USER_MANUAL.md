@@ -556,7 +556,6 @@ The Exchange page (sidebar, hotkey `4`) is an order book where people who want t
 
 Specs: [docs/specs/2026-11-07-hns-btc-exchange.md](specs/2026-11-07-hns-btc-exchange.md) and [docs/specs/2026-11-12-exchange-nostr-transport.md](specs/2026-11-12-exchange-nostr-transport.md). Running your own relay or watchtower: [docs/RELAY.md](RELAY.md).
 
-
 ### Exchange in light mode
 
 Light mode can trade too, as an experiment: turn on **Exchange in light mode (experimental)** in Settings › Advanced and confirm it in the secure window. It is off by default, and while it is off every exchange button says so.
@@ -565,9 +564,10 @@ What it rests on: your light-mode node proves that a trade's HNS lock is in a bl
 
 - **As the buyer**, Namehold reveals your secret only when the explorer names the same block for the seller's lock as your node. Until then the trade says "the explorer does not confirm the seller's lock yet"; without that by the reveal deadline, the trade ends in refunds.
 - **As the seller**, you are warned when the explorer shows a spend of your HNS lock that your node has not received: the node reads the chain again, and if the spend is still missing the trade shows **Your node missed the buyer's claim** with the time you have left, and you get one notification. Check your connection, Sync, or switch to a full node before that time.
-- No new trade starts while the explorer cannot be reached, your node is not synced, or it is still reading the chain (after the first Sync, about half an hour). A trade under way goes on.
+- While the explorer cannot be reached, no new trade starts (taking, making an offer, a buyer's Commit); a trade under way goes on. While your node is not synced or is still reading the chain (after the first Sync, about half an hour), the exchange waits altogether: trades under way are stepped again once it is back, and a seller's spend alarm is still judged meanwhile.
 - The explorer learns which lock you watch, as the Bitcoin sources do for the BTC side.
 - The Commit window has a **Light mode** row that says the same for your side.
+
 ## 10d. Bridge HNS
 
 > ⚠️ **Rosen is a third party.** Its guards (6 of 10 must agree) hold the HNS you lock, and Rosen has no refund. Read the minimum and the fees before you confirm.

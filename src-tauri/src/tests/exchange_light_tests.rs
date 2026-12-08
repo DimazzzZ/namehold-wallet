@@ -65,7 +65,9 @@ fn light_mode_without_the_setting_is_refused_and_nothing_is_read() {
         ),
         Some(NEEDS_LIGHT_SETTING)
     );
-    assert!(NEEDS_LIGHT_SETTING.contains("Exchange in light mode"));
+    // It names the switch where it is (src/lib/exchangeText.ts LIGHT_MODE_SWITCH).
+    assert!(NEEDS_LIGHT_SETTING.contains("\"Exchange in light mode (experimental)\""));
+    assert!(NEEDS_LIGHT_SETTING.contains("Settings › Advanced"));
     assert!(node.calls().is_empty(), "{:?}", node.calls());
     // On, light mode passes the node rule (readiness is asked apart).
     assert_eq!(node_refusal("mnemonic_hot", &node, &switched_on()), None);

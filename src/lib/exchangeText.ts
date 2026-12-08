@@ -70,11 +70,16 @@ export function hasRelay(overview: ExchangeOverview | null | undefined): boolean
 
 /** Why an offer action (take, make, withdraw) may not run, or null: the gate, else no relay. */
 export function offerActionRefusal(overview: ExchangeOverview | null | undefined): string | null {
-  return (
-    exchangeActionRefusal(overview) ??
-    overview?.startRefusal ??
-    (hasRelay(overview) ? null : NO_RELAY)
-  );
+  return exchangeActionRefusal(overview) ?? (hasRelay(overview) ? null : NO_RELAY);
+}
+
+/**
+ * Why an action that starts a trade (a take, a new offer) may not run, or
+ * null: the offer gate, else light mode's explorer refusal (`startRefusal`).
+ * Withdrawing an offer does not start a trade and does not wait for it.
+ */
+export function startActionRefusal(overview: ExchangeOverview | null | undefined): string | null {
+  return offerActionRefusal(overview) ?? overview?.startRefusal ?? null;
 }
 
 export const SOURCES_HINT =
@@ -123,7 +128,7 @@ export function takeRefusal(
   overview: ExchangeOverview | null | undefined,
   offer: OfferRow,
 ): string | null {
-  return offerActionRefusal(overview) ?? (offer.own ? OWN_OFFER : null);
+  return startActionRefusal(overview) ?? (offer.own ? OWN_OFFER : null);
 }
 
 export const TAKE_BELOW_MIN = (min: string) => `This offer takes at least ${min} HNS`;

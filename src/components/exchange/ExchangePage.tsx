@@ -52,6 +52,7 @@ import {
   exchangeRefusal,
   hasRelay,
   offerActionRefusal,
+  startActionRefusal,
   takeRefusal,
 } from "../../lib/exchangeText";
 import type { OfferRow, TradeRow } from "../../types/exchange";
@@ -102,6 +103,7 @@ export default function ExchangePage() {
   const refusal = exchangeRefusal(overview);
   const actionRefusal = exchangeActionRefusal(overview);
   const offerRefusal = offerActionRefusal(overview);
+  const startRefusal = startActionRefusal(overview);
 
   const trades = tradesQ.data ?? [];
   const waiting = trades.filter(needsMyCommit).length;
@@ -161,7 +163,7 @@ export default function ExchangePage() {
             <GatedButton
               variant="secondary"
               data-testid="exchange-create-offer"
-              refusal={offerRefusal}
+              refusal={startRefusal}
               onClick={() => setCreating(true)}
             >
               Make an offer…
@@ -273,7 +275,7 @@ export default function ExchangePage() {
       )}
       {creating && (
         <CreateOfferDialog
-          refusal={offerRefusal}
+          refusal={startRefusal}
           busy={createOffer.isPending}
           limits={limits}
           market={offersQ.data?.offers ?? []}

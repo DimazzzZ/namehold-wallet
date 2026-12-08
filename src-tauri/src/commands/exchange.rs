@@ -140,9 +140,17 @@ async fn light_readiness(
     profile_id: &str,
     network: Network,
 ) -> LightReadiness {
+    let node_refusal =
+        crate::exchange_io::light::ready(node, settings, profile_id, network, now()).await;
+    // The explorer is asked only when its answer is shown: a node that is not
+    // ready refuses everything already.
+    let start = match node_refusal {
+        Some(_) => None,
+        None => light_explorer_refusal(node, settings, network).await,
+    };
     LightReadiness {
-        node: crate::exchange_io::light::ready(node, settings, profile_id, network, now()).await,
-        start: light_explorer_refusal(node, settings, network).await,
+        node: node_refusal,
+        start,
     }
 }
 
