@@ -66,7 +66,7 @@ Nothing here is implemented yet: each requirement names the code that will enfor
 ### 3.5 What the user sees
 
 **R12 — The setting, the refusals and the Commit say what light mode adds.** Settings › Advanced has the switch with one line under it: the node proves a lock is in a block, the explorer must agree before a reveal, and the exchange stops when the explorer is unreachable. The Commit window of a light-mode trade carries a row "Light mode" with the same rule for that party (the Buyer: reveals only when the explorer agrees; the Seller: is warned if the explorer shows a spend this node has not received).
-*Enforced:* `Settings.tsx`, `commands/exchange.rs::exchange_commit` (review rows), `src/lib/exchangeText.ts`. *Pinned:* `Exchange.test.tsx`, `exchange_review_tests::a_light_mode_commit_says_what_the_explorer_is_for`.
+*Enforced:* `Settings.tsx`, `commands/exchange.rs::exchange_commit` (review rows), `src/lib/exchangeText.ts`. *Pinned:* `Exchange.test.tsx`, `exchange_rows_tests::a_light_mode_commit_says_what_the_explorer_is_for`.
 
 ## 4. Explicitly not enforced
 
