@@ -207,8 +207,12 @@ export function render(
     // Rows the window cannot fit must be read before they can be confirmed: a
     // row can be long enough to push everything after it out of view.
     let readToEnd = false;
+    // Hidden until the rows are measured: the window is sized to its rows
+    // (window_size in secure_prompt.rs), and a hint that took a line during
+    // that measurement would squeeze rows that fit into ones that scroll.
     const scrollHint = el("div", {
       className: "hint",
+      hidden: true,
       textContent: "Scroll to the end of the details to continue.",
     });
     const refreshConfirm = () => {

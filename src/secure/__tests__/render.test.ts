@@ -184,6 +184,30 @@ describe("secure render — confirm mode", () => {
   });
 });
 
+describe("secure render — confirm mode in a window sized to its rows", () => {
+  // The window has room for the rows, not for the rows and the hint: while
+  // the hint shows, the box of rows is squeezed and its rows overflow.
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(40);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
+      const hint = this.parentElement?.querySelector<HTMLElement>(".hint");
+      return hint && !hint.hidden ? 12 : 40;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("measures the rows without the hint, so rows that fit ask for no scrolling", () => {
+    const root = mount();
+    const submit = vi.fn<(r: PromptResult) => void>();
+    render(root, confirmReq, submit);
+    const ok = buttonByText(root, "Confirm & Sign");
+    expect((root.querySelector(".hint") as HTMLElement).hidden).toBe(true);
+    expect(ok.disabled).toBe(false);
+    ok.click();
+    expect(submit).toHaveBeenCalledWith({ value: null, confirmed: true });
+  });
+});
+
 describe("secure render — confirm mode with more rows than fit", () => {
   // jsdom has no layout: give every element the sizes of an overflowing box.
   beforeEach(() => {
