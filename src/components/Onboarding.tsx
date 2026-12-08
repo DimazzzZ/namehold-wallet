@@ -103,7 +103,9 @@ function ConnectionChoice({
       cannot send.
     </p>
   ) : null;
-  const unavailable = <span className="font-normal text-gray-500">(not available here)</span>;
+  // What a card that needs a node of our own says where there cannot be one:
+  // one line in place of the description of a choice nobody can make.
+  const unavailable = <p className="text-xs text-gray-600 mt-1">Not available on this system</p>;
 
   // The connection settings are protected (lib/protectedSettings.ts): a
   // change is saved only once the user confirms it in the secure window. A
@@ -137,16 +139,17 @@ function ConnectionChoice({
   };
 
   // One look for every choice. Where a node cannot run here, the two choices
-  // that need one go after the two that work.
-  const card =
-    "flex flex-col items-start justify-start border-2 border-gray-300 rounded-lg p-4 text-left transition hover:border-blue-500 hover:bg-blue-50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-gray-300 disabled:hover:bg-transparent";
+  // that need one go after the two that work (and after the remote form).
+  const cardBase =
+    "flex flex-col items-start justify-start border-2 rounded-lg p-4 text-left transition hover:border-blue-500 hover:bg-blue-50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-gray-300 disabled:hover:bg-transparent";
+  const card = cn(cardBase, "border-gray-300");
   const ownNodeCard = cn(card, ownNodeUnsupported && "order-last");
 
   return (
     <div className="flex h-screen items-center justify-center bg-gray-100 p-6">
       <div className="bg-white rounded-lg shadow-lg max-w-2xl w-full max-h-full overflow-y-auto p-8">
         <h1 className="text-2xl font-bold text-gray-900 mb-2">How do you want to connect?</h1>
-        <p className="text-gray-500 mb-6">
+        <p className="text-gray-500 mb-4">
           Your keys and recovery phrase stay on this device whichever you pick. The choice is where
           the wallet reads the chain and what it sends through. You can change it later in Settings.
         </p>
@@ -154,7 +157,7 @@ function ConnectionChoice({
         {/* G1: network picked here gates the remote-node probe and seeds the
             wallet-creation step. Changing it invalidates any prior probe so a
             "connected" result can't survive onto a different chain. */}
-        <div className="flex flex-col gap-1 mb-6">
+        <div className="flex flex-col gap-1 mb-4">
           <label className="text-sm font-medium text-gray-700">Network</label>
           <NetworkSelect
             value={network}
@@ -200,14 +203,18 @@ function ConnectionChoice({
           >
             <h3 className="font-bold text-gray-900">
               Local Full Node{" "}
-              {ownNodeUnsupported
-                ? unavailable
-                : !hsdMissing && <span className="font-normal text-gray-500">(default)</span>}
+              {!ownNodeUnsupported && !hsdMissing && (
+                <span className="font-normal text-gray-500">(default)</span>
+              )}
             </h3>
-            <p className="text-xs text-gray-600 mt-2">
-              Start hsd on this device. About 125 GB on disk and a day or more to sync; needs a
-              steady connection. Best privacy.
-            </p>
+            {ownNodeUnsupported ? (
+              unavailable
+            ) : (
+              <p className="text-xs text-gray-600 mt-2">
+                Start hsd on this device. About 125 GB on disk and a day or more to sync; needs a
+                steady connection. Best privacy.
+              </p>
+            )}
             {hsdNote}
           </button>
 
@@ -220,17 +227,19 @@ function ConnectionChoice({
           >
             <h3 className="font-bold text-gray-900">
               Light mode{" "}
-              {ownNodeUnsupported
-                ? unavailable
-                : !hsdMissing && (
-                    <span className="font-normal text-blue-600">(new, quick start)</span>
-                  )}
+              {!ownNodeUnsupported && !hsdMissing && (
+                <span className="font-normal text-blue-600">(new, quick start)</span>
+              )}
             </h3>
-            <p className="text-xs text-gray-600 mt-2">
-              A small SPV node on this device: about 150 MB and an hour or two to sync, then sends
-              like a full node. Name details trail the chain by a few hours, and the node&apos;s
-              peers can tell which addresses are yours.
-            </p>
+            {ownNodeUnsupported ? (
+              unavailable
+            ) : (
+              <p className="text-xs text-gray-600 mt-2">
+                A small SPV node on this device: about 150 MB and an hour or two to sync, then sends
+                like a full node. Name details trail the chain by a few hours, and the node&apos;s
+                peers can tell which addresses are yours.
+              </p>
+            )}
             {hsdNote}
           </button>
 
@@ -238,7 +247,7 @@ function ConnectionChoice({
           <button
             onClick={() => setRemoteOpen((open) => !open)}
             aria-expanded={remoteOpen}
-            className={cn(card, remoteOpen && "border-blue-500 bg-blue-50")}
+            className={cn(cardBase, remoteOpen ? "border-blue-500 bg-blue-50" : "border-gray-300")}
             data-testid="choose-remote-button"
           >
             <h3 className="font-bold text-gray-900">Remote Node</h3>
@@ -258,45 +267,46 @@ function ConnectionChoice({
               can connect a node later in Settings.
             </p>
           </button>
-        </div>
 
-        {remoteOpen && (
-          <div
-            className="mt-4 border-2 border-blue-500 rounded-lg p-4"
-            data-testid="remote-node-form"
-          >
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              <RemoteNodeFields
-                url={remoteUrl}
-                apiKey={remoteApiKey}
-                onUrlChange={setRemoteUrl}
-                onApiKeyChange={setRemoteApiKey}
-                probe={probe}
-                expectedNetwork={network}
-                urlPlaceholder="https://node.example.com:12037"
-                apiKeyPlaceholder="API key (optional)"
-                urlTestId="remote-url-input"
-                apiKeyTestId="remote-api-key-input"
-                actionsClassName="md:col-span-2"
-              />
+          {/* Under the row of the card that opens it, above any card turned off. */}
+          {remoteOpen && (
+            <div
+              className="md:col-span-2 border-2 border-blue-500 rounded-lg p-4"
+              data-testid="remote-node-form"
+            >
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                <RemoteNodeFields
+                  url={remoteUrl}
+                  apiKey={remoteApiKey}
+                  onUrlChange={setRemoteUrl}
+                  onApiKeyChange={setRemoteApiKey}
+                  probe={probe}
+                  expectedNetwork={network}
+                  urlPlaceholder="https://node.example.com:12037"
+                  apiKeyPlaceholder="API key (optional)"
+                  urlTestId="remote-url-input"
+                  apiKeyTestId="remote-api-key-input"
+                  actionsClassName="md:col-span-2"
+                />
+              </div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <AllowRemoteBroadcastToggle
+                  checked={allowRemoteBroadcast}
+                  onChange={setAllowRemoteBroadcast}
+                  size="xs"
+                />
+                <Button
+                  size="sm"
+                  onClick={selectRemote}
+                  disabled={!probe.ok}
+                  data-testid="select-remote-button"
+                >
+                  Continue
+                </Button>
+              </div>
             </div>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <AllowRemoteBroadcastToggle
-                checked={allowRemoteBroadcast}
-                onChange={setAllowRemoteBroadcast}
-                size="xs"
-              />
-              <Button
-                size="sm"
-                onClick={selectRemote}
-                disabled={!probe.ok}
-                data-testid="select-remote-button"
-              >
-                Continue
-              </Button>
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );

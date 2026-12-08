@@ -97,7 +97,8 @@ describe("Onboarding — what this computer can run", () => {
     expect(screen.getByTestId("select-local-button")).toHaveTextContent("(default)");
     expect(screen.queryByText(/hsd is not installed/)).toBeNull();
     for (const id of ["select-local-button", "select-spv-button"]) {
-      expect(screen.getByTestId(id)).not.toHaveTextContent("not available");
+      expect(screen.getByTestId(id)).not.toHaveTextContent("Not available");
+      expect(screen.getByTestId(id)).toHaveTextContent(/sync/);
       expect(screen.getByTestId(id)).not.toHaveClass("order-last");
     }
     expect(screen.queryByTestId("own-node-unsupported")).toBeNull();
@@ -111,7 +112,9 @@ describe("Onboarding — what this computer can run", () => {
     );
     for (const id of ["select-local-button", "select-spv-button"]) {
       expect(screen.getByTestId(id)).toBeDisabled();
-      expect(screen.getByTestId(id)).toHaveTextContent("(not available here)");
+      expect(screen.getByTestId(id)).toHaveTextContent("Not available on this system");
+      // No description of a choice that cannot be made.
+      expect(screen.getByTestId(id)).not.toHaveTextContent(/sync/);
       // Listed after the two choices that work here.
       expect(screen.getByTestId(id)).toHaveClass("order-last");
     }
