@@ -110,6 +110,13 @@ describe("secure render — confirm mode with typed confirmation", () => {
     expect(STYLE).toMatch(/\.details \.dvalue \{[^}]*white-space: pre-wrap/);
   });
 
+  it("the box of rows is as tall as its rows, not stretched over the window", () => {
+    // The window is sized to what it shows (window_size in secure_prompt.rs);
+    // a box that grew into any room left would bring the empty frame back.
+    expect(STYLE).toMatch(/\.details \{[^}]*flex: 0 1 auto/);
+    expect(STYLE).toMatch(/\.details \{[^}]*overflow-y: auto/);
+  });
+
   it("asks for nothing to be typed when no confirmText is set", () => {
     const root = mount();
     render(root, confirmReq, () => {});

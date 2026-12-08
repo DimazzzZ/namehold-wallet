@@ -55,7 +55,7 @@ export const STYLE = `
   .row.end { margin-top: auto; justify-content: flex-end; }
   .hint { font-size: 11px; color: #888; }
   label.chk { font-size: 13px; display: flex; gap: 8px; align-items: center; }
-  .details { border: 1px solid #ddd; border-radius: 8px; overflow-y: auto; flex: 1 1 auto;
+  .details { border: 1px solid #ddd; border-radius: 8px; overflow-y: auto; flex: 0 1 auto;
     min-height: 0; }
   .details .drow { display: flex; gap: 10px; padding: 8px 12px; font-size: 13px;
     border-top: 1px solid #eee; }
