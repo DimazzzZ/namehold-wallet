@@ -607,6 +607,15 @@ pub fn run() {
     // conditionally below); allow the unused-mut warning in debug builds.
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default()
+        // Must be the first plugin. Two copies of the app would share
+        // ~/.namehold/portfolio.db and run every background job twice. A
+        // second launch (e.g. macOS reopening windows at login while the
+        // "Launch at login" LaunchAgent starts the binary directly, which
+        // bypasses Launch Services' own one-copy rule) hands over to the
+        // running copy, which comes to the front, and then exits.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
         .plugin(security::navigation_guard())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
