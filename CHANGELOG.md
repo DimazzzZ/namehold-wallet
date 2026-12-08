@@ -24,6 +24,10 @@
 
 ### CI / tooling
 - The release smoke test reads the Windows window. It used to pass when the app stayed running and created its database, which every one of those Windows builds did with an empty window; it now also reads the window the way a screen reader does and fails when the page in it holds nothing (`scripts/check-webview-window.ps1`, which can be run by hand against any running copy). Run against v0.9.0 it fails, as it should.
+- **Rust tests run on two runners**, each with half the tests (`nextest --partition hash:N/2`); the required check "Rust tests" is a job that passes only when both halves did.
+- **Only `main` writes the build caches.** The Rust caches (`Swatinem/rust-cache` and sccache) are saved from `main` only. A pull request's own cache could be read by that pull request alone, and those copies (about 5 GB) took the repository past its 10 GB limit, where GitHub evicts the least recently used caches, `main`'s included.
+- **The AppImage check starts from a warm cache.** It now also runs on `main` when its files change, so pull requests restore `main`'s build instead of compiling the release build from nothing (15 minutes).
+- **cargo-audit is a prebuilt, checksummed binary** from `taiki-e/install-action`, instead of being compiled and kept in its own 160 MB cache.
 
 ## [0.9.0] - 2026-12-07
 

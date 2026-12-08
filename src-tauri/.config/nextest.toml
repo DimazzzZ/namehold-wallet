@@ -19,6 +19,7 @@
 # CI wiring (see .github/workflows/ci.yml, "Test (nextest)" step):
 #   - pull_request → fast lane: `-E 'not (<slow filterset>)'`
 #   - push to main → full lane: no filter (runs everything, incl. slow)
+#   Both lanes run on two runners, each with `--partition hash:N/2`.
 
 [profile.default]
 # Surface a test that unexpectedly regresses back into multi-second territory:
