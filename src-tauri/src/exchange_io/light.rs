@@ -10,8 +10,8 @@ use std::collections::HashMap;
 
 use crate::error::AppError;
 use crate::exchange_io::env::{
-    NEEDS_LIGHT_BUYER_EXPLORER, NEEDS_LIGHT_FIRST_SYNC, NEEDS_LIGHT_NODE_SYNCED,
-    NEEDS_LIGHT_WALLET_BEHIND,
+    NEEDS_LIGHT_EXPLORER_SILENT, NEEDS_LIGHT_FIRST_SYNC, NEEDS_LIGHT_LOCK_NOT_WATCHED,
+    NEEDS_LIGHT_NODE_SYNCED, NEEDS_LIGHT_NO_EXPLORER, NEEDS_LIGHT_WALLET_BEHIND,
 };
 use crate::noncustodial::exchange::engine::Role;
 use crate::noncustodial::exchange::hns_htlc;
@@ -139,11 +139,14 @@ pub async fn prepare_step(
     profile_id: &str,
     network: Network,
     node: &dyn NodeRpc,
+    explorer: Option<&dyn LockExplorer>,
     now: u64,
 ) -> Result<Prepared, AppError> {
     use crate::exchange_io::store;
     let mut out = Prepared::default();
     let mut late: Vec<(String, u64)> = Vec::new();
+    // Buyers' trades whose Seller announced a lock: R8 below.
+    let mut announced: Vec<(String, u64)> = Vec::new();
     for t in store::trades(conn, profile_id)? {
         if t.finished || t.network != network.as_str() {
             continue;
@@ -165,9 +168,17 @@ pub async fn prepare_step(
             continue;
         }
         store::mark_light_watched(conn, profile_id, &t.trade_id, now)?;
+        if t.role == Role::Buyer {
+            if let (Some((txid, _)), Some(h)) = (&t.hns_lock, &t.holdings) {
+                if h.committed && h.sent.hns_claim_at.is_none() {
+                    announced.push((txid.clone(), terms.start));
+                }
+            }
+        }
     }
     if late.is_empty() {
-        return Ok(out);
+        return reread_for_announced_lock(conn, network, node, explorer, &announced, now, out)
+            .await;
     }
     let asked = match node.get_blockchain_info().await {
         Ok(info) => {
@@ -192,12 +203,7 @@ pub async fn prepare_step(
             return Ok(out);
         }
     };
-    let key = reread_tip_key(network);
-    let before = crate::db::queries::get_settings(conn)?
-        .get(&key)
-        .and_then(|v| v.parse::<i64>().ok())
-        .unwrap_or(0);
-    crate::db::queries::set_setting(conn, &key, &tip.max(before).to_string())?;
+    record_reread(conn, network, tip, now)?;
     for (id, _) in &late {
         store::mark_light_reread(conn, profile_id, id, now)?;
         store::mark_light_watched(conn, profile_id, id, now)?;
@@ -206,33 +212,199 @@ pub async fn prepare_step(
     Ok(out)
 }
 
-/// Whether a step may count the HNS lock as confirmed for `h` (R7): a Buyer
-/// in light mode reveals on its node's word only with the explorer's
-/// agreement, which this version does not have, so its lock reads as
-/// unconfirmed. It then waits, and refunds as any trade whose lock was never
-/// confirmed. A Buyer whose claim is already out (on a full node before a
-/// switch) keeps claiming: the secret is public. Anyone else, and any full
-/// node, counts the lock as the node shows it.
-pub fn lock_may_count(
+/// The setting that holds when a network's light-mode node was last asked to
+/// reread for the exchange (R8, R9 limit their rereads by it).
+pub fn last_reread_key(network: Network) -> String {
+    format!("light_last_reread_at.{}", network.as_str())
+}
+
+/// The least time between two rereads asked for an announced lock or a
+/// spend the explorer shows (R8, R9): a reread resets the node's chain for
+/// every light wallet on it.
+pub const REREAD_EVERY_SECS: u64 = 30 * 60;
+
+/// Record a reread asked at `now` with the node at `tip`: [`ready`] waits
+/// until the node is back there.
+fn record_reread(
+    conn: &rusqlite::Connection,
+    network: Network,
+    tip: i64,
+    now: u64,
+) -> Result<(), AppError> {
+    let key = reread_tip_key(network);
+    let before = crate::db::queries::get_settings(conn)?
+        .get(&key)
+        .and_then(|v| v.parse::<i64>().ok())
+        // No record yet: nothing to wait for.
+        .unwrap_or(0);
+    crate::db::queries::set_setting(conn, &key, &tip.max(before).to_string())?;
+    crate::db::queries::set_setting(conn, &last_reread_key(network), &now.to_string())
+}
+
+/// R8: a lock the Seller announced (`hns_locked`) that the explorer shows at
+/// least two blocks deep under the node's tip, and the light wallet does not
+/// have in a block, means the node missed it: it rereads from below the
+/// trade start, at most once in [`REREAD_EVERY_SECS`].
+async fn reread_for_announced_lock(
+    conn: &rusqlite::Connection,
+    network: Network,
+    node: &dyn NodeRpc,
+    explorer: Option<&dyn LockExplorer>,
+    announced: &[(String, u64)],
+    now: u64,
+    mut out: Prepared,
+) -> Result<Prepared, AppError> {
+    let Some(explorer) = explorer else {
+        return Ok(out);
+    };
+    if announced.is_empty() {
+        return Ok(out);
+    }
+    let last = crate::db::queries::get_settings(conn)?
+        .get(&last_reread_key(network))
+        .and_then(|v| v.parse::<u64>().ok());
+    if last.is_some_and(|t| now < t.saturating_add(REREAD_EVERY_SECS)) {
+        return Ok(out);
+    }
+    let Ok(info) = node.get_blockchain_info().await else {
+        return Ok(out);
+    };
+    let mut from: Option<u32> = None;
+    for (txid, t0) in announced {
+        let mined_here = node
+            .get_raw_transaction(txid)
+            .await
+            .is_ok_and(|t| t.get("blockhash").is_some_and(serde_json::Value::is_string));
+        if mined_here {
+            continue;
+        }
+        let Ok(Some((_, height))) = explorer.tx_block(txid).await else {
+            continue;
+        };
+        if info.blocks - height + 1 < 2 {
+            continue;
+        }
+        let h = reread_height(info.blocks, *t0, now);
+        from = Some(from.map_or(h, |f| f.min(h)));
+    }
+    let Some(from) = from else {
+        return Ok(out);
+    };
+    match node.light_reread(from).await {
+        Ok(()) => {
+            record_reread(conn, network, info.blocks, now)?;
+            out.reread = true;
+        }
+        Err(e) => out.errors.push(format!(
+            "light mode: the reread for an announced lock was not asked: {e}"
+        )),
+    }
+    Ok(out)
+}
+
+/// The explorer as the exchange in light mode asks it (R7, R8, ADR-0007).
+#[async_trait::async_trait]
+pub trait LockExplorer: Send + Sync {
+    /// The block hash and height it names for `txid`; `None` when it does
+    /// not know the transaction or has it in no block.
+    async fn tx_block(&self, txid: &str) -> Result<Option<(String, i64)>, AppError>;
+    /// Whether it answers at all.
+    async fn answers(&self) -> bool;
+}
+
+#[async_trait::async_trait]
+impl LockExplorer for crate::providers::hnsfans::HnsFansClient {
+    async fn tx_block(&self, txid: &str) -> Result<Option<(String, i64)>, AppError> {
+        crate::providers::hnsfans::HnsFansClient::tx_block(self, txid).await
+    }
+    async fn answers(&self) -> bool {
+        self.get_with_fallback_explorer("/txs?limit=1")
+            .await
+            .is_ok_and(|r| r.status().is_success())
+    }
+}
+
+/// The explorer of `network` as the settings name it, for light mode.
+pub fn explorer(
+    settings: &HashMap<String, String>,
+    network: Network,
+) -> Option<crate::providers::hnsfans::HnsFansClient> {
+    crate::providers::explorer_client_from_settings(settings, network)
+}
+
+/// Why the exchange in light mode cannot start a trade for want of an
+/// explorer, or `None` (R2): the network has none, or it does not answer.
+/// Only the commands ask this; a trade under way keeps its steps without
+/// the explorer, which can only stop a reveal (R7).
+pub async fn explorer_refusal(explorer: Option<&dyn LockExplorer>) -> Option<&'static str> {
+    match explorer {
+        None => Some(NEEDS_LIGHT_NO_EXPLORER),
+        Some(e) if !e.answers().await => Some(NEEDS_LIGHT_EXPLORER_SILENT),
+        Some(_) => None,
+    }
+}
+
+/// Whether the explorer names, for the HNS lock's transaction `txid`, the
+/// block hash and the height the light wallet has for it (R7). Anything
+/// else (no explorer, no answer, an unknown or unmined transaction, another
+/// block, a wallet that has it in no block) is no agreement.
+pub async fn explorer_agreement(
+    node: &dyn NodeRpc,
+    explorer: Option<&dyn LockExplorer>,
+    txid: &str,
+) -> bool {
+    let Some(explorer) = explorer else {
+        return false;
+    };
+    let Ok(ours) = node.get_raw_transaction(txid).await else {
+        return false;
+    };
+    let (Some(block), Some(height)) = (
+        ours.get("blockhash").and_then(serde_json::Value::as_str),
+        ours.get("height").and_then(serde_json::Value::as_i64),
+    ) else {
+        return false;
+    };
+    if height < 0 {
+        return false;
+    }
+    matches!(
+        explorer.tx_block(txid).await,
+        Ok(Some((b, h))) if b == block && h == height
+    )
+}
+
+/// Whether a light-mode step must ask the explorer before it counts `h`'s
+/// HNS lock as confirmed (R7): a Buyer whose claim is not out yet. A Buyer
+/// whose claim is out keeps claiming (the secret is public), and a Seller
+/// reveals nothing.
+pub fn needs_agreement(
     node: &dyn NodeRpc,
     h: &crate::noncustodial::exchange::engine::Holdings,
 ) -> bool {
-    !(node.light_wallet() && h.role == Role::Buyer && h.sent.hns_claim_at.is_none())
+    node.light_wallet() && h.role == Role::Buyer && h.sent.hns_claim_at.is_none()
 }
 
-/// Why this party's Commit, or a take or an offer that would make it this
-/// party, is refused in light mode, or `None` (R5). A
-/// Seller commits as on a full node. A Buyer reveals the secret on the word
-/// of its node, and in light mode that word needs the explorer's agreement
-/// (R7), which this version does not have yet: its Commit is refused, so no
-/// BTC is locked for a trade that could not be finished. A full node is
-/// asked nothing.
-pub fn ready_to_commit(node: &dyn NodeRpc, role: Role) -> Option<&'static str> {
-    if !node.light_wallet() {
+/// Why this party's Commit is refused in light mode, or `None` (R5). A
+/// Seller commits as on a full node. A Buyer's Commit locks BTC for a trade
+/// it can finish only with the explorer's agreement and with the Seller's
+/// lock address watched: it is refused while the explorer does not answer
+/// or the light wallet does not take the address. A full node is asked
+/// nothing.
+pub async fn ready_to_commit(
+    node: &dyn NodeRpc,
+    explorer: Option<&dyn LockExplorer>,
+    role: Role,
+    terms: &Terms,
+) -> Option<&'static str> {
+    if !node.light_wallet() || role == Role::Seller {
         return None;
     }
-    match role {
-        Role::Seller => None,
-        Role::Buyer => Some(NEEDS_LIGHT_BUYER_EXPLORER),
+    if let Some(r) = explorer_refusal(explorer).await {
+        return Some(r);
+    }
+    match ensure_watched(node, terms).await {
+        Ok(_) => None,
+        Err(_) => Some(NEEDS_LIGHT_LOCK_NOT_WATCHED),
     }
 }

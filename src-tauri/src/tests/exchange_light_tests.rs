@@ -139,13 +139,18 @@ async fn a_full_node_is_asked_nothing_by_the_light_rule() {
 
 #[test]
 fn every_light_refusal_has_its_own_sentence() {
-    use crate::exchange_io::env::{NEEDS_LIGHT_BUYER_EXPLORER, NEEDS_NODE, NEEDS_SENDING_NODE};
+    use crate::exchange_io::env::{
+        NEEDS_LIGHT_EXPLORER_SILENT, NEEDS_LIGHT_LOCK_NOT_WATCHED, NEEDS_LIGHT_NO_EXPLORER,
+        NEEDS_NODE, NEEDS_SENDING_NODE,
+    };
     let all = [
         NEEDS_LIGHT_SETTING,
         NEEDS_LIGHT_FIRST_SYNC,
         NEEDS_LIGHT_WALLET_BEHIND,
         NEEDS_LIGHT_NODE_SYNCED,
-        NEEDS_LIGHT_BUYER_EXPLORER,
+        NEEDS_LIGHT_NO_EXPLORER,
+        NEEDS_LIGHT_EXPLORER_SILENT,
+        NEEDS_LIGHT_LOCK_NOT_WATCHED,
         NEEDS_RECOVERY_PHRASE,
         NEEDS_NODE,
         NEEDS_LOCAL_NODE,
@@ -597,19 +602,6 @@ async fn a_send_of_unknown_fate_is_not_an_error() {
     assert_eq!(rep.sent, vec![SpendKind::HnsRefund]);
 }
 
-#[tokio::test]
-async fn a_buyer_in_light_mode_does_not_commit_until_the_explorer_can_agree() {
-    let light_node = MockNodeRpc::new().with_light_wallet(LightWalletMock::watching(&[]));
-    assert_eq!(
-        light::ready_to_commit(&light_node, Role::Buyer),
-        Some(crate::exchange_io::env::NEEDS_LIGHT_BUYER_EXPLORER)
-    );
-    assert_eq!(light::ready_to_commit(&light_node, Role::Seller), None);
-    let full = MockNodeRpc::new();
-    assert_eq!(light::ready_to_commit(&full, Role::Buyer), None);
-    assert!(full.calls().is_empty());
-}
-
 /// A trade with no record of its watch was not known to be followed when
 /// its terms were kept, even if the light wallet follows the address now
 /// (it may have been added after the lock was mined): it is reread for.
@@ -759,40 +751,6 @@ async fn several_late_trades_share_one_reread() {
     }
 }
 
-/// A light-mode Buyer's trade cannot be finished in this version: a maker in
-/// light mode declines a take that makes it the Buyer.
-#[tokio::test(start_paused = true)]
-async fn a_maker_in_light_mode_declines_a_take_that_makes_it_the_buyer() {
-    let o = hx::offer(Side::Buy);
-    let c = hx::conn();
-    hx::account(&c, &fx::buyer_master());
-    store::insert_offer(&c, P, &o, fx::START).unwrap();
-    let s = crate::noncustodial::exchange::keys::trade_keys(&fx::seller_master(), fx::NET, 0, 0)
-        .unwrap();
-    let take = hx::envelope(
-        &relay_msg::new_relay_key(),
-        &relay_msg::relay_pubkey_hex(&o.relay_key),
-        &o.id,
-        &hx::trade_id(0x31),
-        Body::Take(TakeRequest {
-            hns_amount: 2_000 * HNS,
-            hns_pubkey: hex::encode(s.hns_pubkey),
-            btc_pubkey: hex::encode(s.btc_pubkey),
-            hash: None,
-            start: fx::START,
-        }),
-    );
-    let wallet = LightWalletMock::watching(&[]);
-    let node = MockNodeRpc::new().with_light_wallet(wallet.clone());
-    let point = tick_with(&c, &node, vec![take], fx::START + 10).await;
-    assert!(store::trade(&c, P, &hx::trade_id(0x31)).unwrap().is_none());
-    match &point.sent_bodies()[..] {
-        [Body::Decline { reason }] => assert!(reason.contains("light mode"), "{reason}"),
-        other => panic!("{other:?}"),
-    }
-    assert!(wallet.watched().is_empty());
-}
-
 #[test]
 fn a_light_mode_refusal_replaces_an_available_exchange_only() {
     use crate::commands::exchange::with_light_readiness;
@@ -905,4 +863,303 @@ async fn a_step_whose_reread_was_not_asked_reads_nothing_of_hns() {
         "{:?}",
         node.calls()
     );
+}
+
+// ------------------------------------------------------------ explorer agreement
+
+use crate::exchange_io::env::{
+    EXPLORER_NOT_CONFIRMING, NEEDS_LIGHT_EXPLORER_SILENT, NEEDS_LIGHT_LOCK_NOT_WATCHED,
+    NEEDS_LIGHT_NO_EXPLORER,
+};
+use crate::exchange_io::light::LockExplorer;
+
+/// An explorer that names a block for some transactions, or is silent.
+#[derive(Default)]
+struct FakeExplorer {
+    blocks: std::sync::Mutex<HashMap<String, (String, i64)>>,
+    silent: bool,
+    asked: std::sync::Mutex<Vec<String>>,
+}
+
+impl FakeExplorer {
+    fn naming(txid: &str, block: &str, height: i64) -> FakeExplorer {
+        let e = FakeExplorer::default();
+        e.blocks
+            .lock()
+            .unwrap()
+            .insert(txid.to_owned(), (block.to_owned(), height));
+        e
+    }
+    fn silent() -> FakeExplorer {
+        FakeExplorer {
+            silent: true,
+            ..Default::default()
+        }
+    }
+    fn asked(&self) -> usize {
+        self.asked.lock().unwrap().len()
+    }
+}
+
+#[async_trait::async_trait]
+impl LockExplorer for FakeExplorer {
+    async fn tx_block(&self, txid: &str) -> Result<Option<(String, i64)>, crate::error::AppError> {
+        self.asked.lock().unwrap().push(txid.to_owned());
+        if self.silent {
+            return Err(crate::error::AppError::Other(
+                "the explorer does not answer".into(),
+            ));
+        }
+        Ok(self.blocks.lock().unwrap().get(txid).cloned())
+    }
+    async fn answers(&self) -> bool {
+        !self.silent
+    }
+}
+
+#[tokio::test]
+async fn a_network_without_an_explorer_is_refused() {
+    assert_eq!(
+        light::explorer_refusal(None).await,
+        Some(NEEDS_LIGHT_NO_EXPLORER)
+    );
+    assert_eq!(
+        light::explorer_refusal(Some(&FakeExplorer::silent())).await,
+        Some(NEEDS_LIGHT_EXPLORER_SILENT)
+    );
+    assert_eq!(
+        light::explorer_refusal(Some(&FakeExplorer::default())).await,
+        None
+    );
+    // Regtest has no explorer of its own: light mode there needs one named.
+    assert!(light::explorer(&HashMap::new(), Network::Regtest).is_none());
+    assert!(light::explorer(&HashMap::new(), Network::Main).is_some());
+}
+
+#[tokio::test]
+async fn the_buyers_commit_is_refused_while_the_explorer_is_silent() {
+    let f = fx::trade();
+    let node = MockNodeRpc::new().with_light_wallet(LightWalletMock::watching(&[]));
+    for (e, why) in [
+        (None, NEEDS_LIGHT_NO_EXPLORER),
+        (Some(FakeExplorer::silent()), NEEDS_LIGHT_EXPLORER_SILENT),
+    ] {
+        assert_eq!(
+            light::ready_to_commit(
+                &node,
+                e.as_ref().map(|e| e as &dyn LockExplorer),
+                Role::Buyer,
+                &f.terms
+            )
+            .await,
+            Some(why)
+        );
+    }
+    // A Seller's Commit asks the explorer nothing; nor does a full node.
+    let silent = FakeExplorer::silent();
+    assert_eq!(
+        light::ready_to_commit(&node, Some(&silent), Role::Seller, &f.terms).await,
+        None
+    );
+    assert_eq!(
+        light::ready_to_commit(&MockNodeRpc::new(), None, Role::Buyer, &f.terms).await,
+        None
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_buyers_commit_is_refused_until_the_lock_address_is_watched() {
+    let f = fx::trade();
+    let wallet = LightWalletMock::watching(&[]);
+    wallet
+        .refuse_watch
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let node = MockNodeRpc::new().with_light_wallet(wallet.clone());
+    let e = FakeExplorer::default();
+    assert_eq!(
+        light::ready_to_commit(&node, Some(&e), Role::Buyer, &f.terms).await,
+        Some(NEEDS_LIGHT_LOCK_NOT_WATCHED)
+    );
+    wallet
+        .refuse_watch
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(
+        light::ready_to_commit(&node, Some(&e), Role::Buyer, &f.terms).await,
+        None
+    );
+    assert_eq!(wallet.watched(), vec![lock_address(&f.terms)]);
+}
+
+/// A light-mode Buyer's step over a mined lock (height 90, block `b90` in
+/// the light wallet), with `explorer`.
+async fn buyers_step(
+    explorer: Option<&dyn LockExplorer>,
+) -> (
+    crate::exchange_io::runner::StepReport,
+    MockNodeRpc,
+    crate::noncustodial::exchange::engine::Holdings,
+) {
+    let f = fx::trade();
+    let s = HashMap::new();
+    let p = fx::policy();
+    let mut h = f.buyer();
+    let lock = f.hns_funding.txid();
+    let node = chain(true, &[(&f.hns_funding, 90)])
+        .with_raw_transaction_by_txid(move |txid| {
+            if txid == lock {
+                Ok(serde_json::json!({ "txid": txid, "blockhash": "b90", "height": 90 }))
+            } else {
+                Err(crate::error::AppError::Rpc(
+                    crate::noncustodial::rpc::LIGHT_TX_UNSEEN.into(),
+                ))
+            }
+        })
+        .with_send_raw_transaction("00".repeat(32));
+    let io = HnsIo {
+        node: &node,
+        settings: &s,
+        network: fx::NET,
+    };
+    let rep = runner::run_step_with(
+        Some(&io),
+        explorer,
+        &blind(fx::START),
+        &mut h,
+        fx::START + 60,
+        &p,
+    )
+    .await;
+    (rep, node, h)
+}
+
+#[tokio::test]
+async fn no_reveal_while_the_explorer_is_silent() {
+    for e in [
+        None,
+        Some(FakeExplorer::silent()),
+        Some(FakeExplorer::default()),
+    ] {
+        let (rep, node, h) = buyers_step(e.as_ref().map(|e| e as &dyn LockExplorer)).await;
+        assert!(sends(&node).is_empty());
+        assert_eq!(h.sent.hns_claim_at, None);
+        assert!(
+            rep.errors.contains(&EXPLORER_NOT_CONFIRMING.to_owned()),
+            "{:?}",
+            rep.errors
+        );
+        assert!(matches!(
+            rep.step.status,
+            crate::noncustodial::exchange::engine::Status::AwaitingHnsLock {
+                confirmations: 0,
+                ..
+            }
+        ));
+    }
+}
+
+#[tokio::test]
+async fn no_reveal_when_the_explorer_names_another_block() {
+    let f = fx::trade();
+    for (block, height) in [("b91", 90), ("b90", 91)] {
+        let e = FakeExplorer::naming(&f.hns_funding.txid(), block, height);
+        let (rep, node, _) = buyers_step(Some(&e)).await;
+        assert!(sends(&node).is_empty(), "{block} {height}");
+        assert!(rep.errors.contains(&EXPLORER_NOT_CONFIRMING.to_owned()));
+    }
+}
+
+#[tokio::test]
+async fn a_reveal_once_node_and_explorer_name_the_same_block() {
+    let f = fx::trade();
+    let e = FakeExplorer::naming(&f.hns_funding.txid(), "b90", 90);
+    let (rep, node, h) = buyers_step(Some(&e)).await;
+    assert_eq!(
+        sends(&node),
+        vec![claim_of(&f).to_hex()],
+        "{:?}",
+        rep.errors
+    );
+    assert!(h.sent.hns_claim_at.is_some());
+    assert_eq!(e.asked(), 1);
+}
+
+#[tokio::test]
+async fn a_full_node_trade_asks_the_explorer_nothing() {
+    let f = fx::trade();
+    let s = HashMap::new();
+    let p = fx::policy();
+    let mut h = f.buyer();
+    let node = chain(false, &[(&f.hns_funding, 90)])
+        .with_raw_transaction_not_found()
+        .with_send_raw_transaction("00".repeat(32));
+    let io = HnsIo {
+        node: &node,
+        settings: &s,
+        network: fx::NET,
+    };
+    let e = FakeExplorer::silent();
+    runner::run_step_with(
+        Some(&io),
+        Some(&e),
+        &blind(fx::START),
+        &mut h,
+        fx::START + 60,
+        &p,
+    )
+    .await;
+    assert_eq!(e.asked(), 0);
+    assert!(
+        h.sent.hns_claim_at.is_some(),
+        "a full node reveals on its own word"
+    );
+}
+
+/// A light-mode Buyer's committed trade whose Seller announced its lock.
+fn buyers_trade_with_announced_lock(c: &rusqlite::Connection, f: &fx::Trade) -> store::Trade {
+    let o = hx::offer(Side::Sell);
+    let mut t = hx::agreed(Role::Buyer, &o.signed, relay_msg::new_relay_key(), &f.terms);
+    t.holdings = Some(f.buyer());
+    t.hns_lock = Some((f.hns_funding.txid(), 0));
+    hx::store_trade(c, &t);
+    store::mark_light_watched(c, P, &t.trade_id, f.terms.start).unwrap();
+    t
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_announced_lock_the_node_missed_is_reread_for_and_not_more_than_twice_an_hour() {
+    let f = fx::trade();
+    let c = hx::conn();
+    hx::account(&c, &fx::buyer_master());
+    buyers_trade_with_announced_lock(&c, &f);
+    let wallet = LightWalletMock::watching(&[&lock_address(&f.terms)]);
+    // The light wallet does not have the lock in a block.
+    let node = chain(true, &[])
+        .with_light_wallet(wallet.clone())
+        .with_raw_transaction_err(crate::noncustodial::rpc::LIGHT_TX_UNSEEN);
+    let point = Point::default();
+    let at = |now: u64| {
+        let ctx = Ctx {
+            node: Some(&node as &dyn crate::noncustodial::node_rpc::NodeRpc),
+            ..hx::ctx(&c, Some(&point as &dyn MeetingPoint), now)
+        };
+        ctx
+    };
+    let t0 = f.terms.start;
+    // The explorer shows it one block deep (tip 100): not yet.
+    let shallow = FakeExplorer::naming(&f.hns_funding.txid(), "b100", 100);
+    crate::exchange_io::job::tick_with(&at(t0 + 600), Some(&shallow)).await;
+    assert!(wallet.rereads().is_empty());
+    // Two blocks deep: the node rereads from below the trade start.
+    let deep = FakeExplorer::naming(&f.hns_funding.txid(), "b99", 99);
+    crate::exchange_io::job::tick_with(&at(t0 + 600), Some(&deep)).await;
+    assert_eq!(wallet.rereads(), vec![100 - (2 + 12)]);
+    // Not again within thirty minutes; again after them.
+    crate::exchange_io::job::tick_with(&at(t0 + 600 + 29 * 60), Some(&deep)).await;
+    assert_eq!(wallet.rereads().len(), 1);
+    crate::exchange_io::job::tick_with(&at(t0 + 600 + 31 * 60), Some(&deep)).await;
+    assert_eq!(wallet.rereads().len(), 2);
+    // A silent explorer starts none.
+    crate::exchange_io::job::tick_with(&at(t0 + 600 + 70 * 60), Some(&FakeExplorer::silent()))
+        .await;
+    assert_eq!(wallet.rereads().len(), 2);
 }

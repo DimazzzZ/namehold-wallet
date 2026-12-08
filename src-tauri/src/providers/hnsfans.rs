@@ -401,6 +401,34 @@ impl HnsFansClient {
         Ok((hashes, total))
     }
 
+    /// The block hash and height the explorer names for transaction `hash`
+    /// (`/txs/:hash`), or `None` when it does not know the transaction
+    /// (hsd's 404) or has it in no block (`block: null`, `height: -1`). A
+    /// reply with a height and no block, or without both fields, is not the
+    /// explorer's: an error, never a verdict.
+    pub async fn tx_block(&self, hash: &str) -> Result<Option<(String, i64)>, AppError> {
+        let path = format!("/txs/{}", hash.trim());
+        let resp = self.get_with_fallback(&path).await?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !resp.status().is_success() {
+            return Err(AppError::Other(format!(
+                "the explorer refused {path} (status {})",
+                resp.status()
+            )));
+        }
+        let body = read_explorer_json(resp).await?;
+        let height = body.get("height").and_then(serde_json::Value::as_i64);
+        match (height, body.get("block")) {
+            (Some(h), Some(serde_json::Value::Null)) if h < 0 => Ok(None),
+            (Some(h), Some(serde_json::Value::String(b))) if h >= 0 => Ok(Some((b.clone(), h))),
+            _ => Err(AppError::ExplorerFormat(format!(
+                "HNSFans returned an unrecognized tx payload for {hash}: {body}"
+            ))),
+        }
+    }
+
     /// The name-bearing outputs of a single tx. Each carries the covenant
     /// `action`, the resolved `name`, the owning `address`, and its output
     /// `index` (position in the full output list).

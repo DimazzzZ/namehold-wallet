@@ -966,3 +966,73 @@ fn a_users_own_explorer_url_is_honoured_off_mainnet() {
     )
     .is_some());
 }
+
+// --- tx_block: the block and height the explorer names for a transaction
+//     (exchange in light mode, spec 2026-12-08 R7) ---
+
+/// `/txs/<hash>` as api.hnsfans.com answered it on 2026-12-08 (inputs and
+/// outputs left out).
+const MINED_TX: &str = r#"{"hash":"fcc00d40c9a4e7abc470b494cbde0aeca09e7734f1ca893c2cf69d1f1b45f36f","witnessHash":"6cce7569c1a1c3aeacd12b70bd4110d476b4b05cdb923f7354bafc3d2e130d96","fee":-501013890,"rate":0,"mtime":1796767965,"height":359257,"block":"000000000000002ada4098f0dcb166597b10c9a854f10ec3bf40e049f101a481","time":1796767965,"index":null,"version":0,"locktime":0,"confirmations":1,"inputs":[],"outputs":[]}"#;
+
+#[tokio::test]
+async fn tx_block_names_the_block_and_height_of_a_mined_transaction() {
+    let mut server = Server::new_async().await;
+    let hash = "fcc00d40c9a4e7abc470b494cbde0aeca09e7734f1ca893c2cf69d1f1b45f36f";
+    server
+        .mock("GET", format!("/txs/{hash}").as_str())
+        .with_body(MINED_TX)
+        .create_async()
+        .await;
+    let c = HnsFansClient::new(&server.url());
+    assert_eq!(
+        c.tx_block(hash).await.unwrap(),
+        Some((
+            "000000000000002ada4098f0dcb166597b10c9a854f10ec3bf40e049f101a481".to_string(),
+            359257
+        ))
+    );
+}
+
+#[tokio::test]
+async fn tx_block_is_none_for_an_unknown_or_unmined_transaction() {
+    let mut server = Server::new_async().await;
+    // As api.hnsfans.com answers a hash it does not know.
+    server
+        .mock("GET", "/txs/aa")
+        .with_status(404)
+        .with_body(r#"{"error":"Not found"}"#)
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/txs/bb")
+        .with_body(r#"{"hash":"bb","height":-1,"block":null,"confirmations":0}"#)
+        .create_async()
+        .await;
+    let c = HnsFansClient::new(&server.url());
+    assert_eq!(c.tx_block("aa").await.unwrap(), None);
+    assert_eq!(c.tx_block("bb").await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn tx_block_refuses_a_reply_that_is_not_the_explorers() {
+    let mut server = Server::new_async().await;
+    server
+        .mock("GET", "/txs/cc")
+        .with_body(r#"{"hash":"cc"}"#)
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/txs/dd")
+        .with_body(r#"{"hash":"dd","height":10,"block":null}"#)
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/txs/ee")
+        .with_status(503)
+        .create_async()
+        .await;
+    let c = HnsFansClient::new(&server.url());
+    for h in ["cc", "dd", "ee"] {
+        assert!(c.tx_block(h).await.is_err(), "{h}");
+    }
+}

@@ -92,7 +92,34 @@ async fn ready_trading_ctx(state: &State<'_, AppState>) -> Result<Ctx, AppError>
     )
     .await
     .map_err(|r| AppError::InvalidInput(r.into()))?;
+    if let Some(r) = light_explorer_refusal(&ctx.node, &ctx.settings, ctx.network).await {
+        return Err(AppError::InvalidInput(r.into()));
+    }
     Ok(ctx)
+}
+
+/// The explorer light mode asks for `ctx`'s network.
+fn light_explorer(ctx: &Ctx) -> Option<crate::providers::hnsfans::HnsFansClient> {
+    crate::exchange_io::light::explorer(&ctx.settings, ctx.network)
+}
+
+/// In light mode, why no trade can start for want of an explorer (spec
+/// 2026-12-08 R2); `None` for any other node, which asks it nothing.
+async fn light_explorer_refusal(
+    node: &crate::noncustodial::rpc::NodeRpcClient,
+    settings: &std::collections::HashMap<String, String>,
+    network: Network,
+) -> Option<&'static str> {
+    if !crate::noncustodial::node_rpc::NodeRpc::light_wallet(node) {
+        return None;
+    }
+    let explorer = crate::exchange_io::light::explorer(settings, network);
+    crate::exchange_io::light::explorer_refusal(
+        explorer
+            .as_ref()
+            .map(|e| e as &dyn crate::exchange_io::light::LockExplorer),
+    )
+    .await
 }
 
 /// Why light mode cannot serve the exchange now
@@ -104,7 +131,10 @@ async fn light_readiness(
     profile_id: &str,
     network: Network,
 ) -> Option<&'static str> {
-    crate::exchange_io::light::ready(node, settings, profile_id, network, now()).await
+    match crate::exchange_io::light::ready(node, settings, profile_id, network, now()).await {
+        Some(r) => Some(r),
+        None => light_explorer_refusal(node, settings, network).await,
+    }
 }
 
 /// `o` with light mode's readiness: an exchange the node rule allows is
@@ -823,11 +853,6 @@ pub async fn exchange_create_offer(
     total_hns: Option<String>,
 ) -> Result<OfferRow, AppError> {
     let ctx = ready_trading_ctx(&state).await?;
-    if side == Side::Buy {
-        if let Some(r) = crate::exchange_io::light::ready_to_commit(&ctx.node, Role::Buyer) {
-            return Err(AppError::InvalidInput(r.into()));
-        }
-    }
     // Unlocked before the secure window opens, not after it.
     if side == Side::Buy {
         with_signer(&state, &ctx, |_| Ok(()))?;
@@ -1166,9 +1191,6 @@ pub async fn exchange_take_offer(
         Side::Sell => Role::Buyer,
         Side::Buy => Role::Seller,
     };
-    if let Some(r) = crate::exchange_io::light::ready_to_commit(&ctx.node, role) {
-        return Err(AppError::InvalidInput(r.into()));
-    }
     let index = {
         let conn = lock(&state)?;
         store::take_trade_indexes(&conn, &ctx.profile_id, 1)?
@@ -1332,7 +1354,17 @@ pub async fn exchange_commit(
             "you already confirmed this trade".into(),
         ));
     }
-    if let Some(r) = crate::exchange_io::light::ready_to_commit(&ctx.node, t.role) {
+    let explorer = light_explorer(&ctx);
+    if let Some(r) = crate::exchange_io::light::ready_to_commit(
+        &ctx.node,
+        explorer
+            .as_ref()
+            .map(|e| e as &dyn crate::exchange_io::light::LockExplorer),
+        t.role,
+        &terms,
+    )
+    .await
+    {
         return Err(AppError::InvalidInput(r.into()));
     }
     let p = env::policy(ctx.network);

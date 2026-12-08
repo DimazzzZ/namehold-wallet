@@ -110,6 +110,19 @@ pub async fn run_step(
     now: u64,
     p: &Policy,
 ) -> StepReport {
+    run_step_with(hns_io, None, sources, h, now, p).await
+}
+
+/// [`run_step`] with the explorer a light-mode Buyer's step asks (spec
+/// 2026-12-08 R7). A full node's step asks it nothing.
+pub async fn run_step_with(
+    hns_io: Option<&HnsIo<'_>>,
+    explorer: Option<&dyn crate::exchange_io::light::LockExplorer>,
+    sources: &[Box<dyn BtcSource>],
+    h: &mut Holdings,
+    now: u64,
+    p: &Policy,
+) -> StepReport {
     let mut errors = Vec::new();
     let mut sent = Vec::new();
     let hns = match hns_io {
@@ -122,11 +135,24 @@ pub async fn run_step(
         .await
         {
             Ok(mut v) => {
-                // Light mode: a Buyer's lock counts only with the explorer's
-                // agreement (spec 2026-12-08 R7).
-                if !crate::exchange_io::light::lock_may_count(io.node, h) {
+                // Light mode: a Buyer's lock counts as confirmed only with
+                // the explorer's agreement (spec 2026-12-08 R7); without it
+                // the step waits, and refunds after the reveal deadline as
+                // any trade whose lock was never confirmed.
+                if crate::exchange_io::light::needs_agreement(io.node, h) {
                     if let Some(l) = v.lock.as_mut() {
-                        l.confirmations = 0;
+                        if l.spend.is_none()
+                            && l.confirmations >= h.terms.hns_confirmations
+                            && !crate::exchange_io::light::explorer_agreement(
+                                io.node,
+                                explorer,
+                                &l.outpoint.txid,
+                            )
+                            .await
+                        {
+                            l.confirmations = 0;
+                            errors.push(crate::exchange_io::env::EXPLORER_NOT_CONFIRMING.into());
+                        }
                     }
                 }
                 Some(v)
