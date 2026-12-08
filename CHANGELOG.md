@@ -21,6 +21,7 @@
 
 ### Fixed
 - **Light mode could not set up its wallet.** The first Sync in light mode asks the SPV node to make a watch-only wallet named after the wallet profile, and hsd takes names of 40 characters at the most. The name was `namehold-` plus the profile's 32-character id, 41 in all, so hsd answered "Bad wallet ID" for every wallet and light mode never got its coins. The name is now `nh-` plus the id. Released in 0.9.0 with the bug; the tests named their wallets with short ids.
+- **The first Sync in light mode says what the node is doing.** While the SPV node rereads the chain for a new wallet (about half an hour), Settings showed "hsd failed to start" over a stack trace for the first minute or two, then called the node synced at a few percent, and the Wallet page said "Start your node" with a Start button the whole time, although the node was running. A running node is no longer reported as failed to start; one that answered before and is silent for a moment reads "busy, not answering right now"; an SPV node is judged synced by its progress, like a full node; and the Wallet page's notice names what the node is doing, offering Start only when there is no node and Sync once the node is synced.
 - **Only one Namehold runs at a time.** After a restart macOS could open Namehold twice: once to reopen its windows and once more for **Launch at login**. Both copies used the same database and ran every background job twice. Opening Namehold while it is already running now brings the open window to the front instead.
 
 ### CI / tooling
