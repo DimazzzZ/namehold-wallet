@@ -139,22 +139,34 @@ async fn light_readiness(
     settings: &std::collections::HashMap<String, String>,
     profile_id: &str,
     network: Network,
-) -> Option<&'static str> {
-    match crate::exchange_io::light::ready(node, settings, profile_id, network, now()).await {
-        Some(r) => Some(r),
-        None => light_explorer_refusal(node, settings, network).await,
+) -> LightReadiness {
+    LightReadiness {
+        node: crate::exchange_io::light::ready(node, settings, profile_id, network, now()).await,
+        start: light_explorer_refusal(node, settings, network).await,
     }
 }
 
+/// Light mode's two refusals for the overview: the node's (everything
+/// waits) and the explorer's (only starting a trade waits).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct LightReadiness {
+    pub node: Option<&'static str>,
+    pub start: Option<&'static str>,
+}
+
 /// `o` with light mode's readiness: an exchange the node rule allows is
-/// refused, with light mode's sentence, while light mode is not ready.
+/// refused, with light mode's sentence, while light mode is not ready; while
+/// it is, a missing or silent explorer refuses starting a trade only.
 pub(crate) fn with_light_readiness(
     mut o: ExchangeOverview,
-    light: Option<&'static str>,
+    light: LightReadiness,
 ) -> ExchangeOverview {
-    if let (true, Some(r)) = (o.available, light) {
+    if let (true, Some(r)) = (o.available, light.node) {
         o.available = false;
         o.refusal = Some(r.to_owned());
+    }
+    if o.available {
+        o.start_refusal = light.start.map(str::to_owned);
     }
     o
 }
@@ -189,6 +201,12 @@ pub struct ExchangeOverview {
     /// the form says what fits before anything is sent.
     pub trade_min_sats: u64,
     pub trade_max_sats: u64,
+    /// Light mode only (spec 2026-12-08 R2): why no trade may start now (a
+    /// take, an offer, a Buyer's Commit) although the exchange is available,
+    /// because the network's explorer is missing or silent; `None` otherwise.
+    /// What a trade under way needs (a Seller's Commit, a refresh, a BTC
+    /// withdrawal) does not wait for it.
+    pub start_refusal: Option<String>,
 }
 
 /// What the page needs to know about a profile before any key is involved:
@@ -257,6 +275,7 @@ pub(crate) fn overview_of(
         bitcoind_auth_set: cfg.bitcoind_auth.is_some(),
         trade_min_sats: env::policy(v.network).min_btc_sats,
         trade_max_sats: env::policy(v.network).max_btc_sats,
+        start_refusal: None,
     })
 }
 
@@ -1446,7 +1465,11 @@ async fn buyer_commit<R: tauri::Runtime>(
         app,
         review::BUYER_TITLE,
         review::BUYER_MESSAGE,
-        with_rate_note(review::buyer_rows(&shown, &terms, &lock_addr)?, picked),
+        review::with_light_mode_row(
+            with_rate_note(review::buyer_rows(&shown, &terms, &lock_addr)?, picked),
+            Role::Buyer,
+            crate::noncustodial::node_rpc::NodeRpc::light_wallet(&ctx.node),
+        ),
     )
     .await?;
     let c = with_signer(state, ctx, build)?;
@@ -1619,9 +1642,13 @@ async fn seller_commit<R: tauri::Runtime>(
         app,
         review::SELLER_TITLE,
         review::SELLER_MESSAGE,
-        with_rate_note(
-            review::seller_rows(&shown, &terms, funding_fee, &lock_addr)?,
-            picked,
+        review::with_light_mode_row(
+            with_rate_note(
+                review::seller_rows(&shown, &terms, funding_fee, &lock_addr)?,
+                picked,
+            ),
+            Role::Seller,
+            crate::noncustodial::node_rpc::NodeRpc::light_wallet(&ctx.node),
         ),
     )
     .await?;

@@ -70,7 +70,11 @@ export function hasRelay(overview: ExchangeOverview | null | undefined): boolean
 
 /** Why an offer action (take, make, withdraw) may not run, or null: the gate, else no relay. */
 export function offerActionRefusal(overview: ExchangeOverview | null | undefined): string | null {
-  return exchangeActionRefusal(overview) ?? (hasRelay(overview) ? null : NO_RELAY);
+  return (
+    exchangeActionRefusal(overview) ??
+    overview?.startRefusal ??
+    (hasRelay(overview) ? null : NO_RELAY)
+  );
 }
 
 export const SOURCES_HINT =
@@ -204,3 +208,11 @@ export const WITHDRAW_NO_ADDRESS = "Enter a Bitcoin address";
 export const WITHDRAW_ABOVE_BALANCE = (balance: string) =>
   `That is more than your confirmed balance of ${balance}`;
 export const BTC_SENT_TOAST = "BTC sent";
+
+// --- The exchange in light mode (spec 2026-12-08 R12) ---
+
+/** The Settings › Advanced switch. Its name is the backend's refusal's name for it. */
+export const LIGHT_MODE_SWITCH = "Exchange in light mode (experimental)";
+/** The one line under it. */
+export const LIGHT_MODE_SWITCH_HELP =
+  "In light mode your node proves that a trade's HNS lock is in a block; the explorer must agree before Namehold reveals your secret, and as a seller you are warned when it shows a spend your node has not received. While the explorer cannot be reached, no new trade starts.";

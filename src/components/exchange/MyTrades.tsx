@@ -47,6 +47,7 @@ function outpointText(o: TradeOutpoint | null): string {
 export function TradeCard({
   trade,
   refusal,
+  startRefusal = null,
   committing,
   cancelling,
   onCommit,
@@ -55,6 +56,8 @@ export function TradeCard({
   trade: TradeRow;
   /** The gate's refusal for every action on the trade, or null. */
   refusal: string | null;
+  /** Light mode: why a buyer's Commit may not start the trade (the explorer), or null. */
+  startRefusal?: string | null;
   committing: boolean;
   cancelling: boolean;
   onCommit: (trade: TradeRow) => void;
@@ -104,7 +107,11 @@ export function TradeCard({
               size="sm"
               variant="primary"
               data-testid={`trade-commit-${trade.tradeId}`}
-              refusal={refusal ?? (trade.negotiating ? TERMS_NOT_AGREED : null)}
+              refusal={
+                refusal ??
+                (trade.role === "buyer" ? startRefusal : null) ??
+                (trade.negotiating ? TERMS_NOT_AGREED : null)
+              }
               loading={committing}
               onClick={() => onCommit(trade)}
             >
@@ -187,6 +194,7 @@ export function MyTrades({
   loading,
   error,
   refusal,
+  startRefusal = null,
   committingId,
   cancellingId,
   onCommit,
@@ -196,6 +204,8 @@ export function MyTrades({
   loading: boolean;
   error: unknown;
   refusal: string | null;
+  /** Light mode: why a buyer's Commit may not start the trade (the explorer), or null. */
+  startRefusal?: string | null;
   committingId: string | null;
   cancellingId: string | null;
   onCommit: (trade: TradeRow) => void;
@@ -231,6 +241,7 @@ export function MyTrades({
             key={t.tradeId}
             trade={t}
             refusal={refusal}
+            startRefusal={startRefusal}
             committing={committingId === t.tradeId}
             cancelling={cancellingId === t.tradeId}
             onCommit={onCommit}

@@ -232,6 +232,7 @@ export default function ExchangePage() {
                 loading={enabled && tradesQ.isPending}
                 error={tradesQ.error}
                 refusal={actionRefusal}
+                startRefusal={overview?.startRefusal ?? null}
                 committingId={commit.isPending ? (commit.variables ?? null) : null}
                 cancellingId={cancel.isPending ? (cancel.variables ?? null) : null}
                 onCommit={onCommit}

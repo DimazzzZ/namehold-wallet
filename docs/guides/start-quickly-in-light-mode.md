@@ -21,7 +21,7 @@ Light mode runs a small SPV node on this computer instead of a full node: about 
 
 ## What light mode cannot do
 
-- **Shakedex and the exchange.** Selling and buying names on the Market, the HNS⇄BTC exchange and Speed up need a full node.
+- **Shakedex and Speed up.** Selling and buying names on the Market and Speed up need a full node. The HNS⇄BTC exchange works in light mode once you turn on **Exchange in light mode (experimental)** in [Settings › Advanced](/settings?section=advanced); the explorer then stands beside your node.
 - **Current name details.** A name's owner and records can trail the chain by a few hours. Auction phases do not lag.
 - **Say a send was refused.** A send shows as sent until it is mined.
 

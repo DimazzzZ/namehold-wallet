@@ -246,3 +246,28 @@ pub fn seller_rows(
     ];
     Ok(json!({ "rows": rows }))
 }
+
+/// The Commit window's row of a light-mode trade (spec 2026-12-08 R12).
+pub const LIGHT_MODE_LABEL: &str = "Light mode";
+pub const LIGHT_MODE_BUYER: &str = "Your node is a light-mode node: Namehold reveals the secret only when the explorer names the same block for the seller's lock as your node. Without that by the reveal deadline, the trade ends in refunds.";
+pub const LIGHT_MODE_SELLER: &str = "Your node is a light-mode node: if the explorer shows a spend of your HNS lock that your node has not received, the trade will need you and Namehold notifies you, with the time you have left to claim the BTC.";
+
+/// `rows` with the "Light mode" row for `role` when the trade's node is light
+/// mode's; unchanged otherwise.
+pub fn with_light_mode_row(
+    mut rows: Value,
+    role: crate::noncustodial::exchange::engine::Role,
+    light: bool,
+) -> Value {
+    if !light {
+        return rows;
+    }
+    let text = match role {
+        crate::noncustodial::exchange::engine::Role::Buyer => LIGHT_MODE_BUYER,
+        crate::noncustodial::exchange::engine::Role::Seller => LIGHT_MODE_SELLER,
+    };
+    if let Some(list) = rows.get_mut("rows").and_then(|r| r.as_array_mut()) {
+        list.push(row(LIGHT_MODE_LABEL, text.to_owned()));
+    }
+    rows
+}

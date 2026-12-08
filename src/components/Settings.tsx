@@ -32,6 +32,7 @@ import {
 } from "../lib/connectionMode";
 import { boolToSetting, hasStoredSecret, settingToBool } from "../lib/settingsBool";
 import { isProtectedSettingKey, sessionTimeoutError } from "../lib/protectedSettings";
+import { LIGHT_MODE_SWITCH, LIGHT_MODE_SWITCH_HELP } from "../lib/exchangeText";
 import { useUiStore } from "../stores/ui";
 import { Tooltip } from "./ui/Tooltip";
 import {
@@ -152,6 +153,7 @@ export function Settings() {
         launch_at_login: settings.launch_at_login,
         fee_rate_doos_per_kvb: settings.fee_rate_doos_per_kvb,
         shakedex_experimental: settings.shakedex_experimental,
+        exchange_light_mode: settings.exchange_light_mode,
       });
     }
   }, [settings]);
@@ -859,6 +861,24 @@ export function Settings() {
                     )}
                   </div>
                 </div>
+              </div>
+
+              <div className="bg-white rounded p-4 border border-gray-200 space-y-3">
+                <h3 className="text-sm font-semibold text-gray-700">Exchange</h3>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={settingToBool(form.exchange_light_mode)}
+                    onChange={(e) =>
+                      updateField("exchange_light_mode", boolToSetting(e.target.checked))
+                    }
+                    data-testid="exchange-light-mode-checkbox"
+                  />
+                  {LIGHT_MODE_SWITCH}
+                </label>
+                <p className="text-xs text-gray-500" data-testid="exchange-light-mode-help">
+                  {LIGHT_MODE_SWITCH_HELP}
+                </p>
               </div>
 
               <div className="bg-white rounded p-4 border border-gray-200 space-y-3">

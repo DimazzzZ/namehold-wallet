@@ -205,6 +205,36 @@ describe("Exchange page: header and gate (R17)", () => {
     expect(refusalOf("trade-cancel-trade-1")).toBe(REFUSAL);
   });
 
+  it("in light mode without an explorer, refuses only what starts a trade", async () => {
+    const START = "The exchange in light mode waits until the explorer answers.";
+    mock({
+      overview: makeOverview({ startRefusal: START }),
+      myOffers: [makeOffer({ id: "mine-1", own: true })],
+      trades: [
+        makeTrade({ tradeId: "buying" }),
+        makeTrade({
+          tradeId: "selling",
+          role: "seller",
+          status: { kind: "awaitingSellerCommit", deadline: T0 + 4 * 3600 },
+        }),
+      ],
+    });
+    renderPage();
+    await screen.findAllByTestId("offer-row");
+    for (const id of ["exchange-create-offer", "take-offer-sell-1", "take-offer-buy-1"]) {
+      expect(screen.getByTestId(id), id).toBeDisabled();
+      expect(refusalOf(id), id).toBe(START);
+    }
+    // A trade under way and the BTC account do not wait for the explorer.
+    for (const id of ["exchange-refresh", "btc-withdraw-open"]) {
+      expect(screen.getByTestId(id), id).not.toBeDisabled();
+    }
+    fireEvent.click(screen.getByRole("tab", { name: /My trades/ }));
+    expect(await screen.findByTestId("trade-commit-buying")).toBeDisabled();
+    expect(refusalOf("trade-commit-buying")).toBe(START);
+    expect(screen.getByTestId("trade-commit-selling")).not.toBeDisabled();
+  });
+
   it("disables Enable with the refusal too when the exchange is unavailable and off", async () => {
     mock({ overview: makeOverview({ available: false, refusal: REFUSAL, enabled: false }) });
     renderPage();
