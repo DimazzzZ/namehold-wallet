@@ -653,6 +653,9 @@ pub struct LightMarks {
     pub watched_at: Option<u64>,
     /// When the node was asked to reread the chain for this trade.
     pub reread_at: Option<u64>,
+    /// When the node was asked to reread for a spend only the explorer
+    /// showed (R9); `None` while node and explorer agree.
+    pub alarm_reread_at: Option<u64>,
 }
 
 pub fn light_marks(
@@ -662,12 +665,13 @@ pub fn light_marks(
 ) -> Result<LightMarks, AppError> {
     Ok(conn
         .query_row(
-            "SELECT watched_at, reread_at FROM exchange_light_trades WHERE profile_id = ?1 AND trade_id = ?2",
+            "SELECT watched_at, reread_at, alarm_reread_at FROM exchange_light_trades WHERE profile_id = ?1 AND trade_id = ?2",
             params![profile_id, trade_id],
             |r| {
                 Ok(LightMarks {
                     watched_at: r.get::<_, Option<i64>>(0)?.map(|v| v as u64),
                     reread_at: r.get::<_, Option<i64>>(1)?.map(|v| v as u64),
+                    alarm_reread_at: r.get::<_, Option<i64>>(2)?.map(|v| v as u64),
                 })
             },
         )
@@ -703,6 +707,22 @@ pub fn mark_light_reread(
         "INSERT INTO exchange_light_trades (profile_id, trade_id, reread_at) VALUES (?1, ?2, ?3)
          ON CONFLICT (profile_id, trade_id) DO UPDATE SET reread_at = excluded.reread_at",
         params![profile_id, trade_id, at as i64],
+    )
+    .map_err(db)?;
+    Ok(())
+}
+
+/// Record the spend alarm's reread (`Some`), or clear it (`None`).
+pub fn set_light_alarm(
+    conn: &Connection,
+    profile_id: &str,
+    trade_id: &str,
+    at: Option<u64>,
+) -> Result<(), AppError> {
+    conn.execute(
+        "INSERT INTO exchange_light_trades (profile_id, trade_id, alarm_reread_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (profile_id, trade_id) DO UPDATE SET alarm_reread_at = excluded.alarm_reread_at",
+        params![profile_id, trade_id, at.map(|v| v as i64)],
     )
     .map_err(db)?;
     Ok(())

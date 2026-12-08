@@ -121,7 +121,8 @@ export type NeedsAttentionReason =
   | "buyerLockedWrongAmount"
   | "btcRefundedAfterReveal"
   | "hnsRefundedAfterReveal"
-  | "missingPresigned";
+  | "missingPresigned"
+  | "spendNotShown";
 
 export type TradeStatus =
   | { kind: "awaitingBuyerCommit"; deadline: number }

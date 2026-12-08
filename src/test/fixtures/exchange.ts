@@ -141,4 +141,5 @@ export const EVERY_STATUS: TradeStatus[] = [
   { kind: "needsAttention", reason: "hnsRefundedAfterReveal", chain: "hns" },
   { kind: "needsAttention", reason: "missingPresigned", chain: "hns" },
   { kind: "needsAttention", reason: "missingPresigned", chain: "btc" },
+  { kind: "needsAttention", reason: "spendNotShown", chain: "hns" },
 ];

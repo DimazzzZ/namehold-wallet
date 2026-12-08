@@ -71,6 +71,10 @@ const HEADLINES: Record<string, Record<TradeRole, string>> = {
     buyer: "A signed transaction is missing",
     seller: "A signed transaction is missing",
   },
+  "needsAttention/spendNotShown": {
+    buyer: "Your node missed the buyer's claim",
+    seller: "Your node missed the buyer's claim",
+  },
 };
 
 function keyOf(s: TradeStatus): string {
@@ -226,6 +230,7 @@ describe("tradeStatusText", () => {
       "btcRefundedAfterReveal",
       "hnsRefundedAfterReveal",
       "missingPresigned",
+      "spendNotShown",
     ];
     for (const role of ["buyer", "seller"] as const) {
       const sentences = reasons.map(

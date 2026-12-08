@@ -475,6 +475,11 @@ pub async fn sync_step(db_path: &str, profile_id: &str) {
     // light mode the meeting point waits too: a take or an answer read now
     // would keep terms whose lock address is not watched (R3).
     let mut relay = relay;
+    // A light-mode node the rule allows but that is not ready (it rereads,
+    // or is behind): no step, but the Seller's spend alarm is still judged
+    // (spec 2026-12-08 R9), since a node kept from the Buyer's claim is
+    // exactly one that may stay behind.
+    let mut alarm_node = None;
     let node = match crate::noncustodial::rpc::NodeRpcClient::for_profile(&conn, profile_id) {
         Ok(n) => match step_node(&kind, &n, &settings, profile_id, network, now).await {
             Ok(()) => Some(n),
@@ -482,6 +487,9 @@ pub async fn sync_step(db_path: &str, profile_id: &str) {
                 eprintln!("exchange: {profile_id}: HNS not read or sent this step: {why}");
                 if crate::noncustodial::node_rpc::NodeRpc::light_wallet(&n) {
                     relay = None;
+                    if node_refusal(&kind, &n, &settings).is_none() {
+                        alarm_node = Some(n);
+                    }
                 }
                 None
             }
@@ -506,13 +514,20 @@ pub async fn sync_step(db_path: &str, profile_id: &str) {
     // Light mode's explorer (spec 2026-12-08 R7, R8); a full node's step
     // asks it nothing.
     let explorer = crate::exchange_io::light::explorer(&settings, network);
-    let report = crate::exchange_io::job::tick_with(
-        &ctx,
-        explorer
-            .as_ref()
-            .map(|e| e as &dyn crate::exchange_io::light::LockExplorer),
-    )
-    .await;
+    let explorer_ref = explorer
+        .as_ref()
+        .map(|e| e as &dyn crate::exchange_io::light::LockExplorer);
+    let mut report = crate::exchange_io::job::tick_with(&ctx, explorer_ref).await;
+    if let Some(n) = &alarm_node {
+        let alarm_ctx = crate::exchange_io::job::Ctx {
+            node: Some(n as &dyn crate::noncustodial::node_rpc::NodeRpc),
+            ..ctx
+        };
+        match crate::exchange_io::job::alarm_pass(&alarm_ctx, explorer_ref).await {
+            Ok(events) => report.events.extend(events),
+            Err(e) => report.errors.push(format!("spend alarm: {e}")),
+        }
+    }
     for e in &report.errors {
         eprintln!("exchange: {profile_id}: {e}");
     }

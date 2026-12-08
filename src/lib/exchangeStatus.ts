@@ -150,6 +150,14 @@ export function attentionText(
         headline: "A signed transaction is missing",
         sentence: `A ${chain === "hns" ? "Handshake" : "Bitcoin"} transaction your side signed for this trade is not on this computer, so Namehold cannot send it. A watchtower that registered the trade still holds it.`,
       };
+    case "spendNotShown":
+      return {
+        headline: "Your node missed the buyer's claim",
+        sentence:
+          role === "seller"
+            ? `The explorer shows a spend of your HNS lock that your light-mode node has not received, even after reading the chain again: its peers may be keeping the buyer's claim, and the secret in it, from it. Check this computer's connection and Sync, or switch to a full node: the BTC must be claimed before ${btcBack}.`
+            : "The explorer shows a spend of the HNS lock that the seller's node has not received.",
+      };
     default: {
       // A reason this build does not know: say so rather than throw while rendering.
       const unknown: never = reason;
