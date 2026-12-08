@@ -82,9 +82,16 @@ fn trading_ctx(state: &State<'_, AppState>) -> Result<Ctx, AppError> {
 /// R2): every command that may trade asks this.
 async fn ready_trading_ctx(state: &State<'_, AppState>) -> Result<Ctx, AppError> {
     let ctx = trading_ctx(state)?;
-    if let Some(r) = light_readiness(&ctx.node, &ctx.settings, &ctx.profile_id, ctx.network).await {
-        return Err(AppError::InvalidInput(r.into()));
-    }
+    env::step_node(
+        &ctx.profile_kind,
+        &ctx.node,
+        &ctx.settings,
+        &ctx.profile_id,
+        ctx.network,
+        now(),
+    )
+    .await
+    .map_err(|r| AppError::InvalidInput(r.into()))?;
     Ok(ctx)
 }
 
@@ -287,7 +294,6 @@ pub async fn exchange_enable(state: State<'_, AppState>) -> Result<ExchangeOverv
             keys::branch_xpub(m, ctx.network, ctx.account)?,
         ))
     })?;
-    let light = light_readiness(&ctx.node, &ctx.settings, &ctx.profile_id, ctx.network).await;
     let conn = lock(&state)?;
     store::insert_account(
         &conn,
@@ -303,7 +309,8 @@ pub async fn exchange_enable(state: State<'_, AppState>) -> Result<ExchangeOverv
         },
         now(),
     )?;
-    Ok(with_light_readiness(overview_from(&conn, &ctx)?, light))
+    // `ready_trading_ctx` found light mode ready a moment ago.
+    overview_from(&conn, &ctx)
 }
 
 // ---------------------------------------------------------------- settings
@@ -816,6 +823,11 @@ pub async fn exchange_create_offer(
     total_hns: Option<String>,
 ) -> Result<OfferRow, AppError> {
     let ctx = ready_trading_ctx(&state).await?;
+    if side == Side::Buy {
+        if let Some(r) = crate::exchange_io::light::ready_to_commit(&ctx.node, Role::Buyer) {
+            return Err(AppError::InvalidInput(r.into()));
+        }
+    }
     // Unlocked before the secure window opens, not after it.
     if side == Side::Buy {
         with_signer(&state, &ctx, |_| Ok(()))?;
@@ -1154,6 +1166,9 @@ pub async fn exchange_take_offer(
         Side::Sell => Role::Buyer,
         Side::Buy => Role::Seller,
     };
+    if let Some(r) = crate::exchange_io::light::ready_to_commit(&ctx.node, role) {
+        return Err(AppError::InvalidInput(r.into()));
+    }
     let index = {
         let conn = lock(&state)?;
         store::take_trade_indexes(&conn, &ctx.profile_id, 1)?
@@ -1317,7 +1332,7 @@ pub async fn exchange_commit(
             "you already confirmed this trade".into(),
         ));
     }
-    if let Some(r) = crate::exchange_io::light::ready_to_commit(&ctx.node, t.role, &terms).await {
+    if let Some(r) = crate::exchange_io::light::ready_to_commit(&ctx.node, t.role) {
         return Err(AppError::InvalidInput(r.into()));
     }
     let p = env::policy(ctx.network);
@@ -1596,6 +1611,19 @@ async fn seller_commit<R: tauri::Runtime>(
             return Err(AppError::InvalidInput(
                 "nothing was sent: this trade was confirmed already, or changed while the window was open; look again".into(),
             ));
+        }
+    }
+    // Light mode: the lock address is in the light wallet before the lock
+    // leaves (spec 2026-12-08 R3; the terms were kept only once it was, and
+    // this makes sure the wallet was not made again since).
+    if crate::noncustodial::node_rpc::NodeRpc::light_wallet(&ctx.node) {
+        if let Err(e) = crate::exchange_io::light::ensure_watched(&ctx.node, &terms).await {
+            t.last_error = Some(format!(
+                "HNS: the lock was not sent yet: light mode could not watch its address ({e}); it is sent again on every sync"
+            ));
+            let conn = lock(state)?;
+            store::update_trade(&conn, &mut t, n)?;
+            return Ok(trade_row(&t));
         }
     }
     let hns_io = runner::HnsIo {

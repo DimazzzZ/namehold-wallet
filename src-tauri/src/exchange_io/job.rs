@@ -418,6 +418,14 @@ async fn on_take(
         Side::Sell => Role::Seller,
         Side::Buy => Role::Buyer,
     };
+    // Light mode cannot finish a Buyer's side yet (spec 2026-12-08 R5).
+    if let Some(n) = ctx.node.filter(|n| n.light_wallet()) {
+        if crate::exchange_io::light::ready_to_commit(n, role).is_some() {
+            let reason = crate::exchange_io::env::LIGHT_MAKER_CANNOT_BUY;
+            relay.send(&decline(reason)?, &o.relay_key).await?;
+            return Ok(());
+        }
+    }
     let parse_pk = |s: &str| -> Result<[u8; 33], AppError> {
         let mut b = [0u8; 33];
         hex::decode_to_slice(s, &mut b)

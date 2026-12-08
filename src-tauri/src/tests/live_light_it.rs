@@ -1047,6 +1047,21 @@ async fn live_a_light_mode_sellers_lock_watched_late_is_found_and_refunded() {
     })
     .await;
     stand.settle().await;
+    // Back from the reread, the light-mode rule finds the node ready again:
+    // its tip is past the one recorded when the step asked, and its wallets
+    // have read up to it (real `getblockchaininfo` and `getwalletinfo`).
+    let mut settings = crate::db::queries::get_settings(&c).unwrap();
+    assert!(settings.contains_key(&crate::exchange_io::light::reread_tip_key(NET)));
+    settings.insert("exchange_light_mode".into(), "true".into());
+    settings.insert(
+        crate::noncustodial::spv_wallet::light_rescanned_key(LIGHT_SELLER),
+        "1".into(),
+    );
+    assert_eq!(
+        crate::exchange_io::light::ready(&stand.spv, &settings, LIGHT_SELLER, NET, unix_now())
+            .await,
+        None
+    );
 
     // The refund time is open: the refund goes out through the SPV node.
     tick_as(

@@ -43,6 +43,17 @@ pub fn light_rescanned_key(profile_id: &str) -> String {
     format!("light_wallet_rescanned.{profile_id}")
 }
 
+/// Whether `settings` record that hsd took the first reread of the profile's
+/// light wallet ([`light_rescanned_key`]).
+pub fn light_rescanned(
+    settings: &std::collections::HashMap<String, String>,
+    profile_id: &str,
+) -> bool {
+    settings
+        .get(&light_rescanned_key(profile_id))
+        .is_some_and(|v| v == "1")
+}
+
 /// hsd's refusal of an address the wallet already follows (`wallet/wallet.js`
 /// `_importAddress`).
 const ADDRESS_EXISTS: &str = "Address already exists.";

@@ -60,6 +60,9 @@ pub async fn send_hns(io: &HnsIo<'_>, tx_hex: &str) -> Result<bool, AppError> {
     let raw = hex::decode(tx_hex).map_err(|_| AppError::InvalidInput("tx is not hex".into()))?;
     let txid = crate::noncustodial::tx::Transaction::decode(&raw)?.txid();
     if node.light_wallet() {
+        // Any answer but the wallet's own transaction in a block (none, an
+        // error, a reply without a block hash) sends it again: a resend
+        // costs nothing, and only a mined one may stop them.
         let mined = node
             .get_raw_transaction(&txid)
             .await
@@ -118,7 +121,16 @@ pub async fn run_step(
         )
         .await
         {
-            Ok(v) => Some(v),
+            Ok(mut v) => {
+                // Light mode: a Buyer's lock counts only with the explorer's
+                // agreement (spec 2026-12-08 R7).
+                if !crate::exchange_io::light::lock_may_count(io.node, h) {
+                    if let Some(l) = v.lock.as_mut() {
+                        l.confirmations = 0;
+                    }
+                }
+                Some(v)
+            }
             Err(e) => {
                 errors.push(format!("HNS: {e}"));
                 None

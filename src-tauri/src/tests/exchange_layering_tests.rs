@@ -41,6 +41,10 @@ const DAEMON_SIDE: &[(&str, &str)] = &[
         include_str!("../exchange_io/btc_wallet.rs"),
     ),
     (
+        "exchange_io/light.rs",
+        include_str!("../exchange_io/light.rs"),
+    ),
+    (
         "noncustodial/exchange/engine.rs",
         include_str!("../noncustodial/exchange/engine.rs"),
     ),
@@ -152,7 +156,16 @@ fn each_commit_rechecks_its_deadline_after_the_window_and_before_storing() {
 fn the_sync_step_applies_the_node_rule_and_sends_only_through_the_gates() {
     let env = include_str!("../exchange_io/env.rs");
     let step = &env[env.find("pub async fn sync_step").unwrap()..];
-    assert!(step.contains("node_refusal(&kind, n, &settings)"), "{step}");
+    // Through `step_node`, which the commands that trade ask too: the node
+    // rule, then light mode's readiness.
+    assert!(step.contains("step_node(&kind, &n, &settings"), "{step}");
+    let gate = &env[env.find("pub async fn step_node").unwrap()..];
+    let gate = &gate[..gate.find("\n}\n").unwrap()];
+    assert!(
+        gate.contains("node_refusal(profile_kind, node, settings)"),
+        "{gate}"
+    );
+    assert!(gate.contains("light::ready("), "{gate}");
     let runner = include_str!("../exchange_io/runner.rs");
     let send = &runner[runner.find("pub async fn send_hns").unwrap()..];
     let send = &send[..send.find("\n}\n").unwrap()];

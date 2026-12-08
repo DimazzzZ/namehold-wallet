@@ -20,6 +20,12 @@ use crate::noncustodial::network::Network;
 use crate::noncustodial::node_rpc::NodeRpc;
 use crate::noncustodial::spv_wallet::LIGHT_FILTER_SETTLE;
 
+/// The setting that holds the tip a network's light-mode node had when a
+/// step last asked it to reread (R4): [`ready`] waits until it is back.
+pub fn reread_tip_key(network: Network) -> String {
+    format!("light_reread_tip.{}", network.as_str())
+}
+
 /// The protected setting that turns the exchange in light mode on.
 pub const SETTING: &str = "exchange_light_mode";
 
@@ -35,7 +41,9 @@ pub fn setting_on(settings: &HashMap<String, String>) -> bool {
 /// wallet (`light_wallet_rescanned.<profile id>`), the node must be synced by
 /// the shared rule, and the node's wallets must have read up to its tip: a
 /// wallet behind it (its first reread, or a later one) does not yet hold
-/// what the chain holds, and an absence read from it would mean nothing.
+/// what the chain holds, and an absence read from it would mean nothing. A
+/// node rereading for a trade is not ready until it is back at the tip it
+/// had when the step asked ([`reread_tip_key`]).
 pub async fn ready(
     node: &dyn NodeRpc,
     settings: &HashMap<String, String>,
@@ -46,12 +54,7 @@ pub async fn ready(
     if !node.light_wallet() {
         return None;
     }
-    let rescanned = settings
-        .get(&crate::noncustodial::spv_wallet::light_rescanned_key(
-            profile_id,
-        ))
-        .is_some_and(|v| v == "1");
-    if !rescanned {
+    if !crate::noncustodial::spv_wallet::light_rescanned(settings, profile_id) {
         return Some(NEEDS_LIGHT_FIRST_SYNC);
     }
     let Ok(info) = node.get_blockchain_info().await else {
@@ -59,6 +62,16 @@ pub async fn ready(
     };
     if !info.is_current(network.as_str(), now) {
         return Some(NEEDS_LIGHT_NODE_SYNCED);
+    }
+    // A reread resets the SPV node's own chain to the reread's height, so its
+    // blocks, headers and wallets agree with each other all along: only the
+    // tip it had when the step asked tells when it is back.
+    let asked_at_tip = settings
+        .get(&reread_tip_key(network))
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(0);
+    if info.blocks < asked_at_tip {
+        return Some(NEEDS_LIGHT_WALLET_BEHIND);
     }
     match node.light_wallet_height().await {
         Ok(h) if h >= info.blocks => None,
@@ -97,6 +110,7 @@ pub fn reread_height(tip: i64, t0: u64, now: u64) -> u32 {
     let blocks = now.saturating_sub(t0).div_ceil(600);
     let back = blocks.saturating_mul(2).saturating_add(12);
     let h = (tip.max(0) as u64).saturating_sub(back);
+    // A height past u32 is past any chain hsd serves; hsd takes a u32.
     u32::try_from(h).unwrap_or(u32::MAX)
 }
 
@@ -110,12 +124,15 @@ pub struct Prepared {
 }
 
 /// Before a light-mode step (R4): the lock address of every open trade with
-/// terms is in the light wallet. One that is not recorded as watched, or
-/// that had to be added again, was not followed for some time, and a block
-/// of that time may hold its lock or its spend: the node rereads the chain
-/// from below the trade start, once per trade. Terms are kept only once
-/// their address is watched (R3), so this happens only after a switch to
-/// light mode in mid-trade or a light wallet made again.
+/// terms is in the light wallet. Terms are kept only once their address is
+/// watched (R3), so a trade with no record of its watch, or whose address had
+/// to be added again, was not followed for some time (a switch to light mode
+/// in mid-trade, a light wallet made again), and a block of that time may
+/// hold its lock or its spend: the node rereads the chain from below the
+/// trade start, once per trade. Several such trades share one reread, from
+/// the lowest of their heights. A trade is recorded as watched only once the
+/// reread it needed was taken, so a refused one is asked for on the next
+/// step; one trade's failure does not stop the others.
 pub async fn prepare_step(
     conn: &rusqlite::Connection,
     profile_id: &str,
@@ -125,6 +142,7 @@ pub async fn prepare_step(
 ) -> Result<Prepared, AppError> {
     use crate::exchange_io::store;
     let mut out = Prepared::default();
+    let mut late: Vec<(String, u64)> = Vec::new();
     for t in store::trades(conn, profile_id)? {
         if t.finished || t.network != network.as_str() {
             continue;
@@ -141,31 +159,70 @@ pub async fn prepare_step(
                 continue;
             }
         };
-        store::mark_light_watched(conn, profile_id, &t.trade_id, now)?;
-        let late = watch == Watch::Added || marks.watched_at.is_none();
-        if !late || marks.reread_at.is_some() {
+        if (watch == Watch::Added || marks.watched_at.is_none()) && marks.reread_at.is_none() {
+            late.push((t.trade_id.clone(), terms.start));
             continue;
         }
-        let tip = node.get_blockchain_info().await?.blocks;
-        node.light_reread(reread_height(tip, terms.start, now))
-            .await?;
-        store::mark_light_reread(conn, profile_id, &t.trade_id, now)?;
-        out.reread = true;
+        store::mark_light_watched(conn, profile_id, &t.trade_id, now)?;
     }
+    if late.is_empty() {
+        return Ok(out);
+    }
+    let asked = match node.get_blockchain_info().await {
+        Ok(info) => {
+            let from = late
+                .iter()
+                .map(|(_, t0)| reread_height(info.blocks, *t0, now))
+                .min()
+                .unwrap_or(0);
+            node.light_reread(from).await.map(|()| info.blocks)
+        }
+        Err(e) => Err(e),
+    };
+    let tip = match asked {
+        Ok(tip) => tip,
+        Err(e) => {
+            out.errors
+                .push(format!("light mode: the reread was not asked: {e}"));
+            return Ok(out);
+        }
+    };
+    let key = reread_tip_key(network);
+    let before = crate::db::queries::get_settings(conn)?
+        .get(&key)
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(0);
+    crate::db::queries::set_setting(conn, &key, &tip.max(before).to_string())?;
+    for (id, _) in &late {
+        store::mark_light_reread(conn, profile_id, id, now)?;
+        store::mark_light_watched(conn, profile_id, id, now)?;
+    }
+    out.reread = true;
     Ok(out)
 }
 
-/// Why this party's Commit is refused in light mode, or `None` (R5). A
+/// Whether a step may count the HNS lock as confirmed for `h` (R7): a Buyer
+/// in light mode reveals on its node's word only with the explorer's
+/// agreement, which this version does not have, so its lock reads as
+/// unconfirmed. It then waits, and refunds as any trade whose lock was never
+/// confirmed. A Buyer whose claim is already out (on a full node before a
+/// switch) keeps claiming: the secret is public. Anyone else, and any full
+/// node, counts the lock as the node shows it.
+pub fn lock_may_count(
+    node: &dyn NodeRpc,
+    h: &crate::noncustodial::exchange::engine::Holdings,
+) -> bool {
+    !(node.light_wallet() && h.role == Role::Buyer && h.sent.hns_claim_at.is_none())
+}
+
+/// Why this party's Commit, or a take or an offer that would make it this
+/// party, is refused in light mode, or `None` (R5). A
 /// Seller commits as on a full node. A Buyer reveals the secret on the word
 /// of its node, and in light mode that word needs the explorer's agreement
 /// (R7), which this version does not have yet: its Commit is refused, so no
 /// BTC is locked for a trade that could not be finished. A full node is
 /// asked nothing.
-pub async fn ready_to_commit(
-    node: &dyn NodeRpc,
-    role: Role,
-    _terms: &Terms,
-) -> Option<&'static str> {
+pub fn ready_to_commit(node: &dyn NodeRpc, role: Role) -> Option<&'static str> {
     if !node.light_wallet() {
         return None;
     }

@@ -139,11 +139,17 @@ async fn a_full_node_is_asked_nothing_by_the_light_rule() {
 
 #[test]
 fn every_light_refusal_has_its_own_sentence() {
+    use crate::exchange_io::env::{NEEDS_LIGHT_BUYER_EXPLORER, NEEDS_NODE, NEEDS_SENDING_NODE};
     let all = [
         NEEDS_LIGHT_SETTING,
         NEEDS_LIGHT_FIRST_SYNC,
         NEEDS_LIGHT_WALLET_BEHIND,
         NEEDS_LIGHT_NODE_SYNCED,
+        NEEDS_LIGHT_BUYER_EXPLORER,
+        NEEDS_RECOVERY_PHRASE,
+        NEEDS_NODE,
+        NEEDS_LOCAL_NODE,
+        NEEDS_SENDING_NODE,
     ];
     for (i, a) in all.iter().enumerate() {
         for b in &all[i + 1..] {
@@ -593,21 +599,14 @@ async fn a_send_of_unknown_fate_is_not_an_error() {
 
 #[tokio::test]
 async fn a_buyer_in_light_mode_does_not_commit_until_the_explorer_can_agree() {
-    let f = fx::trade();
     let light_node = MockNodeRpc::new().with_light_wallet(LightWalletMock::watching(&[]));
     assert_eq!(
-        light::ready_to_commit(&light_node, Role::Buyer, &f.terms).await,
+        light::ready_to_commit(&light_node, Role::Buyer),
         Some(crate::exchange_io::env::NEEDS_LIGHT_BUYER_EXPLORER)
     );
-    assert_eq!(
-        light::ready_to_commit(&light_node, Role::Seller, &f.terms).await,
-        None
-    );
+    assert_eq!(light::ready_to_commit(&light_node, Role::Seller), None);
     let full = MockNodeRpc::new();
-    assert_eq!(
-        light::ready_to_commit(&full, Role::Buyer, &f.terms).await,
-        None
-    );
+    assert_eq!(light::ready_to_commit(&full, Role::Buyer), None);
     assert!(full.calls().is_empty());
 }
 
@@ -626,4 +625,260 @@ async fn a_lock_address_watched_without_a_record_is_reread_for() {
         .with_blockchain_info(tip_at(500));
     tick_with(&c, &node, vec![], terms.start + 600).await;
     assert_eq!(wallet.rereads(), vec![500 - (2 + 12)]);
+}
+
+// ------------------------------------------------------------ security review
+
+/// A Buyer that committed on a full node and then switched to light mode:
+/// the background step must not reveal on the SPV node's word alone. Its
+/// lock reads as unconfirmed, so it waits, and refunds BTC as any trade
+/// whose lock was never confirmed.
+#[tokio::test]
+async fn a_buyer_in_light_mode_never_reveals_on_the_spv_nodes_word() {
+    let f = fx::trade();
+    let s = HashMap::new();
+    let p = fx::policy();
+    let mut h = f.buyer();
+    let node = chain(true, &[(&f.hns_funding, 50)]).with_send_raw_transaction("00".repeat(32));
+    let io = HnsIo {
+        node: &node,
+        settings: &s,
+        network: fx::NET,
+    };
+    let rep = runner::run_step(Some(&io), &blind(fx::START), &mut h, fx::START + 60, &p).await;
+    assert!(sends(&node).is_empty(), "revealed on the SPV node's word");
+    assert_eq!(h.sent.hns_claim_at, None);
+    assert!(
+        matches!(
+            rep.step.status,
+            crate::noncustodial::exchange::engine::Status::AwaitingHnsLock {
+                confirmations: 0,
+                ..
+            }
+        ),
+        "{:?}",
+        rep.step.status
+    );
+    // The same chain on a full node reveals.
+    let full = chain(false, &[(&f.hns_funding, 50)])
+        .with_raw_transaction_not_found()
+        .with_send_raw_transaction("00".repeat(32));
+    let io = HnsIo {
+        node: &full,
+        settings: &s,
+        network: fx::NET,
+    };
+    let mut h = f.buyer();
+    runner::run_step(Some(&io), &blind(fx::START), &mut h, fx::START + 60, &p).await;
+    assert_eq!(h.sent.hns_claim_at, Some(fx::START + 60));
+}
+
+/// A reread that the node refuses leaves the trade unrecorded as watched, so
+/// the next step asks again; one trade's failure does not stop the others.
+#[tokio::test(start_paused = true)]
+async fn a_reread_the_node_refused_is_asked_again() {
+    let c = hx::conn();
+    hx::account(&c, &fx::seller_master());
+    let t = agreed_trade(&c);
+    let terms = t.terms.clone().unwrap();
+    let wallet = LightWalletMock::watching(&[]);
+    // No tip: the reread cannot be placed.
+    let silent = MockNodeRpc::new().with_light_wallet(wallet.clone());
+    tick_with(&c, &silent, vec![], terms.start + 600).await;
+    assert!(wallet.rereads().is_empty());
+    assert_eq!(
+        store::light_marks(&c, P, &t.trade_id).unwrap(),
+        store::LightMarks::default()
+    );
+    let node = MockNodeRpc::new()
+        .with_light_wallet(wallet.clone())
+        .with_blockchain_info(tip_at(500));
+    tick_with(&c, &node, vec![], terms.start + 600).await;
+    assert_eq!(wallet.rereads().len(), 1);
+    let marks = store::light_marks(&c, P, &t.trade_id).unwrap();
+    assert!(marks.watched_at.is_some() && marks.reread_at.is_some());
+}
+
+// ------------------------------------------------------------ review of step 2
+
+/// During a reread the SPV node's own chain is reset to the reread's height
+/// (`wallet/nodeclient.js` `rescan`, `blockchain/chain.js` `reset`): its
+/// blocks, its headers and its wallets' height agree and its progress stays
+/// high. Light mode is not ready until the node is back at the tip it had
+/// when the step asked for the reread.
+#[tokio::test(start_paused = true)]
+async fn light_mode_is_not_ready_until_the_node_is_back_from_a_reread() {
+    let c = hx::conn();
+    hx::account(&c, &fx::seller_master());
+    let t = agreed_trade(&c);
+    let wallet = LightWalletMock::watching(&[]);
+    *wallet.height.lock().unwrap() = Some(500);
+    let node = MockNodeRpc::new()
+        .with_light_wallet(wallet.clone())
+        .with_blockchain_info(tip_at(500));
+    tick_with(&c, &node, vec![], t.terms.as_ref().unwrap().start + 600).await;
+    assert_eq!(wallet.rereads().len(), 1);
+    let mut s = crate::db::queries::get_settings(&c).unwrap();
+    s.extend(switched_on());
+    // Rolled back to the reread's height: node, headers and wallets agree.
+    let rolled_back = light_node(Some(486), info(486, 1.0));
+    assert_eq!(
+        light::ready(&rolled_back, &s, PROFILE, Network::Regtest, 1_000).await,
+        Some(NEEDS_LIGHT_WALLET_BEHIND)
+    );
+    let back = light_node(Some(500), info(500, 1.0));
+    assert_eq!(
+        light::ready(&back, &s, PROFILE, Network::Regtest, 1_000).await,
+        None
+    );
+}
+
+/// Several trades added late in one step: one reread, from the lowest of
+/// their heights, recorded on each.
+#[tokio::test(start_paused = true)]
+async fn several_late_trades_share_one_reread() {
+    let c = hx::conn();
+    hx::account(&c, &fx::seller_master());
+    let a = agreed_trade(&c);
+    let mut b = a.clone();
+    b.trade_id = hx::trade_id(0x77);
+    let mut bt = b.terms.clone().unwrap();
+    bt.start -= 3_600;
+    b.terms = Some(bt);
+    hx::store_trade(&c, &b);
+    let wallet = LightWalletMock::watching(&[]);
+    let node = MockNodeRpc::new()
+        .with_light_wallet(wallet.clone())
+        .with_blockchain_info(tip_at(500));
+    let now = a.terms.as_ref().unwrap().start + 600;
+    tick_with(&c, &node, vec![], now).await;
+    // b started an hour earlier: 2 × 7 + 12 below the tip.
+    assert_eq!(wallet.rereads(), vec![500 - (2 * 7 + 12)]);
+    for id in [&a.trade_id, &b.trade_id] {
+        assert_eq!(store::light_marks(&c, P, id).unwrap().reread_at, Some(now));
+    }
+}
+
+/// A light-mode Buyer's trade cannot be finished in this version: a maker in
+/// light mode declines a take that makes it the Buyer.
+#[tokio::test(start_paused = true)]
+async fn a_maker_in_light_mode_declines_a_take_that_makes_it_the_buyer() {
+    let o = hx::offer(Side::Buy);
+    let c = hx::conn();
+    hx::account(&c, &fx::buyer_master());
+    store::insert_offer(&c, P, &o, fx::START).unwrap();
+    let s = crate::noncustodial::exchange::keys::trade_keys(&fx::seller_master(), fx::NET, 0, 0)
+        .unwrap();
+    let take = hx::envelope(
+        &relay_msg::new_relay_key(),
+        &relay_msg::relay_pubkey_hex(&o.relay_key),
+        &o.id,
+        &hx::trade_id(0x31),
+        Body::Take(TakeRequest {
+            hns_amount: 2_000 * HNS,
+            hns_pubkey: hex::encode(s.hns_pubkey),
+            btc_pubkey: hex::encode(s.btc_pubkey),
+            hash: None,
+            start: fx::START,
+        }),
+    );
+    let wallet = LightWalletMock::watching(&[]);
+    let node = MockNodeRpc::new().with_light_wallet(wallet.clone());
+    let point = tick_with(&c, &node, vec![take], fx::START + 10).await;
+    assert!(store::trade(&c, P, &hx::trade_id(0x31)).unwrap().is_none());
+    match &point.sent_bodies()[..] {
+        [Body::Decline { reason }] => assert!(reason.contains("light mode"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(wallet.watched().is_empty());
+}
+
+#[test]
+fn a_light_mode_refusal_replaces_an_available_exchange_only() {
+    use crate::commands::exchange::with_light_readiness;
+    let o = |available: bool, refusal: Option<&str>| crate::commands::exchange::ExchangeOverview {
+        network: "regtest".into(),
+        available,
+        refusal: refusal.map(str::to_owned),
+        enabled: true,
+        relay_url: String::new(),
+        watchtower_url: None,
+        btc_sources: vec![],
+        btc_network: "regtest".into(),
+        bitcoind_auth_set: false,
+        nostr_relays: vec![],
+        default_nostr_relays: vec![],
+        meeting_point: "none".into(),
+        trade_min_sats: 1,
+        trade_max_sats: 2,
+    };
+    let r = with_light_readiness(o(true, None), Some(NEEDS_LIGHT_NODE_SYNCED));
+    assert!(!r.available);
+    assert_eq!(r.refusal.as_deref(), Some(NEEDS_LIGHT_NODE_SYNCED));
+    // The node rule's own refusal stays the one shown.
+    let r = with_light_readiness(
+        o(false, Some(NEEDS_LIGHT_SETTING)),
+        Some(NEEDS_LIGHT_NODE_SYNCED),
+    );
+    assert_eq!(r.refusal.as_deref(), Some(NEEDS_LIGHT_SETTING));
+    assert!(with_light_readiness(o(true, None), None).available);
+}
+
+/// The sync step's node: the node rule, then light mode's readiness; a node
+/// that fails either is not used, and in light mode the meeting point waits
+/// too, so no terms are kept without a watched lock.
+#[tokio::test]
+async fn the_step_runs_without_a_light_node_that_is_not_ready() {
+    use crate::exchange_io::env::step_node;
+    let off = light_node(Some(100), info(100, 1.0));
+    assert_eq!(
+        step_node(
+            "mnemonic_hot",
+            &off,
+            &HashMap::new(),
+            PROFILE,
+            Network::Regtest,
+            1_000
+        )
+        .await
+        .err(),
+        Some(NEEDS_LIGHT_SETTING)
+    );
+    assert!(off.calls().is_empty());
+    let behind = light_node(Some(40), info(100, 1.0));
+    assert_eq!(
+        step_node(
+            "mnemonic_hot",
+            &behind,
+            &switched_on(),
+            PROFILE,
+            Network::Regtest,
+            1_000
+        )
+        .await
+        .err(),
+        Some(NEEDS_LIGHT_WALLET_BEHIND)
+    );
+    let ready = light_node(Some(100), info(100, 1.0));
+    assert!(step_node(
+        "mnemonic_hot",
+        &ready,
+        &switched_on(),
+        PROFILE,
+        Network::Regtest,
+        1_000
+    )
+    .await
+    .is_ok());
+    let full = MockNodeRpc::new();
+    assert!(step_node(
+        "mnemonic_hot",
+        &full,
+        &HashMap::new(),
+        PROFILE,
+        Network::Regtest,
+        1_000
+    )
+    .await
+    .is_ok());
 }
