@@ -22,9 +22,11 @@ use crate::commands::settings::{
 };
 use crate::db;
 use crate::error::AppError;
+#[cfg(unix)]
+use crate::protected_settings::program_file_problem;
 use crate::protected_settings::{
-    program_file_problem, refuse_network_path, validate_hsd_path, validate_hsd_prefix,
-    validate_value, SettingChange, CONFIRM_TITLE,
+    refuse_network_path, validate_hsd_path, validate_hsd_prefix, validate_value, SettingChange,
+    CONFIRM_TITLE,
 };
 use crate::AppState;
 

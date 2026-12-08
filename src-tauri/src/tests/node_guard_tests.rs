@@ -106,6 +106,8 @@ async fn the_watchdog_restarts_nothing_without_an_own_node() {
 
 /// Quitting with background sync on is never blocked by a child map a
 /// panicked thread poisoned: the handles are dropped all the same.
+// Unix: the test looks at the left process with `kill(pid, 0)`.
+#[cfg(unix)]
 #[test]
 fn quitting_with_background_sync_clears_a_poisoned_child_map() {
     let app = app_with(migrated());

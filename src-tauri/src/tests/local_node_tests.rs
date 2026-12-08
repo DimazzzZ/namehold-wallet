@@ -26,6 +26,108 @@ fn an_exited_process_has_no_start_time() {
     assert_eq!(process_start_time(pid), None);
 }
 
+/// Windows: the process handling the own-node record rests on. These run on
+/// Windows only (nothing else compiles them).
+#[cfg(windows)]
+mod on_windows {
+    use crate::commands::local_node::{
+        kill_hard, own_node_pid, own_node_supported, process_start_time, terminate, write_pid_file,
+    };
+    use std::process::{Child, Command, Stdio};
+
+    /// A process that stays for half a minute unless ended.
+    fn sleeper() -> Child {
+        Command::new("ping")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("ping is part of Windows")
+    }
+
+    fn dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("namehold_win_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_live_process_has_one_start_time_and_another_process_another() {
+        let me = std::process::id();
+        let mine = process_start_time(me).expect("this process has a start time");
+        assert_eq!(process_start_time(me), Some(mine));
+        assert_ne!(mine, 0);
+        let mut other = sleeper();
+        let theirs = process_start_time(other.id()).expect("a running child has one");
+        // Started later, in 100 ns steps since 1601.
+        assert!(theirs > mine, "{theirs} <= {mine}");
+        other.kill().unwrap();
+        other.wait().unwrap();
+        assert!(own_node_supported());
+    }
+
+    /// The id of a process that has exited stays valid while its handle is
+    /// held, as the app holds its child's: it must still read as gone.
+    #[test]
+    fn a_process_that_exited_has_no_start_time_while_its_handle_is_held() {
+        let mut child = Command::new("cmd").args(["/C", "exit 3"]).spawn().unwrap();
+        let pid = child.id();
+        assert_eq!(child.wait().unwrap().code(), Some(3));
+        // `child` is alive as a value: its handle is open.
+        assert_eq!(process_start_time(pid), None);
+        drop(child);
+        assert_eq!(process_start_time(pid), None);
+    }
+
+    #[test]
+    fn an_id_no_process_has_names_nothing() {
+        assert_eq!(process_start_time(0), None);
+        assert_eq!(process_start_time(u32::MAX - 3), None);
+    }
+
+    /// The record names the node while it runs and nothing once it is ended,
+    /// by either of the two ways the app ends a node an earlier session left.
+    #[test]
+    fn the_own_node_record_follows_the_process_through_its_end() {
+        for (tag, end) in [
+            ("term", terminate as fn(u32)),
+            ("kill", kill_hard as fn(u32)),
+        ] {
+            let dir = dir(tag);
+            let mut node = sleeper();
+            let pid = node.id();
+            write_pid_file(&dir, pid).unwrap();
+            assert_eq!(own_node_pid(&dir), Some(pid), "{tag}");
+            end(pid);
+            // Ended from outside: it is gone well before its half minute.
+            let status = node.wait().unwrap();
+            assert_eq!(status.code(), Some(1), "{tag}: the code it was ended with");
+            assert_eq!(own_node_pid(&dir), None, "{tag}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// Another process that happens to get a recorded id later is not the node:
+    /// its start time differs.
+    #[test]
+    fn a_record_with_another_start_time_names_nothing() {
+        let dir = dir("stale");
+        let mut node = sleeper();
+        let pid = node.id();
+        let start = process_start_time(pid).unwrap();
+        std::fs::write(
+            dir.join(crate::commands::local_node::PID_FILE),
+            format!("{pid} {}\n", start - 1),
+        )
+        .unwrap();
+        assert_eq!(own_node_pid(&dir), None);
+        node.kill().unwrap();
+        node.wait().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 fn data_dir(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("namehold_hsd_pid_{tag}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -172,7 +274,7 @@ fn the_default_data_dir_is_in_the_home_that_the_system_names() {
 
 /// Namehold runs a node of its own only where it can read a process's start
 /// time, which is how it tells its node from a stranger on the same port.
-/// These tests run on macOS and Linux, where it can.
+/// It can on macOS, Linux and Windows.
 #[test]
 fn a_node_can_be_run_where_a_process_start_time_can_be_read() {
     use crate::commands::local_node::own_node_supported;
@@ -182,6 +284,6 @@ fn a_node_can_be_run_where_a_process_start_time_can_be_read() {
     );
     assert_eq!(
         own_node_supported(),
-        cfg!(any(target_os = "macos", target_os = "linux"))
+        cfg!(any(target_os = "macos", target_os = "linux", windows))
     );
 }
