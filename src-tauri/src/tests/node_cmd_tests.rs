@@ -40,17 +40,30 @@ fn test_pick_hsd_path_no_match() {
     assert_eq!(result, None);
 }
 
+/// Two paths that exist on any system: this test program and the temp folder.
+fn two_existing_paths() -> (String, String) {
+    (
+        std::env::current_exe()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned(),
+        std::env::temp_dir().to_string_lossy().into_owned(),
+    )
+}
+
 #[test]
 fn test_pick_hsd_path_matches_existing_candidate() {
-    // /bin/sh exists on all unix systems
-    let result = node::pick_hsd_path(None, &["/nonexistent".to_string(), "/bin/sh".to_string()]);
-    assert_eq!(result, Some("/bin/sh".to_string()));
+    let (exists, _) = two_existing_paths();
+    let result = node::pick_hsd_path(None, &["/nonexistent".to_string(), exists.clone()]);
+    assert_eq!(result, Some(exists));
 }
 
 #[test]
 fn test_pick_hsd_path_first_match_wins() {
-    let result = node::pick_hsd_path(None, &["/bin/sh".to_string(), "/bin/ls".to_string()]);
-    assert_eq!(result, Some("/bin/sh".to_string()));
+    let (first, second) = two_existing_paths();
+    assert_ne!(first, second);
+    let result = node::pick_hsd_path(None, &[first.clone(), second]);
+    assert_eq!(result, Some(first));
 }
 
 // --- chain_paths_for_network tests ---
