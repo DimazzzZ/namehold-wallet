@@ -140,3 +140,45 @@ fn exited_node_is_restarted_at_most_three_times_in_thirty_minutes() {
     );
     assert!(exit_restart_due(true, &old, now), "the window has passed");
 }
+
+/// hsd's data directory defaults to `.hsd` in the user's home. `HOME` names
+/// it on macOS and Linux; Windows sets `USERPROFILE` instead, and without it
+/// the directory was `./.hsd`, wherever the app was started from. An empty
+/// variable is not a home.
+#[test]
+fn the_default_data_dir_is_in_the_home_that_the_system_names() {
+    use crate::commands::local_node::default_base;
+    use std::path::Path;
+    let home = |h: &str| Path::new(h).join(".hsd").to_string_lossy().into_owned();
+    assert_eq!(default_base(Some("/home/u".into()), None), "/home/u/.hsd");
+    assert_eq!(
+        default_base(None, Some(r"C:\Users\u".into())),
+        home(r"C:\Users\u")
+    );
+    assert_eq!(
+        default_base(Some("  ".into()), Some(r"C:\Users\u".into())),
+        home(r"C:\Users\u")
+    );
+    // `HOME` wins where both are set (Git Bash and the like on Windows).
+    assert_eq!(
+        default_base(Some("/home/u".into()), Some(r"C:\Users\u".into())),
+        "/home/u/.hsd"
+    );
+    assert_eq!(default_base(None, None), home("."));
+}
+
+/// Namehold runs a node of its own only where it can read a process's start
+/// time, which is how it tells its node from a stranger on the same port.
+/// These tests run on macOS and Linux, where it can.
+#[test]
+fn a_node_can_be_run_where_a_process_start_time_can_be_read() {
+    use crate::commands::local_node::own_node_supported;
+    assert_eq!(
+        own_node_supported(),
+        process_start_time(std::process::id()).is_some()
+    );
+    assert_eq!(
+        own_node_supported(),
+        cfg!(any(target_os = "macos", target_os = "linux"))
+    );
+}

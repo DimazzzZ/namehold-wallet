@@ -61,6 +61,69 @@ beforeEach(() => {
   loadSettings({ onboarding_complete: "false" });
 });
 
+/** The default routing of `beforeEach`, with `node_status` answering `status`. */
+function withNodeStatus(status: Record<string, unknown>) {
+  const base = invokeMock.getMockImplementation()!;
+  invokeMock.mockImplementation((cmd: string, ...rest: unknown[]) =>
+    cmd === "node_status" ? Promise.resolve(status) : base(cmd, ...rest),
+  );
+}
+
+describe("Onboarding — what this computer can run", () => {
+  it("says hsd is missing on both choices that run it, and still lets them be chosen", async () => {
+    withNodeStatus({ binary_found: false, own_node_supported: true });
+    render(<Onboarding />, { wrapper: wrapper() });
+    const note = "hsd is not installed on this computer";
+    await waitFor(() => expect(screen.getByTestId("select-local-button")).toHaveTextContent(note));
+    expect(screen.getByTestId("select-spv-button")).toHaveTextContent(note);
+    expect(screen.getByTestId("select-spv-button")).toHaveTextContent("npm i -g hsd");
+    expect(screen.getByTestId("select-spv-button")).toBeEnabled();
+    // Without hsd nothing is a quick start, and nothing here is the default.
+    expect(screen.getByTestId("select-spv-button")).not.toHaveTextContent("quick start");
+    expect(screen.getByTestId("select-local-button")).not.toHaveTextContent("(default)");
+  });
+
+  it("says nothing about hsd when it is installed", async () => {
+    withNodeStatus({ binary_found: true, own_node_supported: true });
+    render(<Onboarding />, { wrapper: wrapper() });
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("node_status", undefined));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByTestId("select-spv-button")).toHaveTextContent("quick start");
+    expect(screen.getByTestId("select-local-button")).toHaveTextContent("(default)");
+    expect(screen.queryByText(/hsd is not installed/)).toBeNull();
+    expect(screen.queryByTestId("own-node-unsupported")).toBeNull();
+  });
+
+  it("where Namehold cannot run a node, the two node choices are off and say why", async () => {
+    withNodeStatus({ binary_found: false, own_node_supported: false });
+    render(<Onboarding />, { wrapper: wrapper() });
+    expect(await screen.findByTestId("own-node-unsupported")).toHaveTextContent(
+      "Namehold cannot run a node on this system yet",
+    );
+    expect(screen.getByTestId("select-local-button")).toBeDisabled();
+    expect(screen.getByTestId("select-spv-button")).toBeDisabled();
+    // The reason given is the system, not a missing install.
+    expect(screen.queryByText(/hsd is not installed/)).toBeNull();
+    fireEvent.click(screen.getByTestId("select-spv-button"));
+    expect(invokeMock).not.toHaveBeenCalledWith("update_protected_settings", expect.anything());
+  });
+
+  it("offers to go on without a node, read-only", async () => {
+    withNodeStatus({ binary_found: false, own_node_supported: false });
+    render(<Onboarding />, { wrapper: wrapper() });
+    const readOnly = screen.getByTestId("select-explorer-button");
+    expect(readOnly).toHaveTextContent("Continue without a node");
+    expect(screen.getByTestId("explorer-note")).toHaveTextContent("cannot send");
+    fireEvent.click(readOnly);
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("update_protected_settings", {
+        changes: [{ key: "chain_source", value: "explorer" }],
+      }),
+    );
+    await waitFor(() => expect(screen.getByText(/Welcome to Namehold/i)).toBeInTheDocument());
+  });
+});
+
 describe("Onboarding — Connection choice", () => {
   it("renders the connection choice step first", async () => {
     render(<Onboarding />, { wrapper: wrapper() });

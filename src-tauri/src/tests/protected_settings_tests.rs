@@ -1125,6 +1125,8 @@ async fn node_status_runs_the_program_the_user_confirmed() {
     let status = node_status_of(&app).await;
     assert_eq!(status["binary"], program.to_str().unwrap());
     assert_eq!(status["binary_found"], true);
+    // The first-run screen reads this to decide whether to offer a node.
+    assert_eq!(status["own_node_supported"], true);
     assert_eq!(status["version"], "8.0.0");
     assert_eq!(
         std::fs::read_to_string(&marker).unwrap().trim(),

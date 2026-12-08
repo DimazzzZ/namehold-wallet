@@ -4,6 +4,7 @@ import { AddWalletForm } from "./AddWalletForm";
 import { useState } from "react";
 import { Button } from "./ui/Button";
 import { useNodeConnectionCheck } from "../hooks/useNodeConnectionCheck";
+import { useNodeStatus } from "../queries/node";
 import { fromConnectionMode } from "../lib/connectionMode";
 import { boolToSetting } from "../lib/settingsBool";
 import { AllowRemoteBroadcastToggle } from "./ui/AllowRemoteBroadcastToggle";
@@ -60,9 +61,15 @@ export function Onboarding() {
 
 /**
  * First-run connection choice: "How do you want to connect?"
- * Three options: Local full node (default), Remote node, or light mode (SPV).
+ * Three options: Local full node (default), Remote node, or light mode (SPV),
+ * and below them a way on without any node (read-only).
  * Persists chain_source and node_mode (and the node URL, API key and
  * remote-send choice for a remote node), then advances to wallet creation.
+ *
+ * A local full node and light mode both run hsd on this computer, which the
+ * user installs. The screen says so when hsd is not found, and where Namehold
+ * cannot run a node at all (Windows, for now) it turns both choices off
+ * rather than let the user pick one that cannot work.
  */
 function ConnectionChoice({
   network,
@@ -79,6 +86,17 @@ function ConnectionChoice({
   const [allowRemoteBroadcast, setAllowRemoteBroadcast] = useState(false);
   const probe = useNodeConnectionCheck();
   const [saveError, setSaveError] = useState<string | null>(null);
+  // Known only once the backend answers: until then nothing is claimed.
+  const { data: node } = useNodeStatus();
+  const ownNodeUnsupported = node?.own_node_supported === false;
+  const hsdMissing = !ownNodeUnsupported && node?.binary_found === false;
+  const hsdNote = hsdMissing ? (
+    <p className="text-xs text-amber-800 mt-2">
+      hsd is not installed on this computer. This choice runs hsd, which you install yourself (
+      <code>npm i -g hsd</code>). Until it is there, the wallet only reads, from the explorer, and
+      cannot send.
+    </p>
+  ) : null;
 
   // The connection settings are protected (lib/protectedSettings.ts): a
   // change is saved only once the user confirms it in the secure window. A
@@ -96,6 +114,8 @@ function ConnectionChoice({
   const selectLocal = () => save(fromConnectionMode("local_full"));
 
   const selectSpv = () => save(fromConnectionMode("local_spv"));
+
+  const selectExplorer = () => save(fromConnectionMode("explorer"));
 
   const selectRemote = async () => {
     // The Continue button is disabled until a probe succeeds; this guard only
@@ -147,20 +167,36 @@ function ConnectionChoice({
           </div>
         )}
 
+        {ownNodeUnsupported && (
+          <div
+            className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded p-3 mb-4"
+            data-testid="own-node-unsupported"
+          >
+            Namehold cannot run a node on this system yet, so a local full node and light mode are
+            not available here. Connect to a node that runs somewhere else, or continue without a
+            node.
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {/* Local full node */}
           <button
             onClick={selectLocal}
-            className="border-2 border-gray-300 rounded-lg p-4 text-left hover:border-blue-500 hover:bg-blue-50 transition"
+            disabled={ownNodeUnsupported}
+            className="border-2 border-gray-300 rounded-lg p-4 text-left hover:border-blue-500 hover:bg-blue-50 transition disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-gray-300 disabled:hover:bg-transparent"
             data-testid="select-local-button"
           >
             <h3 className="font-bold text-gray-900">
-              Local Full Node <span className="font-normal text-gray-500">(default)</span>
+              Local Full Node{" "}
+              {!ownNodeUnsupported && !hsdMissing && (
+                <span className="font-normal text-gray-500">(default)</span>
+              )}
             </h3>
             <p className="text-xs text-gray-600 mt-2">
               Start hsd on this device. About 125 GB on disk and a day or more to sync; needs a
               steady connection. Best privacy.
             </p>
+            {hsdNote}
           </button>
 
           {/* Remote node */}
@@ -202,18 +238,39 @@ function ConnectionChoice({
           {/* SPV */}
           <button
             onClick={selectSpv}
-            className="border-2 border-gray-300 rounded-lg p-4 text-left hover:border-blue-500 hover:bg-blue-50 transition"
+            disabled={ownNodeUnsupported}
+            className="border-2 border-gray-300 rounded-lg p-4 text-left hover:border-blue-500 hover:bg-blue-50 transition disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-gray-300 disabled:hover:bg-transparent"
             data-testid="select-spv-button"
           >
             <h3 className="font-bold text-gray-900">
-              Light mode <span className="font-normal text-blue-600">(new, quick start)</span>
+              Light mode{" "}
+              {!ownNodeUnsupported && !hsdMissing && (
+                <span className="font-normal text-blue-600">(new, quick start)</span>
+              )}
             </h3>
             <p className="text-xs text-gray-600 mt-2">
               A small SPV node on this device: about 150 MB and an hour or two to sync, then sends
               like a full node. Name details trail the chain by a few hours, and the node&apos;s
               peers can tell which addresses are yours.
             </p>
+            {hsdNote}
           </button>
+        </div>
+
+        {/* No node at all: what works on any system, straight away. */}
+        <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={selectExplorer}
+            data-testid="select-explorer-button"
+          >
+            Continue without a node
+          </Button>
+          <span data-testid="explorer-note">
+            Read-only: balances and names are read from a public explorer, and the wallet cannot
+            send. You can connect a node later in Settings.
+          </span>
         </div>
       </div>
     </div>

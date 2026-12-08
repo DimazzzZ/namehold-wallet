@@ -202,8 +202,34 @@ pub(crate) fn configured_base(settings: &std::collections::HashMap<String, Strin
     if !configured.is_empty() {
         return configured.to_string();
     }
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
-    format!("{home}/.hsd")
+    default_base(
+        std::env::var("HOME").ok(),
+        std::env::var("USERPROFILE").ok(),
+    )
+}
+
+/// hsd's default data directory, `.hsd` in the user's home: `home` (the `HOME`
+/// variable) where it is set, else `user_profile` (`USERPROFILE`, which is
+/// what Windows sets). With `HOME` alone the directory was `./.hsd` on
+/// Windows: wherever the app happened to be started from.
+pub(crate) fn default_base(home: Option<String>, user_profile: Option<String>) -> String {
+    let set = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
+    let home = set(home)
+        .or_else(|| set(user_profile))
+        .unwrap_or_else(|| ".".to_string());
+    std::path::Path::new(&home)
+        .join(".hsd")
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Whether Namehold can start and manage a node on this system. It has to
+/// tell its own node from whatever else holds the port, and does so by the
+/// process's start time ([`process_start_time`]), which it can read on macOS
+/// and Linux only. Elsewhere it starts no node of its own: the connection
+/// screens say so instead of offering one.
+pub(crate) fn own_node_supported() -> bool {
+    process_start_time(std::process::id()).is_some()
 }
 
 /// The pid of `network`'s own node an earlier session left, if any (R6).

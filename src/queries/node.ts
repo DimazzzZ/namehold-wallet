@@ -6,6 +6,11 @@ import type { NodeMode } from "../types";
 export interface NodeStatus {
   binary: string;
   binary_found: boolean;
+  /**
+   * Whether Namehold can start and manage a node on this system (it cannot on
+   * Windows yet). Optional: older backends never send it.
+   */
+  own_node_supported?: boolean;
   version: string | null;
   data_dir: string;
   /** The active wallet's network as hsd names it (`main`, `testnet`, …); `null` with no active wallet. */
