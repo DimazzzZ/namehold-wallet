@@ -22,6 +22,9 @@
 ### Fixed
 - **Only one Namehold runs at a time.** After a restart macOS could open Namehold twice: once to reopen its windows and once more for **Launch at login**. Both copies used the same database and ran every background job twice. Opening Namehold while it is already running now brings the open window to the front instead.
 
+### Docs
+- **A spec and a decision for the HNS ⇄ BTC exchange in light mode** (`docs/specs/2026-12-08-exchange-in-light-mode.md`, ADR-0007, both proposed): the SPV node follows a trade's HNS lock, a Buyer reveals only when the explorer names the same block for it, and a Seller is warned when the explorer shows a spend its node has not received. Nothing of it is implemented yet. `CONTEXT.md` gains Light mode, Light wallet, Watched lock, Explorer agreement and Spend alarm.
+
 ### CI / tooling
 - **Rust tests run on two runners**, each with half the tests (`nextest --partition hash:N/2`); the required check "Rust tests" is a job that passes only when both halves did.
 - **Only `main` writes the build caches.** The Rust caches (`Swatinem/rust-cache` and sccache) are saved from `main` only. A pull request's own cache could be read by that pull request alone, and those copies (about 5 GB) took the repository past its 10 GB limit, where GitHub evicts the least recently used caches, `main`'s included.
