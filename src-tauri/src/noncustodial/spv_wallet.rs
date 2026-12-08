@@ -24,15 +24,25 @@ use crate::noncustodial::rpc::{read_node_json, refuse_unauthorized, NodeCoin};
 /// cannot shrink the window under the app's own gap limit.
 pub const WATCH_LOOKAHEAD: u32 = 200;
 
+/// What every light wallet's id starts with.
+pub const WALLET_ID_PREFIX: &str = "nh-";
+
+/// The longest id hsd's `isName` accepts (`lib/wallet/common.js`).
+pub const HSD_WALLET_ID_MAX: usize = 40;
+
 /// The hsd wallet id of a profile: its id under a prefix, limited to what
-/// hsd's `isName` accepts (`[-._0-9A-Za-z]`, no `-`, `_` or `.` at either end).
+/// hsd's `isName` accepts: `[-._0-9A-Za-z]`, no `-`, `_` or `.` at either end,
+/// 40 characters at the most. A profile id is 32 hex characters, so the prefix
+/// has to be short: under `namehold-` the id was 41 long and hsd refused to
+/// create the wallet ("Bad wallet ID") for every real profile.
 pub fn wallet_id(profile_id: &str) -> String {
     let body: String = profile_id
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'))
+        .take(HSD_WALLET_ID_MAX - WALLET_ID_PREFIX.len())
         .collect();
     let body = body.trim_matches(|c| matches!(c, '-' | '.' | '_'));
-    format!("namehold-{body}")
+    format!("{WALLET_ID_PREFIX}{body}")
 }
 
 /// The wallet plugin's URL of an own (loopback) node: hsd serves it two ports

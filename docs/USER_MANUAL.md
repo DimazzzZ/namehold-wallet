@@ -641,7 +641,7 @@ The **Chain source** selector (Settings → Connections) offers light mode besid
 
 When light mode is active:
 - The readiness pill's panel reads "Light mode: coins from your SPV node, other reads from the explorer".
-- **The first Sync takes about half an hour** on mainnet: the node rereads the chain for this wallet, and the progress line reads "Light mode: your SPV node is reading this wallet's history from the chain. The first time takes about half an hour; Sync again when it is done." Sync again when it is done to see your balance.
+- **The first Sync takes about half an hour** on mainnet (longer on a slow disk or connection): the node rereads the chain for this wallet. For the first minute or two its status reads "busy, not answering right now", then "Syncing" with a percentage, and the Wallet page says "Light mode: your SPV node is reading the chain". In the Sync that started it the progress line reads "Light mode: your SPV node is reading this wallet's history from the chain. The first time takes about half an hour; Sync again when it is done." Sync again when it is done to see your balance.
 - Until that first Sync has run, sending says "Light mode is not set up for this wallet yet: Sync once so your SPV node starts following its addresses."
 - **Sending and name actions** (bid, reveal, transfer and the rest) work. A send shows as sent until it is mined: the app cannot tell in light mode whether peers refused it.
 - **Not available:** Shakedex selling and buying, the HNS⇄BTC exchange and Speed up. The Market cannot check listings.
@@ -662,7 +662,7 @@ When light mode is active:
 
 ### Start, stop, status
 
-In **Settings › Node & tray**, a panel shows a live status dot (Connected · Starting · Stopped · Syncing %, or red "Mainnet node not answering" for a node Namehold started that has not answered for over ten minutes, since its start or its last answer; with **Start the mainnet node automatically** on, Namehold restarts it, otherwise stop it and start it again), the read source (**Local node cache** or **Explorer**), the data directory and hsd version. Buttons:
+In **Settings › Node & tray**, a panel shows a live status dot (Connected · Starting · Stopped · Syncing %, "Mainnet node busy, not answering right now" for a node that answered before and is silent for a moment, or red "Mainnet node not answering" for a node Namehold started that has not answered for over ten minutes, since its start or its last answer; with **Start the mainnet node automatically** on, Namehold restarts it, otherwise stop it and start it again), the read source (**Local node cache** or **Explorer**), the data directory and hsd version. Buttons:
 
 - **Start mainnet node** (named for the active wallet's network; on Windows, set a Node RPC API key first) — spawns that network's hsd with the required flags (`--index-address --index-tx`), listening on 127.0.0.1 only: an `http-host` setting in `hsd.conf` does not apply to a node the app starts. If a node already answers on that network's port, it uses it instead. If something else holds the port, Start refuses and says which port: stop what holds it, or, if it is your own hsd, set its key in Settings. Another network's node keeps running: each network has its own.
 - **Stop mainnet node** — stops the active wallet's network's node, if Namehold started it. A node you started yourself is never stopped by Namehold; the button is disabled and says so.

@@ -34,6 +34,15 @@ export function nodeNotAnsweringLabel(network: string | null): string {
 }
 
 /**
+ * The status of an own node that answered before and does not right now:
+ * "Mainnet node busy, not answering right now".
+ */
+export function nodeBusyLabel(network: string | null): string {
+  const name = network ? `${networkDisplayName(network)} node` : "node";
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} busy, not answering right now`;
+}
+
+/**
  * The settings key of a per-network node setting (R10): `node_mode.main` for
  * a mainnet wallet, spelled as the backend's `Network::as_str` spells it.
  */

@@ -22,6 +22,13 @@ export interface NodeStatus {
    * older backends never send it.
    */
   not_answering?: boolean;
+  /**
+   * An own node that answered before and does not right now, within the
+   * grace: running and busy, neither starting nor stuck. Light mode's node
+   * is, for a minute or two, when it starts rereading the chain for a new
+   * wallet. Optional: older backends never send it.
+   */
+  busy?: boolean;
   /** The node's RPC actually answered — the truthful "node is up" signal. */
   connected: boolean;
   /** Chain height from the RPC probe, when connected. */

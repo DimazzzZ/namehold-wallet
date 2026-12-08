@@ -38,6 +38,7 @@ import {
   networkDisplayName,
   networkNodeSettingKey,
   nodeActionLabel,
+  nodeBusyLabel,
   nodeNotAnsweringLabel,
   OUTSIDE_NODE_NOT_STOPPED,
   confirmResync,
@@ -1159,7 +1160,7 @@ function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConf
     ? "bg-green-500"
     : stuck
       ? "bg-red-500"
-      : processAlive
+      : processAlive || status?.busy
         ? "bg-amber-500"
         : "bg-gray-300";
   const label = connected
@@ -1168,9 +1169,11 @@ function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConf
       : `Syncing · ${pct}%${etaSuffix}`
     : stuck
       ? nodeNotAnsweringLabel(network)
-      : (status?.starting ?? processAlive)
-        ? nodeActionLabel("Starting", network)
-        : "Stopped";
+      : status?.busy
+        ? nodeBusyLabel(network)
+        : (status?.starting ?? processAlive)
+          ? nodeActionLabel("Starting", network)
+          : "Stopped";
 
   const onStart = async () => {
     try {

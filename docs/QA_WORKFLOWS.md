@@ -154,7 +154,7 @@ scripts/regtest.sh mine 10 <address> # advance through REVEAL phase
 - [ ] After stopping and starting the node, hsd runs with `--spv` (check logs)
 - [ ] Readiness panel shows "Light mode: coins from your SPV node, other reads from the explorer"
 - [ ] Before the first Sync, Send HNS is refused with "Light mode is not set up for this wallet yet: Sync once so your SPV node starts following its addresses."
-- [ ] First Sync after the node synced: the progress line reads "Light mode: your SPV node is reading this wallet's history from the chain. The first time takes about half an hour; Sync again when it is done."; the node's wallet plugin (RPC port + 2) has a watch-only wallet `namehold-<profile id>` and the node rescans from height 0
+- [ ] First Sync after the node synced: the progress line reads "Light mode: your SPV node is reading this wallet's history from the chain. The first time takes about half an hour; Sync again when it is done."; the node's wallet plugin (RPC port + 2) has a watch-only wallet `nh-<profile id>` and the node rescans from height 0
 - [ ] When the rescan is done, a second Sync shows the balance and history from the node (not the explorer)
 - [ ] Send HNS works and the transaction is relayed; it stays sent (not refused or dropped) until it is mined, then confirms
 - [ ] Name actions (bid, reveal, transfer…) are allowed
