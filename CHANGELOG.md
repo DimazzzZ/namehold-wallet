@@ -20,7 +20,7 @@
 ## [Unreleased]
 
 ### Fixed
-- **The first screen no longer offers a node it cannot run.** A local full node and light mode both run hsd, which Namehold does not install. When hsd is not found, both choices now say so, and that until it is there the wallet only reads and cannot send; neither is called the default or a quick start. On Windows, where Namehold cannot yet run a node at all, both are turned off with the reason, instead of leading to a Settings page that says "hsd binary not found" and asks for an API key. A new line under the choices goes on without a node: read-only, from the public explorer.
+- **The first screen no longer offers a node it cannot run.** A local full node and light mode both run hsd, which Namehold does not install. When hsd is not found, both choices now say so, and that until it is there the wallet only reads and cannot send; neither is called the default or a quick start. On Windows, where Namehold cannot yet run a node at all, both are turned off with the reason, instead of leading to a Settings page that says "hsd binary not found" and asks for an API key. Going on without a node (read-only, from the public explorer) is a choice of its own. The four choices are cards of one size; Remote Node opens its address form under them when picked, and nothing looks chosen before the user picks.
 - **On Windows the node's default data directory is in the user's folder.** It was `./.hsd`, wherever the app was started from, because only `HOME` was read; `USERPROFILE` is read now too.
 
 ### CI / tooling

@@ -61,6 +61,11 @@ beforeEach(() => {
   loadSettings({ onboarding_complete: "false" });
 });
 
+/** The remote node's fields are there only once its card was chosen. */
+function openRemoteForm() {
+  fireEvent.click(screen.getByTestId("choose-remote-button"));
+}
+
 /** The default routing of `beforeEach`, with `node_status` answering `status`. */
 function withNodeStatus(status: Record<string, unknown>) {
   const base = invokeMock.getMockImplementation()!;
@@ -91,6 +96,10 @@ describe("Onboarding — what this computer can run", () => {
     expect(screen.getByTestId("select-spv-button")).toHaveTextContent("quick start");
     expect(screen.getByTestId("select-local-button")).toHaveTextContent("(default)");
     expect(screen.queryByText(/hsd is not installed/)).toBeNull();
+    for (const id of ["select-local-button", "select-spv-button"]) {
+      expect(screen.getByTestId(id)).not.toHaveTextContent("not available");
+      expect(screen.getByTestId(id)).not.toHaveClass("order-last");
+    }
     expect(screen.queryByTestId("own-node-unsupported")).toBeNull();
   });
 
@@ -98,10 +107,16 @@ describe("Onboarding — what this computer can run", () => {
     withNodeStatus({ binary_found: false, own_node_supported: false });
     render(<Onboarding />, { wrapper: wrapper() });
     expect(await screen.findByTestId("own-node-unsupported")).toHaveTextContent(
-      "Namehold cannot run a node on this system yet",
+      "Namehold cannot start a node of its own on this system yet",
     );
-    expect(screen.getByTestId("select-local-button")).toBeDisabled();
-    expect(screen.getByTestId("select-spv-button")).toBeDisabled();
+    for (const id of ["select-local-button", "select-spv-button"]) {
+      expect(screen.getByTestId(id)).toBeDisabled();
+      expect(screen.getByTestId(id)).toHaveTextContent("(not available here)");
+      // Listed after the two choices that work here.
+      expect(screen.getByTestId(id)).toHaveClass("order-last");
+    }
+    expect(screen.getByTestId("choose-remote-button")).toBeEnabled();
+    expect(screen.getByTestId("select-explorer-button")).toBeEnabled();
     // The reason given is the system, not a missing install.
     expect(screen.queryByText(/hsd is not installed/)).toBeNull();
     fireEvent.click(screen.getByTestId("select-spv-button"));
@@ -112,7 +127,7 @@ describe("Onboarding — what this computer can run", () => {
     withNodeStatus({ binary_found: false, own_node_supported: false });
     render(<Onboarding />, { wrapper: wrapper() });
     const readOnly = screen.getByTestId("select-explorer-button");
-    expect(readOnly).toHaveTextContent("Continue without a node");
+    expect(readOnly).toHaveTextContent("Without a node (read-only)");
     expect(screen.getByTestId("explorer-note")).toHaveTextContent("cannot send");
     fireEvent.click(readOnly);
     await waitFor(() =>
@@ -125,6 +140,24 @@ describe("Onboarding — what this computer can run", () => {
 });
 
 describe("Onboarding — Connection choice", () => {
+  it("marks no choice and shows no remote form until the remote card is picked", async () => {
+    render(<Onboarding />, { wrapper: wrapper() });
+    const remote = screen.getByTestId("choose-remote-button");
+    expect(remote).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("remote-node-form")).toBeNull();
+    expect(screen.queryByTestId("select-remote-button")).toBeNull();
+
+    fireEvent.click(remote);
+    expect(remote).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("remote-url-input")).toBeInTheDocument();
+    // Picking the card only opens the form: nothing is saved, the step stays.
+    expect(invokeMock).not.toHaveBeenCalledWith("update_protected_settings", expect.anything());
+    expect(screen.getByText(/How do you want to connect\?/i)).toBeInTheDocument();
+
+    fireEvent.click(remote);
+    expect(screen.queryByTestId("remote-node-form")).toBeNull();
+  });
+
   it("renders the connection choice step first", async () => {
     render(<Onboarding />, { wrapper: wrapper() });
     expect(screen.getByText(/How do you want to connect\?/i)).toBeInTheDocument();
@@ -229,6 +262,7 @@ describe("Onboarding — Connection choice", () => {
   it("a declined confirmation of a remote node saves nothing and stays on the step", async () => {
     declineConfirmations();
     render(<Onboarding />, { wrapper: wrapper() });
+    openRemoteForm();
     fireEvent.change(screen.getByTestId("remote-url-input"), {
       target: { value: "https://node.example.com:12037" },
     });
@@ -254,6 +288,7 @@ describe("Onboarding — Connection choice", () => {
 
   it("remote node requires test before continuing", async () => {
     render(<Onboarding />, { wrapper: wrapper() });
+    openRemoteForm();
 
     // Fill in the remote URL.
     const urlInput = screen.getByTestId("remote-url-input") as HTMLInputElement;
@@ -310,6 +345,7 @@ describe("Onboarding — Connection choice", () => {
         : Promise.resolve(undefined),
     );
     render(<Onboarding />, { wrapper: wrapper() });
+    openRemoteForm();
     fireEvent.change(screen.getByTestId("remote-url-input"), {
       target: { value: "https://node.example.com:12037" },
     });
@@ -342,6 +378,7 @@ describe("Onboarding — Connection choice", () => {
         : Promise.resolve(undefined),
     );
     render(<Onboarding />, { wrapper: wrapper() });
+    openRemoteForm();
     fireEvent.change(screen.getByTestId("remote-url-input"), {
       target: { value: "https://node.example.com:12037" },
     });
@@ -359,6 +396,7 @@ describe("Onboarding — Connection choice", () => {
 
   it("editing the URL after a successful probe invalidates it and disables Continue", async () => {
     render(<Onboarding />, { wrapper: wrapper() });
+    openRemoteForm();
     fireEvent.change(screen.getByTestId("remote-url-input"), {
       target: { value: "https://a.example.com:12037" },
     });
@@ -376,6 +414,7 @@ describe("Onboarding — Connection choice", () => {
 
   it("editing the API key after a successful probe invalidates it too", async () => {
     render(<Onboarding />, { wrapper: wrapper() });
+    openRemoteForm();
     fireEvent.change(screen.getByTestId("remote-url-input"), {
       target: { value: "https://a.example.com:12037" },
     });
@@ -390,6 +429,7 @@ describe("Onboarding — Connection choice", () => {
   // G1: the picked network is passed to the backend as `expectedNetwork`.
   it("threads the selected network into the connection probe", async () => {
     render(<Onboarding />, { wrapper: wrapper() });
+    openRemoteForm();
     fireEvent.change(screen.getByTestId("onboarding-network-select"), {
       target: { value: "testnet" },
     });
@@ -409,6 +449,7 @@ describe("Onboarding — Connection choice", () => {
   // proven on mainnet is not proven on testnet.
   it("changing the network invalidates a prior successful probe", async () => {
     render(<Onboarding />, { wrapper: wrapper() });
+    openRemoteForm();
     fireEvent.change(screen.getByTestId("remote-url-input"), {
       target: { value: "https://node.example.com:12037" },
     });
