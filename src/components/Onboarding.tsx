@@ -183,7 +183,7 @@ function ConnectionChoice({
           <button
             onClick={selectLocal}
             disabled={ownNodeUnsupported}
-            className="border-2 border-gray-300 rounded-lg p-4 text-left hover:border-blue-500 hover:bg-blue-50 transition disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-gray-300 disabled:hover:bg-transparent"
+            className="flex flex-col items-start justify-start border-2 border-gray-300 rounded-lg p-4 text-left hover:border-blue-500 hover:bg-blue-50 transition disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-gray-300 disabled:hover:bg-transparent"
             data-testid="select-local-button"
           >
             <h3 className="font-bold text-gray-900">
@@ -239,7 +239,7 @@ function ConnectionChoice({
           <button
             onClick={selectSpv}
             disabled={ownNodeUnsupported}
-            className="border-2 border-gray-300 rounded-lg p-4 text-left hover:border-blue-500 hover:bg-blue-50 transition disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-gray-300 disabled:hover:bg-transparent"
+            className="flex flex-col items-start justify-start border-2 border-gray-300 rounded-lg p-4 text-left hover:border-blue-500 hover:bg-blue-50 transition disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-gray-300 disabled:hover:bg-transparent"
             data-testid="select-spv-button"
           >
             <h3 className="font-bold text-gray-900">
@@ -259,12 +259,7 @@ function ConnectionChoice({
 
         {/* No node at all: what works on any system, straight away. */}
         <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600">
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={selectExplorer}
-            data-testid="select-explorer-button"
-          >
+          <Button size="sm" onClick={selectExplorer} data-testid="select-explorer-button">
             Continue without a node
           </Button>
           <span data-testid="explorer-note">
