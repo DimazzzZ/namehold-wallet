@@ -190,5 +190,18 @@ pub async fn observe(
     let addr = hns_htlc::lock_address(network, &terms.hns_params()?)?;
     let raw = node.get_txs_by_address(&addr).await?;
     let txs = raw.iter().map(node_tx).collect::<Result<Vec<_>, _>>()?;
-    seen_from(terms, &txs, info.blocks, mtp, own, strict)
+    if !node.light_wallet() {
+        return seen_from(terms, &txs, info.blocks, mtp, own, strict);
+    }
+    // Light mode (spec 2026-12-08 R6): what reaches the light wallet from its
+    // peers' mempools may or may not come, so a transaction that is not in a
+    // block is not a lock or a spend. A secret that hashes to the trade's
+    // hash counts wherever a witness shows it.
+    let (mined, unmined): (Vec<NodeTx>, Vec<NodeTx>) =
+        txs.into_iter().partition(|t| t.height.is_some());
+    let mut seen = seen_from(terms, &mined, info.blocks, mtp, own, strict)?;
+    if seen.revealed.is_none() {
+        seen.revealed = seen_from(terms, &unmined, info.blocks, mtp, own, strict)?.revealed;
+    }
+    Ok(seen)
 }

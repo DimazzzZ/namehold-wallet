@@ -19,6 +19,9 @@
 
 ## [Unreleased]
 
+### Added
+- **A Seller in light mode can trade HNS for BTC (experimental, off, no switch yet).** With the protected setting `exchange_light_mode` turned on by hand, a wallet in light mode may sell HNS: when a trade's terms are kept, its HNS lock address goes into the light wallet before anything else happens to the trade, every exchange step makes sure it is still there (and rereads the chain once from before the trade start for one added late), the light wallet counts only transactions in a block as a lock or a spend, and the lock, the reveal and the refund go out through the SPV node again on every step until a block holds them. Light mode is refused, each with its own sentence, while the setting is off, before the first Sync's reread, while the light wallet has not read up to the node's tip, and while the node is not synced; an SPV node on another machine is refused as a remote node. A Buyer in light mode cannot commit yet: buying waits for the explorer's agreement on the seller's lock (docs/specs/2026-12-08-exchange-in-light-mode.md, step 2).
+
 ### Fixed
 - **Light mode read only the first hundred transactions of a wallet.** hsd serves a wallet's history a hundred transactions a request, the oldest first, and light mode asked once: in a wallet with more, everything newer was missing from the history the sync builds. The history is now read to its end.
 - **Light mode could not set up its wallet.** The first Sync in light mode asks the SPV node to make a watch-only wallet named after the wallet profile, and hsd takes names of 40 characters at the most. The name was `namehold-` plus the profile's 32-character id, 41 in all, so hsd answered "Bad wallet ID" for every wallet and light mode never got its coins. The name is now `nh-` plus the id. Released in 0.9.0 with the bug; the tests named their wallets with short ids.
@@ -29,6 +32,7 @@
 - **A spec and a decision for the HNS ⇄ BTC exchange in light mode** (`docs/specs/2026-12-08-exchange-in-light-mode.md`, ADR-0007, both proposed): the SPV node follows a trade's HNS lock, a Buyer reveals only when the explorer names the same block for it, and a Seller is warned when the explorer shows a spend its node has not received. Step 1 is in (see Tests); the exchange itself is still refused in light mode. `CONTEXT.md` gains Light mode, Light wallet, Watched lock, Explorer agreement and Spend alarm.
 
 ### Tests
+- **A light-mode Seller trades live on regtest** (`live_light_it`): against a full-node Buyer through the exchange job alone, and a refund after the lock was mined before the light wallet followed it, found by the step's reread.
 - **The exchange's HNS lock is read through a light-mode node** (`live_light_it`, a regtest full node and an SPV node; step 1 of `docs/specs/2026-12-08-exchange-in-light-mode.md`). The light client can tell the light wallet to follow an address that is not its own and can say whether one is followed. A lock whose address was followed in time is read on the SPV node as on the full node once mined, and so is the Buyer's claim with the secret; a lock mined before its address was followed is found after a reread from below it. The exchange is still refused in light mode; what changes for light mode itself is the history fix above.
 
 ### CI / tooling

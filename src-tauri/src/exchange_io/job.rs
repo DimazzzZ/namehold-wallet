@@ -43,6 +43,11 @@ pub const MEETING_BUDGET_SECS: u64 = 90;
 /// At most this many trades of one offer may be negotiating or awaiting the
 /// Buyer's Commit at once.
 pub const MAX_OPEN_PER_OFFER: usize = 3;
+/// Why a maker in light mode declines a take whose lock address its light
+/// wallet did not take.
+pub const LIGHT_CANNOT_WATCH: &str =
+    "the maker's light-mode node cannot follow this trade's HNS lock right now";
+
 /// A trade is followed this long after it ended.
 pub const FOLLOW_AFTER_END_SECS: u64 = 24 * 3600;
 
@@ -345,7 +350,7 @@ async fn handle(
     let m = &e.message;
     match &m.body {
         Body::Take(req) => on_take(ctx, relay, account, m, req).await,
-        Body::Accept { terms } => on_accept(ctx, m, terms),
+        Body::Accept { terms } => on_accept(ctx, m, terms).await,
         Body::BtcLocked(a) => on_btc_locked(ctx, m, a),
         Body::HnsLocked(a) => on_hns_locked(ctx, m, a),
         Body::Decline { reason } => on_decline(ctx, m, reason),
@@ -505,6 +510,21 @@ async fn on_take(
         relay.send(&decline(&e.to_string())?, &o.relay_key).await?;
         return Ok(());
     }
+    // Light mode: the lock address is watched before the terms are kept
+    // (spec 2026-12-08 R3), or there is no trade.
+    let light = ctx.node.filter(|n| n.light_wallet());
+    if let Some(n) = light {
+        if let Err(e) = crate::exchange_io::light::ensure_watched(n, &terms).await {
+            eprintln!(
+                "exchange: take {}: lock address not watched: {e}",
+                m.trade_id
+            );
+            relay
+                .send(&decline(LIGHT_CANNOT_WATCH)?, &o.relay_key)
+                .await?;
+            return Ok(());
+        }
+    }
     let mut t = Trade {
         profile_id: ctx.profile_id.to_owned(),
         trade_id: m.trade_id.clone(),
@@ -535,6 +555,9 @@ async fn on_take(
     };
     store::insert_trade(ctx.conn, &t)?;
     store::update_trade(ctx.conn, &mut t, ctx.now)?;
+    if light.is_some() {
+        store::mark_light_watched(ctx.conn, ctx.profile_id, &t.trade_id, ctx.now)?;
+    }
     let accept = reply(
         ctx,
         &o.relay_key,
@@ -567,8 +590,9 @@ pub fn uncommitted(role: Role, terms: &Terms) -> Holdings {
 }
 
 /// The maker's answer to our take: keep it only if it is exactly what we
-/// asked for, under the offer we took and the policy.
-fn on_accept(ctx: &Ctx<'_>, m: &Message, terms: &Terms) -> Result<(), AppError> {
+/// asked for, under the offer we took and the policy, and in light mode only
+/// once its lock address is watched (spec 2026-12-08 R3).
+async fn on_accept(ctx: &Ctx<'_>, m: &Message, terms: &Terms) -> Result<(), AppError> {
     let Some(mut t) = store::trade(ctx.conn, ctx.profile_id, &m.trade_id)? else {
         return Err(AppError::InvalidInput(
             "an answer to a trade we do not have".into(),
@@ -621,11 +645,18 @@ fn on_accept(ctx: &Ctx<'_>, m: &Message, terms: &Terms) -> Result<(), AppError> 
         ..offer_view(&t.offer)
     };
     terms.check(&ctx.policy, &view, ctx.now)?;
+    let light = ctx.node.filter(|n| n.light_wallet());
+    if let Some(n) = light {
+        crate::exchange_io::light::ensure_watched(n, terms).await?;
+    }
     t.counterparty_key = Some(m.from.clone());
     t.btc_sats = terms.btc_amount;
     t.holdings = Some(uncommitted(t.role, terms));
     t.terms = Some(terms.clone());
-    store::update_trade(ctx.conn, &mut t, ctx.now).map(|_| ())
+    if store::update_trade(ctx.conn, &mut t, ctx.now)? && light.is_some() {
+        store::mark_light_watched(ctx.conn, ctx.profile_id, &t.trade_id, ctx.now)?;
+    }
+    Ok(())
 }
 
 fn counterparty_trade(ctx: &Ctx<'_>, m: &Message, terms_id: &str) -> Result<Trade, AppError> {
@@ -731,7 +762,35 @@ async fn step_trades(ctx: &Ctx<'_>) -> Result<Vec<Event>, AppError> {
     let mut events = Vec::new();
     // The send gates read the remote-node opt-in from the settings.
     let settings = crate::db::queries::get_settings(ctx.conn)?;
-    let hns_io = ctx.node.map(|n| runner::HnsIo {
+    // Light mode: every open trade's lock address watched first (spec
+    // 2026-12-08 R4). A node that was asked to reread shows less than the
+    // chain until it is done: this step then reads nothing of HNS.
+    let mut node = ctx.node;
+    if let Some(n) = ctx.node.filter(|n| n.light_wallet()) {
+        match crate::exchange_io::light::prepare_step(
+            ctx.conn,
+            ctx.profile_id,
+            ctx.network,
+            n,
+            ctx.now,
+        )
+        .await
+        {
+            Ok(p) => {
+                for e in p.errors {
+                    eprintln!("exchange: {}: {e}", ctx.profile_id);
+                }
+                if p.reread {
+                    node = None;
+                }
+            }
+            Err(e) => {
+                eprintln!("exchange: {}: light mode: {e}", ctx.profile_id);
+                node = None;
+            }
+        }
+    }
+    let hns_io = node.map(|n| runner::HnsIo {
         node: n,
         settings: &settings,
         network: ctx.network,

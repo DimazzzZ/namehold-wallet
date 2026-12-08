@@ -178,8 +178,4 @@ pub async fn ensure_light_wallet(
     Ok(Some(LightWallet::Created))
 }
 
-/// The setting that records a profile's light-mode wallet was rescanned from
-/// genesis, written only once hsd took the rescan.
-pub fn light_rescanned_key(profile_id: &str) -> String {
-    format!("light_wallet_rescanned.{profile_id}")
-}
+pub use crate::noncustodial::spv_wallet::light_rescanned_key;

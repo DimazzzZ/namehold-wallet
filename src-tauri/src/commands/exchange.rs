@@ -78,6 +78,41 @@ fn trading_ctx(state: &State<'_, AppState>) -> Result<Ctx, AppError> {
     Ok(ctx)
 }
 
+/// [`trading_ctx`], and light mode ready for the exchange (spec 2026-12-08
+/// R2): every command that may trade asks this.
+async fn ready_trading_ctx(state: &State<'_, AppState>) -> Result<Ctx, AppError> {
+    let ctx = trading_ctx(state)?;
+    if let Some(r) = light_readiness(&ctx.node, &ctx.settings, &ctx.profile_id, ctx.network).await {
+        return Err(AppError::InvalidInput(r.into()));
+    }
+    Ok(ctx)
+}
+
+/// Why light mode cannot serve the exchange now
+/// ([`crate::exchange_io::light::ready`]), or
+/// `None`; `None` for any other node, which is asked nothing.
+async fn light_readiness(
+    node: &crate::noncustodial::rpc::NodeRpcClient,
+    settings: &std::collections::HashMap<String, String>,
+    profile_id: &str,
+    network: Network,
+) -> Option<&'static str> {
+    crate::exchange_io::light::ready(node, settings, profile_id, network, now()).await
+}
+
+/// `o` with light mode's readiness: an exchange the node rule allows is
+/// refused, with light mode's sentence, while light mode is not ready.
+pub(crate) fn with_light_readiness(
+    mut o: ExchangeOverview,
+    light: Option<&'static str>,
+) -> ExchangeOverview {
+    if let (true, Some(r)) = (o.available, light) {
+        o.available = false;
+        o.refusal = Some(r.to_owned());
+    }
+    o
+}
+
 fn account_of(conn: &rusqlite::Connection, ctx: &Ctx) -> Result<store::Account, AppError> {
     store::account(conn, &ctx.profile_id)?
         .ok_or_else(|| AppError::InvalidInput("enable the exchange first".into()))
@@ -230,8 +265,13 @@ pub(crate) fn check_trade_worth(
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[tauri::command]
 pub async fn exchange_overview(state: State<'_, AppState>) -> Result<ExchangeOverview, AppError> {
+    let view = {
+        let conn = lock(&state)?;
+        View::load(&conn)?
+    };
+    let light = light_readiness(&view.node, &view.settings, &view.profile_id, view.network).await;
     let conn = lock(&state)?;
-    overview_of(&conn, &View::load(&conn)?)
+    Ok(with_light_readiness(overview_of(&conn, &view)?, light))
 }
 
 /// Store the BTC account's and the swap branch's public keys (needs the
@@ -239,7 +279,7 @@ pub async fn exchange_overview(state: State<'_, AppState>) -> Result<ExchangeOve
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[tauri::command]
 pub async fn exchange_enable(state: State<'_, AppState>) -> Result<ExchangeOverview, AppError> {
-    let ctx = trading_ctx(&state)?;
+    let ctx = ready_trading_ctx(&state).await?;
     let (btc_xpub, swap_xpub) = with_signer(&state, &ctx, |s| {
         let m = s.master()?;
         Ok((
@@ -247,6 +287,7 @@ pub async fn exchange_enable(state: State<'_, AppState>) -> Result<ExchangeOverv
             keys::branch_xpub(m, ctx.network, ctx.account)?,
         ))
     })?;
+    let light = light_readiness(&ctx.node, &ctx.settings, &ctx.profile_id, ctx.network).await;
     let conn = lock(&state)?;
     store::insert_account(
         &conn,
@@ -262,7 +303,7 @@ pub async fn exchange_enable(state: State<'_, AppState>) -> Result<ExchangeOverv
         },
         now(),
     )?;
-    overview_from(&conn, &ctx)
+    Ok(with_light_readiness(overview_from(&conn, &ctx)?, light))
 }
 
 // ---------------------------------------------------------------- settings
@@ -292,8 +333,9 @@ pub async fn exchange_update_settings(
     let old = env::config(&ctx.settings, ctx.network);
     let rows = settings_rows(&old, &new);
     if rows.is_empty() {
+        let light = light_readiness(&ctx.node, &ctx.settings, &ctx.profile_id, ctx.network).await;
         let conn = lock(&state)?;
-        return overview_from(&conn, &ctx);
+        return Ok(with_light_readiness(overview_from(&conn, &ctx)?, light));
     }
     crate::commands::secure_confirm::confirm_rows(
         &app,
@@ -323,8 +365,9 @@ pub async fn exchange_update_settings(
         }
     }
     let ctx = draft_ctx::load_ctx(&state)?;
+    let light = light_readiness(&ctx.node, &ctx.settings, &ctx.profile_id, ctx.network).await;
     let conn = lock(&state)?;
-    overview_from(&conn, &ctx)
+    Ok(with_light_readiness(overview_from(&conn, &ctx)?, light))
 }
 
 /// One row per changed setting; the bitcoind login only as set/changed/cleared.
@@ -571,7 +614,7 @@ pub async fn exchange_btc_withdraw(
     to_address: String,
     amount_sats: Option<u64>,
 ) -> Result<Sent, AppError> {
-    let ctx = trading_ctx(&state)?;
+    let ctx = ready_trading_ctx(&state).await?;
     // Unlocked before the secure window opens, not after it.
     with_signer(&state, &ctx, |_| Ok(()))?;
     let to = btc_htlc::parse_address(ctx.network, &to_address)?;
@@ -772,7 +815,7 @@ pub async fn exchange_create_offer(
     max_hns: String,
     total_hns: Option<String>,
 ) -> Result<OfferRow, AppError> {
-    let ctx = trading_ctx(&state)?;
+    let ctx = ready_trading_ctx(&state).await?;
     // Unlocked before the secure window opens, not after it.
     if side == Side::Buy {
         with_signer(&state, &ctx, |_| Ok(()))?;
@@ -1076,7 +1119,7 @@ pub async fn exchange_take_offer(
     offer_id: String,
     hns_amount: String,
 ) -> Result<TradeRow, AppError> {
-    let ctx = trading_ctx(&state)?;
+    let ctx = ready_trading_ctx(&state).await?;
     let amount = parse_hns(&hns_amount)?;
     let cfg = env::config(&ctx.settings, ctx.network);
     let relay = env::relay(&cfg, ctx.network)?
@@ -1257,7 +1300,7 @@ pub async fn exchange_commit(
     state: State<'_, AppState>,
     trade_id: String,
 ) -> Result<TradeRow, AppError> {
-    let ctx = trading_ctx(&state)?;
+    let ctx = ready_trading_ctx(&state).await?;
     let (t, acct) = {
         let conn = lock(&state)?;
         let t = store::trade(&conn, &ctx.profile_id, &trade_id)?
@@ -1273,6 +1316,9 @@ pub async fn exchange_commit(
         return Err(AppError::InvalidInput(
             "you already confirmed this trade".into(),
         ));
+    }
+    if let Some(r) = crate::exchange_io::light::ready_to_commit(&ctx.node, t.role, &terms).await {
+        return Err(AppError::InvalidInput(r.into()));
     }
     let p = env::policy(ctx.network);
     let srcs = built_sources(&ctx)?;

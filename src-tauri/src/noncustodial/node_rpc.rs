@@ -108,6 +108,9 @@ pub(crate) async fn node_indexes(node: &dyn NodeRpc) -> Result<NodeIndexes, AppE
     })
 }
 
+/// Why a light-mode call is refused by a client that has no light wallet.
+pub const NOT_LIGHT: &str = "this node has no light-mode wallet for this profile";
+
 /// Node RPC surface used by commands and the daemon.
 ///
 /// All methods forward to the corresponding hsd RPC/REST endpoint. The
@@ -134,6 +137,28 @@ pub trait NodeRpc: Send + Sync {
     /// light-mode sync makes it). `false` for any other client.
     async fn light_wallet_exists(&self) -> Result<bool, AppError> {
         Ok(false)
+    }
+
+    /// Light mode: make the light wallet follow `address`
+    /// ([`crate::noncustodial::spv_wallet::SpvWallet::watch_address`]):
+    /// `true` when it was added now, `false` when it was there. An error for
+    /// any other client.
+    async fn light_watch(&self, _address: &str) -> Result<bool, AppError> {
+        Err(AppError::InvalidInput(NOT_LIGHT.into()))
+    }
+
+    /// Light mode: have the SPV node reread the chain from `height`
+    /// ([`crate::noncustodial::spv_wallet::SpvWallet::rescan`]), for every
+    /// light wallet on it. An error for any other client.
+    async fn light_reread(&self, _height: u32) -> Result<(), AppError> {
+        Err(AppError::InvalidInput(NOT_LIGHT.into()))
+    }
+
+    /// Light mode: the height the SPV node's wallets have read to
+    /// ([`crate::noncustodial::spv_wallet::SpvWallet::height`]). An error for
+    /// any other client.
+    async fn light_wallet_height(&self) -> Result<i64, AppError> {
+        Err(AppError::InvalidInput(NOT_LIGHT.into()))
     }
 
     // --- Chain reads -------------------------------------------------------
@@ -214,6 +239,27 @@ impl NodeRpc for NodeRpcClient {
         match self.spv_wallet() {
             Some(w) => w.exists().await,
             None => Ok(false),
+        }
+    }
+
+    async fn light_watch(&self, address: &str) -> Result<bool, AppError> {
+        match self.spv_wallet() {
+            Some(w) => w.watch_address(address).await,
+            None => Err(AppError::InvalidInput(NOT_LIGHT.into())),
+        }
+    }
+
+    async fn light_reread(&self, height: u32) -> Result<(), AppError> {
+        match self.spv_wallet() {
+            Some(w) => w.rescan(height).await,
+            None => Err(AppError::InvalidInput(NOT_LIGHT.into())),
+        }
+    }
+
+    async fn light_wallet_height(&self) -> Result<i64, AppError> {
+        match self.spv_wallet() {
+            Some(w) => w.height().await,
+            None => Err(AppError::InvalidInput(NOT_LIGHT.into())),
         }
     }
 
