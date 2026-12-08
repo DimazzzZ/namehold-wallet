@@ -40,7 +40,10 @@ use crate::AppState;
 const MNEMONIC: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon \
                         abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon \
                         abandon abandon art";
-pub(crate) const PROFILE: &str = "regit1";
+/// Shaped as the app makes a profile id (16 random bytes in hex): anything
+/// derived from it, such as the light wallet's name on the node, then has the
+/// length it has for a real wallet.
+pub(crate) const PROFILE: &str = "7e61b1d2c3a4f5968778695a4b3c2d1e";
 const NET: Network = Network::Regtest;
 
 /// `Some((url, api_key))` when integration tests are enabled, else `None` (skip).
@@ -3869,7 +3872,7 @@ async fn live_signer_profile_mismatch_refused() {
     fund(&cl, &addr, 101).await;
     sync_wallet_state(app.state(), None).await.expect("sync");
 
-    // Build a draft under the seeded profile ("regit1").
+    // Build a draft under the seeded profile (`PROFILE`).
     let d = build_send_hns_draft(app.state(), addr.clone(), 100_000, Some(1), None)
         .await
         .expect("build");
