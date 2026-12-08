@@ -105,12 +105,6 @@ jobs:
           $app = Get-ChildItem $env:LOCALAPPDATA, $env:ProgramFiles -Recurse -Include 'namehold-wallet.exe', 'Namehold.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $app) { throw "the app's .exe was not installed" }
           Write-Output "installed at $($app.FullName)"
-          # The debugging port lets the last check read what the window shows.
-          # WebView2 takes it from this per-application registry value; the
-          # environment variable of the same purpose is not picked up here.
-          $policy = 'HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
-          New-Item -Path $policy -Force | Out-Null
-          Set-ItemProperty -Path $policy -Name $app.Name -Value '--remote-debugging-port=9222'
           $p = Start-Process -FilePath $app.FullName -PassThru
           try {
             Start-Sleep -Seconds 45
@@ -118,8 +112,10 @@ jobs:
             if (-not (Test-Path "$env:USERPROFILE\.namehold\portfolio.db")) { throw "no database was created" }
             Write-Output "started, database created"
             # A running process with a database can still show an empty window
-            # (0.6.0 to 0.9.0 did): read the window itself.
-            & ./scripts/check-webview-window.ps1
+            # (0.6.0 to 0.9.0 did): read the window itself, as a screen reader
+            # would. Windows PowerShell has the UI Automation assemblies.
+            powershell -ExecutionPolicy Bypass -File scripts/check-webview-window.ps1
+            if ($LASTEXITCODE -ne 0) { throw "the window check failed" }
           } finally {
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
             Get-Process -Name 'namehold-syncd' -ErrorAction SilentlyContinue | Stop-Process -Force
