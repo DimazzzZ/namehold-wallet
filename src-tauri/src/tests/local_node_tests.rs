@@ -150,7 +150,10 @@ fn the_default_data_dir_is_in_the_home_that_the_system_names() {
     use crate::commands::local_node::default_base;
     use std::path::Path;
     let home = |h: &str| Path::new(h).join(".hsd").to_string_lossy().into_owned();
-    assert_eq!(default_base(Some("/home/u".into()), None), "/home/u/.hsd");
+    // The separator is the system's own, so the expectation is built the same way.
+    assert_eq!(default_base(Some("/home/u".into()), None), home("/home/u"));
+    #[cfg(unix)]
+    assert_eq!(home("/home/u"), "/home/u/.hsd");
     assert_eq!(
         default_base(None, Some(r"C:\Users\u".into())),
         home(r"C:\Users\u")
@@ -162,7 +165,7 @@ fn the_default_data_dir_is_in_the_home_that_the_system_names() {
     // `HOME` wins where both are set (Git Bash and the like on Windows).
     assert_eq!(
         default_base(Some("/home/u".into()), Some(r"C:\Users\u".into())),
-        "/home/u/.hsd"
+        home("/home/u")
     );
     assert_eq!(default_base(None, None), home("."));
 }
