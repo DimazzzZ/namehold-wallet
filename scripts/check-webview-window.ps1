@@ -21,7 +21,17 @@ while (-not $page -and (Get-Date) -lt $deadline) {
   } catch { }
   if (-not $page) { Start-Sleep -Seconds 1 }
 }
-if (-not $page) { throw "no WebView page answered on port $Port within $WaitSeconds s: was the app started with the debugging port?" }
+if (-not $page) {
+  # Say what is there, so the reason can be read from the log.
+  $views = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'")
+  $withPort = @($views | Where-Object { $_.CommandLine -like "*--remote-debugging-port=$Port*" })
+  Write-Output "WebView2 processes: $($views.Count), started with the debugging port: $($withPort.Count)"
+  $views | Select-Object -First 1 | ForEach-Object { Write-Output "first WebView2 command line: $($_.CommandLine)" }
+  $listening = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+  Write-Output "listeners on port ${Port}: $($listening.Count)"
+  Write-Output "session of this check: $((Get-Process -Id $PID).SessionId); sessions of the WebView2 processes: $(($views | ForEach-Object { $_.SessionId } | Sort-Object -Unique) -join ', ')"
+  throw "no WebView page answered on port $Port within $WaitSeconds s: was the app started with the debugging port?"
+}
 
 $socket = New-Object System.Net.WebSockets.ClientWebSocket
 $none = [Threading.CancellationToken]::None
