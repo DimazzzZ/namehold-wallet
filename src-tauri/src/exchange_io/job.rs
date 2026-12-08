@@ -857,14 +857,16 @@ async fn step_trades(
         )
         .await;
         let mut step = rep.step;
+        let mut alarm_told = false;
         // Light mode: the Seller's spend alarm (spec 2026-12-08 R9), asked
         // after the step's own sends, so it stops nothing.
         if let (Some(n), Some(terms)) = (node.filter(|n| n.light_wallet()), t.terms.as_ref()) {
             if t.role == Role::Seller && h.committed {
-                if let Some(s) =
+                if let Some((s, tell)) =
                     seller_alarm(ctx, n, explorer, &t.trade_id, terms, &step.status).await
                 {
                     step.status = s;
+                    alarm_told = tell;
                 }
             }
         }
@@ -902,16 +904,22 @@ async fn step_trades(
                         ..
                     },
                     _,
-                ) => new_events.push(Event::SpendNotShown {
-                    trade_id: t.trade_id.clone(),
-                    // A trade with no terms has no alarm; 0 reads as "now".
-                    claim_by: t.terms.as_ref().map(|x| x.btc_refund_time).unwrap_or(0),
-                }),
+                ) => {
+                    // Told once per alarm, whatever the status did between
+                    // two syncs (`alarm_told`).
+                }
                 (Status::NeedsAttention { .. }, _) => new_events.push(Event::NeedsAttention {
                     trade_id: t.trade_id.clone(),
                 }),
                 _ => {}
             }
+        }
+        if alarm_told {
+            new_events.push(Event::SpendNotShown {
+                trade_id: t.trade_id.clone(),
+                // A trade with no terms has no alarm; 0 reads as "now".
+                claim_by: t.terms.as_ref().map(|x| x.btc_refund_time).unwrap_or(0),
+            });
         }
         if step.status.is_terminal() {
             let at = *t.terminal_at.get_or_insert(ctx.now);
@@ -947,12 +955,14 @@ async fn step_trades(
 }
 
 /// The Seller's spend alarm for one trade (spec 2026-12-08 R9): the status
-/// that replaces `status` when it is raised, or `None`. Judged while the lock
-/// waits for its spend (confirmed, the reveal or the refund ahead) and, once
-/// a reread was asked for it, whatever a rolled-back node shows meanwhile: a
-/// reread resets the node's chain, so a node kept from the Buyer's claim
-/// shows the lock unconfirmed again, which is no end of the alarm. A claim
-/// seen or a refund ends it.
+/// that replaces `status` when it is raised, and whether the Seller is to be
+/// told now (the first time only), or `None`. Judged while the lock waits for
+/// its spend (confirmed, the reveal or the refund ahead) and, once a reread
+/// was asked for it, whatever a rolled-back node shows meanwhile: a reread
+/// resets the node's chain, so a node kept from the Buyer's claim shows the
+/// lock unconfirmed again, which is no end of the alarm. A claim seen or a
+/// refund ends it. It replaces only a status that waits; another reason for
+/// attention keeps its own.
 async fn seller_alarm(
     ctx: &Ctx<'_>,
     node: &dyn NodeRpc,
@@ -960,7 +970,7 @@ async fn seller_alarm(
     trade_id: &str,
     terms: &Terms,
     status: &Status,
-) -> Option<Status> {
+) -> Option<(Status, bool)> {
     use crate::exchange_io::light;
     use crate::noncustodial::exchange::engine::{Attention, Chain};
     let ended = matches!(
@@ -979,6 +989,16 @@ async fn seller_alarm(
                 ..
             }
     );
+    let waiting = lock_confirmed
+        || matches!(
+            status,
+            Status::AwaitingHnsLock { .. }
+                | Status::CannotCheck { chain: Chain::Hns }
+                | Status::NeedsAttention {
+                    reason: Attention::SpendNotShown,
+                    ..
+                }
+        );
     let active = store::light_marks(ctx.conn, ctx.profile_id, trade_id)
         .map(|m| m.alarm_reread_at.is_some())
         // A record that cannot be read: judged as on a first sighting.
@@ -989,7 +1009,7 @@ async fn seller_alarm(
         }
         return None;
     }
-    if !lock_confirmed && !active {
+    if !waiting || (!lock_confirmed && !active) {
         return None;
     }
     match light::spend_alarm(
@@ -1004,10 +1024,18 @@ async fn seller_alarm(
     )
     .await
     {
-        Ok(light::SpendAlarm::Raised) => Some(Status::NeedsAttention {
-            reason: Attention::SpendNotShown,
-            chain: Chain::Hns,
-        }),
+        Ok(light::SpendAlarm::Raised) => {
+            let tell = store::mark_light_alarm_told(ctx.conn, ctx.profile_id, trade_id, ctx.now)
+                // Not recorded: told now, and maybe once more.
+                .unwrap_or(true);
+            Some((
+                Status::NeedsAttention {
+                    reason: Attention::SpendNotShown,
+                    chain: Chain::Hns,
+                },
+                tell,
+            ))
+        }
         Ok(_) => None,
         Err(e) => {
             eprintln!("exchange: {trade_id}: spend alarm: {e}");
@@ -1043,15 +1071,16 @@ pub async fn alarm_pass(
         {
             continue;
         }
-        let Some(raised) = seller_alarm(ctx, node, explorer, &t.trade_id, &terms, &status).await
+        let Some((raised, tell)) =
+            seller_alarm(ctx, node, explorer, &t.trade_id, &terms, &status).await
         else {
             continue;
         };
-        if t.status.as_ref() == Some(&raised) {
-            continue;
+        if t.status.as_ref() != Some(&raised) {
+            t.status = Some(raised);
+            store::update_trade(ctx.conn, &mut t, ctx.now)?;
         }
-        t.status = Some(raised);
-        if store::update_trade(ctx.conn, &mut t, ctx.now)? {
+        if tell {
             events.push(Event::SpendNotShown {
                 trade_id: t.trade_id.clone(),
                 claim_by: terms.btc_refund_time,
@@ -1109,6 +1138,10 @@ async fn reannounce(
                     | Some(Status::AwaitingHnsLock { .. })
                     | Some(Status::AwaitingReveal { .. })
                     | Some(Status::CannotCheck { .. })
+                    | Some(Status::NeedsAttention {
+                        reason: crate::noncustodial::exchange::engine::Attention::SpendNotShown,
+                        ..
+                    })
             )
         };
         if !waiting(&t.status) {

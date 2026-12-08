@@ -881,7 +881,7 @@ struct FakeExplorer {
     silent: bool,
     asked: std::sync::Mutex<Vec<String>>,
     pays: std::sync::Mutex<Vec<(String, String)>>,
-    listed: std::sync::Mutex<Vec<(String, i64)>>,
+    listed: std::sync::Mutex<Vec<(String, i64, u64)>>,
 }
 
 impl FakeExplorer {
@@ -900,9 +900,20 @@ impl FakeExplorer {
             .push((txid.to_owned(), address.to_owned()));
         self
     }
+    /// Lists `txs` (txid, height) on the lock address, the tip at 100 by
+    /// the explorer's own count.
     fn listing(txs: &[(&str, i64)]) -> FakeExplorer {
         let e = FakeExplorer::default();
-        *e.listed.lock().unwrap() = txs.iter().map(|(t, h)| (t.to_string(), *h)).collect();
+        *e.listed.lock().unwrap() = txs
+            .iter()
+            .map(|(t, h)| {
+                (
+                    t.to_string(),
+                    *h,
+                    if *h < 0 { 0 } else { (100 - *h + 1) as u64 },
+                )
+            })
+            .collect();
         e
     }
     fn silent() -> FakeExplorer {
@@ -933,7 +944,7 @@ impl LockExplorer for FakeExplorer {
     async fn address_txs(
         &self,
         _address: &str,
-    ) -> Result<Vec<(String, i64)>, crate::error::AppError> {
+    ) -> Result<Vec<(String, i64, u64)>, crate::error::AppError> {
         if self.silent {
             return Err(crate::error::AppError::Other(
                 "the explorer does not answer".into(),
@@ -1246,6 +1257,8 @@ fn sellers_node(
         .filter(|(_, h)| *h >= 0)
         .map(|(t, _)| t.txid())
         .collect();
+    // The wallets have read up to the node's tip (100): back from a reread.
+    *w.height.lock().unwrap() = Some(100);
     chain(true, &txs)
         .with_light_wallet(w)
         .with_raw_transaction_by_txid(move |txid| {
@@ -1429,9 +1442,22 @@ async fn the_alarm_is_raised_while_the_node_is_not_ready_for_a_step() {
         .with_light_wallet(w.clone())
         .with_raw_transaction_err(crate::noncustodial::rpc::LIGHT_TX_UNSEEN);
     let point = Point::default();
-    let ctx = Ctx {
+    // The reread reset the node: its wallets are far behind the tip.
+    *w.height.lock().unwrap() = Some(40);
+    // Not back from the reread, and not yet the grace: nothing raised.
+    let early = Ctx {
         node: Some(&rolled_back as &dyn crate::noncustodial::node_rpc::NodeRpc),
         ..hx::ctx(&c, Some(&point as &dyn MeetingPoint), fx::START + 120)
+    };
+    assert!(crate::exchange_io::job::alarm_pass(&early, Some(&e))
+        .await
+        .unwrap()
+        .is_empty());
+    // Ten minutes after the reread was asked, a node that did not come back
+    // is no reason to stay quiet.
+    let ctx = Ctx {
+        node: Some(&rolled_back as &dyn crate::noncustodial::node_rpc::NodeRpc),
+        ..hx::ctx(&c, Some(&point as &dyn MeetingPoint), fx::START + 60 + 600)
     };
     let events = crate::exchange_io::job::alarm_pass(&ctx, Some(&e))
         .await
@@ -1455,13 +1481,69 @@ async fn the_alarm_is_raised_while_the_node_is_not_ready_for_a_step() {
         .await
         .unwrap()
         .is_empty());
+    // The sync's own order while the node is not ready: a step without the
+    // node (it writes "can't check the HNS chain"), then the alarm alone.
+    // The Seller is not told again.
+    let point2 = Point::default();
+    let r = crate::exchange_io::job::tick_with(
+        &hx::ctx(&c, Some(&point2 as &dyn MeetingPoint), fx::START + 700),
+        Some(&e),
+    )
+    .await;
+    assert!(r.events.is_empty());
+    let again = Ctx {
+        now: fx::START + 700,
+        ..ctx
+    };
+    assert!(crate::exchange_io::job::alarm_pass(&again, Some(&e))
+        .await
+        .unwrap()
+        .is_empty());
     // A step over the rolled-back node keeps the alarm too.
-    tick_seller(&c, &rolled_back, &e, fx::START + 180).await;
+    tick_seller(&c, &rolled_back, &e, fx::START + 760).await;
     assert!(matches!(
         hx::stored(&c, &t.trade_id).status,
         Some(Status::NeedsAttention {
             reason: Attention::SpendNotShown,
             ..
         })
+    ));
+}
+
+/// A spend the explorer has one block deep raises nothing: a node a block
+/// behind is no node kept from the claim.
+#[tokio::test(start_paused = true)]
+async fn a_spend_one_block_deep_raises_nothing() {
+    let f = fx::trade();
+    let c = hx::conn();
+    hx::account(&c, &fx::seller_master());
+    sellers_open_trade(&c, &f);
+    let w = LightWalletMock::watching(&[&lock_address(&f.terms)]);
+    let node = sellers_node(&f, &[], w.clone());
+    let claim = claim_of(&f).txid();
+    let e = FakeExplorer::listing(&[(&claim, 100), (&f.hns_funding.txid(), 90)]);
+    tick_seller(&c, &node, &e, fx::START + 60).await;
+    assert!(w.rereads().is_empty());
+}
+
+/// The alarm is raised after its reread, not while the node rereads.
+#[tokio::test(start_paused = true)]
+async fn the_alarm_waits_for_its_reread() {
+    let f = fx::trade();
+    let c = hx::conn();
+    hx::account(&c, &fx::seller_master());
+    let t = sellers_open_trade(&c, &f);
+    let w = LightWalletMock::watching(&[&lock_address(&f.terms)]);
+    let claim = claim_of(&f).txid();
+    let e = FakeExplorer::listing(&[(&claim, 95), (&f.hns_funding.txid(), 90)]);
+    tick_seller(&c, &sellers_node(&f, &[], w.clone()), &e, fx::START + 60).await;
+    // Rereading: the node's wallets are behind its tip.
+    let rereading = sellers_node(&f, &[], w.clone());
+    *w.height.lock().unwrap() = Some(40);
+    let r = tick_seller(&c, &rereading, &e, fx::START + 120).await;
+    assert!(r.events.is_empty());
+    assert!(matches!(
+        hx::stored(&c, &t.trade_id).status,
+        Some(Status::AwaitingReveal { .. })
     ));
 }

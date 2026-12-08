@@ -1110,6 +1110,11 @@ async fn address_txs_lists_hashes_with_their_heights() {
         .create_async()
         .await;
     server
+        .mock("GET", "/txs?address=hs1qw&limit=50&offset=0")
+        .with_body(r#"{"result":[{"height":5}]}"#)
+        .create_async()
+        .await;
+    server
         .mock("GET", "/txs?address=hs1qz&limit=50&offset=0")
         .with_body(r#"{"total":0}"#)
         .create_async()
@@ -1119,10 +1124,16 @@ async fn address_txs_lists_hashes_with_their_heights() {
         c.address_txs("hs1qx", 50).await.unwrap(),
         vec![(
             "fcc00d40c9a4e7abc470b494cbde0aeca09e7734f1ca893c2cf69d1f1b45f36f".to_string(),
-            359257
+            359257,
+            1
         )]
     );
-    // An entry without its height, or a reply without its list, is no answer.
-    assert!(c.address_txs("hs1qy", 50).await.is_err());
+    // An entry with no height is in no block; a reply without its list, or an
+    // entry without its hash, is no answer.
+    assert_eq!(
+        c.address_txs("hs1qy", 50).await.unwrap(),
+        vec![("ab".to_string(), -1, 0)]
+    );
     assert!(c.address_txs("hs1qz", 50).await.is_err());
+    assert!(c.address_txs("hs1qw", 50).await.is_err());
 }

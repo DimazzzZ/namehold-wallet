@@ -1922,7 +1922,7 @@ async fn explorer_lists(
         .unwrap();
     let mut result: Vec<serde_json::Value> = txs
         .iter()
-        .map(|t| serde_json::json!({ "hash": t["hash"], "height": t["height"], "block": t["block"] }))
+        .map(|t| serde_json::json!({ "hash": t["hash"], "height": t["height"], "block": t["block"], "confirmations": t["confirmations"] }))
         .collect();
     result.reverse();
     server
@@ -2062,28 +2062,29 @@ async fn live_a_spend_kept_from_the_light_seller_is_caught_through_the_explorer(
     t.hns_lock = Some((sc.hns_lock.txid.clone(), sc.hns_lock.vout));
     assert!(store::commit_trade(&c, &mut t, unix_now()).unwrap());
     store::mark_light_watched(&c, LIGHT_SELLER, &terms.trade_id, terms.start).unwrap();
-    let tick = || async {
+    let (c, stand, srcs, relay, watch, explorer) = (&c, &stand, &srcs, &relay, &watch, &explorer);
+    let tick = |ahead: u64| async move {
         job::tick_with(
             &Ctx {
-                conn: &c,
+                conn: c,
                 profile_id: LIGHT_SELLER,
                 network: NET,
                 policy: Policy::for_network(NET),
                 node: Some(&stand.spv),
-                sources: &srcs,
-                relay: Some(&relay as &dyn MeetingPoint),
-                watchtower: Some(&watch as &dyn Watchtower),
-                now: unix_now(),
+                sources: srcs,
+                relay: Some(relay as &dyn MeetingPoint),
+                watchtower: Some(watch as &dyn Watchtower),
+                now: unix_now() + ahead,
             },
-            Some(&explorer as &dyn LockExplorer),
+            Some(explorer as &dyn LockExplorer),
         )
         .await
     };
 
     // Node and explorer agree: no alarm.
-    let listed = explorer_lists(&mut server, &stand, &lock_addr).await;
-    tick().await;
-    let st = the_trade(&c, LIGHT_SELLER);
+    let listed = explorer_lists(&mut server, stand, &lock_addr).await;
+    tick(0).await;
+    let st = the_trade(c, LIGHT_SELLER);
     assert!(
         matches!(st.status, Some(Status::AwaitingReveal { .. })),
         "{:?} {:?}",
@@ -2095,13 +2096,13 @@ async fn live_a_spend_kept_from_the_light_seller_is_caught_through_the_explorer(
     // Cut off: the full node bans the SPV node, the Buyer's claim is mined.
     // hsd bans the host and drops the peer named with its port
     // (`net/pool.js` `ban` looks the peer up by `hostname`).
-    let peer = full_rpc(&stand, "getpeerinfo", serde_json::json!([])).await["result"][0]["addr"]
+    let peer = full_rpc(stand, "getpeerinfo", serde_json::json!([])).await["result"][0]["addr"]
         .as_str()
         .expect("the SPV node is the full node's peer")
         .to_owned();
-    full_rpc(&stand, "setban", serde_json::json!([peer, "add"])).await;
+    full_rpc(stand, "setban", serde_json::json!([peer, "add"])).await;
     wait_for("the SPV node to be cut off", || async {
-        full_rpc(&stand, "getpeerinfo", serde_json::json!([])).await["result"]
+        full_rpc(stand, "getpeerinfo", serde_json::json!([])).await["result"]
             .as_array()
             .is_some_and(|p| p.is_empty())
     })
@@ -2123,15 +2124,18 @@ async fn live_a_spend_kept_from_the_light_seller_is_caught_through_the_explorer(
     assert!(!crate::exchange_io::light::mined_here(&stand.spv, &claim.txid()).await);
 
     // The explorer lists the claim: a reread is asked, then the alarm.
-    let _listed = explorer_lists(&mut server, &stand, &lock_addr).await;
-    tick().await;
-    assert!(store::light_marks(&c, LIGHT_SELLER, &terms.trade_id)
+    let _listed = explorer_lists(&mut server, stand, &lock_addr).await;
+    tick(0).await;
+    assert!(store::light_marks(c, LIGHT_SELLER, &terms.trade_id)
         .unwrap()
         .alarm_reread_at
         .is_some());
-    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-    let r = tick().await;
-    let st = the_trade(&c, LIGHT_SELLER);
+    // Not back from the reread (cut off), so not yet the alarm.
+    let r = tick(0).await;
+    assert!(r.events.is_empty(), "{:?}", r.events);
+    // Ten minutes on, a node that did not come back raises it.
+    let r = tick(crate::exchange_io::light::ALARM_GRACE_SECS + 1).await;
+    let st = the_trade(c, LIGHT_SELLER);
     assert_eq!(
         st.status,
         Some(Status::NeedsAttention {
@@ -2148,21 +2152,21 @@ async fn live_a_spend_kept_from_the_light_seller_is_caught_through_the_explorer(
     );
 
     // Back on the network: the reread brings the claim, the Seller claims.
-    full_rpc(&stand, "setban", serde_json::json!(["127.0.0.1", "remove"])).await;
+    full_rpc(stand, "setban", serde_json::json!(["127.0.0.1", "remove"])).await;
     wait_for("the reread to bring the claim", || async {
         crate::exchange_io::light::mined_here(&stand.spv, &claim.txid()).await
     })
     .await;
     stand.settle().await;
-    tick().await;
-    let st = the_trade(&c, LIGHT_SELLER);
+    tick(0).await;
+    let st = the_trade(c, LIGHT_SELLER);
     assert!(
         matches!(st.status, Some(Status::Claiming { .. })),
         "{:?} {:?}",
         st.status,
         st.last_error
     );
-    assert!(store::light_marks(&c, LIGHT_SELLER, &terms.trade_id)
+    assert!(store::light_marks(c, LIGHT_SELLER, &terms.trade_id)
         .unwrap()
         .alarm_reread_at
         .is_none());
