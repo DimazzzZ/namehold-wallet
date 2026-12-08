@@ -363,6 +363,93 @@ fn hsd_command_puts_the_api_key_in_the_environment_not_on_the_command_line() {
     assert!(args.contains(&"--prefix=/data".to_string()), "{args:?}");
 }
 
+/// A fresh folder to lay a bundle out in, removed when dropped.
+struct BundleDir(std::path::PathBuf);
+
+impl BundleDir {
+    fn new() -> BundleDir {
+        static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("namehold-bundle-test-{}-{seq}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        BundleDir(dir)
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for BundleDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A bundle's hsd runs as the bundle's own Node.js on the bundle's start
+/// script, with the arguments every started node gets after it.
+#[test]
+fn a_bundled_hsd_runs_as_its_own_node_on_its_start_script() {
+    let root = BundleDir::new();
+    let script = node::bundle_script(root.path());
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::fs::write(&script, "// hsd").unwrap();
+    let node_exe = root
+        .path()
+        .join(if cfg!(windows) { "node.exe" } else { "node" });
+    std::fs::write(&node_exe, "").unwrap();
+
+    let script_text = script.to_string_lossy().into_owned();
+    let cmd = node::hsd_command(
+        &script_text,
+        "/data",
+        "node-key",
+        crate::noncustodial::rpc::NodeMode::Spv,
+        Network::Main,
+    )
+    .unwrap();
+    assert_eq!(cmd.get_program(), node_exe.as_os_str());
+    let args = args_of(&cmd);
+    assert_eq!(args[0], script_text);
+    assert_eq!(args[1], "--prefix=/data");
+    assert!(args.contains(&"--spv".to_string()), "{args:?}");
+    let version = node::hsd_program(&script_text);
+    assert_eq!(version.get_program(), node_exe.as_os_str());
+}
+
+/// Only a bundle's own start script is run through a Node.js beside it: a
+/// script elsewhere under the folder, a bundle without its Node.js and a
+/// system hsd all run as they are.
+#[test]
+fn a_program_that_is_no_bundle_script_runs_as_it_is() {
+    let root = BundleDir::new();
+    let script = node::bundle_script(root.path());
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::fs::write(&script, "// hsd").unwrap();
+    // No Node.js beside it yet.
+    assert_eq!(node::bundle_node_for(&script), None);
+    let as_is = node::hsd_program(&script.to_string_lossy());
+    assert_eq!(as_is.get_program(), script.as_os_str());
+    assert_eq!(as_is.get_args().count(), 0);
+
+    std::fs::write(
+        root.path()
+            .join(if cfg!(windows) { "node.exe" } else { "node" }),
+        "",
+    )
+    .unwrap();
+    assert!(node::bundle_node_for(&script).is_some());
+    // Another file of the bundle is not its start script.
+    let other = script.with_file_name("spvnode");
+    std::fs::write(&other, "// spv").unwrap();
+    assert_eq!(node::bundle_node_for(&other), None);
+    assert_eq!(
+        node::bundle_node_for(std::path::Path::new("/opt/homebrew/bin/hsd")),
+        None
+    );
+}
+
 /// No key, no node: hsd turns authentication off by itself on a loopback
 /// host when it has no key.
 #[test]

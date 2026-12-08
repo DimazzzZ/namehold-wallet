@@ -44,10 +44,12 @@ pub(crate) fn pick_hsd_path(override_path: Option<&str>, candidates: &[String]) 
 /// so the user's shell PATH isn't available — we must look in the usual dirs).
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) fn hsd_candidates() -> Vec<String> {
-    let mut candidates = vec![
+    // An hsd Namehold keeps for itself comes before one found on the system.
+    let mut candidates: Vec<String> = bundled_hsd_script().into_iter().collect();
+    candidates.extend([
         "/opt/homebrew/bin/hsd".to_string(),
         "/usr/local/bin/hsd".to_string(),
-    ];
+    ]);
     if let Ok(home) = std::env::var("HOME") {
         candidates.push(format!("{home}/.npm-global/bin/hsd"));
         candidates.push(format!("{home}/.npm/bin/hsd"));
@@ -63,6 +65,71 @@ pub(crate) fn hsd_candidates() -> Vec<String> {
         }
     }
     candidates
+}
+
+/// The bundle of hsd Namehold keeps under its own folder, by its id.
+pub(crate) const HSD_BUNDLE_ID: &str = "8.0.0-1";
+
+/// hsd's start script inside a bundle rooted at `root`.
+pub(crate) fn bundle_script(root: &std::path::Path) -> std::path::PathBuf {
+    root.join("node_modules")
+        .join("hsd")
+        .join("bin")
+        .join("hsd")
+}
+
+/// The Node.js executable of a bundle rooted at `root`.
+fn bundle_node(root: &std::path::Path) -> std::path::PathBuf {
+    root.join(if cfg!(windows) { "node.exe" } else { "node" })
+}
+
+/// The start script of the hsd bundle in `~/.namehold/hsd/<id>`, when the
+/// bundle is there.
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn bundled_hsd_script() -> Option<String> {
+    let home = std::env::var("HOME")
+        .ok()
+        .filter(|h| !h.is_empty())
+        .or_else(|| std::env::var("USERPROFILE").ok())?;
+    let root = std::path::Path::new(&home)
+        .join(".namehold")
+        .join("hsd")
+        .join(HSD_BUNDLE_ID);
+    let script = bundle_script(&root);
+    (script.is_file() && bundle_node(&root).is_file()).then(|| script.to_string_lossy().to_string())
+}
+
+/// The Node.js that runs `program`, when `program` is the start script of a
+/// bundle (`<root>/node_modules/hsd/bin/hsd` with `<root>/node` beside it).
+pub(crate) fn bundle_node_for(program: &std::path::Path) -> Option<std::path::PathBuf> {
+    let root = program.ancestors().nth(4)?;
+    let node = bundle_node(root);
+    (program == bundle_script(root) && node.is_file()).then_some(node)
+}
+
+/// The command that runs the hsd at `binary`. A bundle's hsd is a script
+/// beside its own Node.js and runs as `node <script>`: Windows runs no script
+/// by its first line, and elsewhere that line would pick whatever `node` the
+/// system has. Any other program runs as it is. On Windows the process gets
+/// no console window.
+pub(crate) fn hsd_program(binary: &str) -> Command {
+    #[allow(unused_mut)]
+    let mut cmd = match bundle_node_for(std::path::Path::new(binary)) {
+        Some(node) => {
+            let mut cmd = Command::new(node);
+            cmd.arg(binary);
+            cmd
+        }
+        None => Command::new(binary),
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        /// CREATE_NO_WINDOW
+        const NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(NO_WINDOW);
+    }
+    cmd
 }
 
 /// Locate the hsd binary: an explicit `hsd_path` override first, then common
@@ -118,7 +185,7 @@ pub(crate) fn hsd_binary_to_run(configured: Option<&str>) -> Result<String, AppE
 /// `hsd --version`, if the binary runs.
 /// Visibility: `pub(crate)` solely for unit-test access — no behavior change.
 pub(crate) fn get_hsd_version(binary: &str) -> Option<String> {
-    let output = Command::new(binary).arg("--version").output().ok()?;
+    let output = hsd_program(binary).arg("--version").output().ok()?;
     if output.status.success() {
         let v = String::from_utf8_lossy(&output.stdout).trim().to_string();
         (!v.is_empty()).then_some(v)
@@ -591,7 +658,7 @@ pub(crate) fn hsd_command(
                 .to_string(),
         ));
     }
-    let mut cmd = Command::new(binary);
+    let mut cmd = hsd_program(binary);
     cmd.arg(format!("--prefix={prefix}"));
     cmd.env(HSD_API_KEY_ENV, api_key);
     cmd.arg("--no-auth=false");

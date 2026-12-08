@@ -56,7 +56,40 @@ pub(crate) fn start_time_from_proc_stat(stat: &str) -> Option<u64> {
     fields.nth(18)?.parse().ok()
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+/// The process's creation time, in 100 ns steps since 1601. A process that
+/// has exited keeps its id for as long as anyone holds a handle to it (the
+/// app does, to its own child), so one with an exit code is gone.
+#[cfg(windows)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub(crate) fn process_start_time(pid: u32) -> Option<u64> {
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    /// `GetExitCodeProcess` of a process that still runs.
+    const STILL_ACTIVE: u32 = 259;
+    const ZERO: FILETIME = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    // SAFETY: the handle is checked, used for these calls only and closed;
+    // every out-pointer is to a local that outlives its call.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle == 0 {
+            return None;
+        }
+        let (mut created, mut exited, mut kernel, mut user) = (ZERO, ZERO, ZERO, ZERO);
+        let mut code = 0u32;
+        let read = GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user) != 0
+            && GetExitCodeProcess(handle, &mut code) != 0;
+        CloseHandle(handle);
+        (read && code == STILL_ACTIVE)
+            .then(|| (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 pub(crate) fn process_start_time(_pid: u32) -> Option<u64> {
     None
 }
@@ -149,9 +182,16 @@ pub(crate) fn terminate(pid: u32) {
     }
 }
 
-/// No own-node record is ever written off macOS and Linux, so there is no
-/// pid to stop.
-#[cfg(not(unix))]
+/// Windows has no SIGTERM for a process without a window: the node is ended,
+/// as this session's own child is on every system (`Child::kill`). hsd's
+/// databases are written to survive that.
+#[cfg(windows)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub(crate) fn terminate(pid: u32) {
+    kill_hard(pid);
+}
+
+#[cfg(not(any(unix, windows)))]
 pub(crate) fn terminate(_pid: u32) {}
 
 /// Network-scoped data dir. hsd isolates non-mainnet chains *inside* a single
@@ -225,8 +265,8 @@ pub(crate) fn default_base(home: Option<String>, user_profile: Option<String>) -
 
 /// Whether Namehold can start and manage a node on this system. It has to
 /// tell its own node from whatever else holds the port, and does so by the
-/// process's start time ([`process_start_time`]), which it can read on macOS
-/// and Linux only. Elsewhere it starts no node of its own: the connection
+/// process's start time ([`process_start_time`]), which it can read on macOS,
+/// Linux and Windows. Elsewhere it starts no node of its own: the connection
 /// screens say so instead of offering one.
 pub(crate) fn own_node_supported() -> bool {
     process_start_time(std::process::id()).is_some()
@@ -413,8 +453,24 @@ pub(crate) fn kill_hard(pid: u32) {
     }
 }
 
-/// No own-node record is ever written off macOS and Linux.
-#[cfg(not(unix))]
+/// End process `pid` (`TerminateProcess`). Called only for a pid
+/// `own_node_pid` vouched for.
+#[cfg(windows)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub(crate) fn kill_hard(pid: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+    // SAFETY: the handle is checked, used for this call only and closed.
+    unsafe {
+        let handle = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if handle != 0 {
+            TerminateProcess(handle, 1);
+            CloseHandle(handle);
+        }
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 pub(crate) fn kill_hard(_pid: u32) {}
 
 /// Why Stop refuses a node it did not start (spec 2026-10-24 R7).
