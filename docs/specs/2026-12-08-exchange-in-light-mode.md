@@ -1,6 +1,6 @@
 # The exchange in light mode
 
-**Status:** proposed (2026-12-08), nothing implemented. Decided in [ADR-0007](../adr/0007-exchange-in-light-mode-leans-on-the-explorer.md). Will amend R8 and the known gaps of [2026-12-07 Light mode](./2026-12-07-light-mode.md) ("the exchange stays off") and §3.6 and R17 of [2026-11-07 HNS ⇄ BTC exchange](./2026-11-07-hns-btc-exchange.md) ("a node that cannot check a lock is refused"); every other rule of the exchange holds as written there.
+**Status:** proposed (2026-12-08). Step 1 of §6 is in: the light client follows an address, and the live tests of R3, R4 and R6 pass against real hsd; nothing a user can reach has changed, and the exchange is still refused in light mode. Decided in [ADR-0007](../adr/0007-exchange-in-light-mode-leans-on-the-explorer.md). Will amend R8 and the known gaps of [2026-12-07 Light mode](./2026-12-07-light-mode.md) ("the exchange stays off") and §3.6 and R17 of [2026-11-07 HNS ⇄ BTC exchange](./2026-11-07-hns-btc-exchange.md) ("a node that cannot check a lock is refused"); every other rule of the exchange holds as written there.
 
 ## 1. Summary
 
@@ -20,7 +20,7 @@ As in `CONTEXT.md`: **Light mode**, **Light wallet**, **Watched lock**, **Explor
 
 ## 3. Requirements
 
-Nothing here is implemented yet: each requirement names the code that will enforce it and the test that will pin it. When a step lands, `scripts/check-spec-refs.sh docs/specs/2026-12-08-exchange-in-light-mode.md <from> <to>` checks its names, and a renamed test changes its line here in the same PR.
+Only step 1 of §6 is implemented: each requirement names the code that will enforce it and the test that will pin it, and the names of a step that has not landed do not exist yet. When a step lands, `scripts/check-spec-refs.sh docs/specs/2026-12-08-exchange-in-light-mode.md <from> <to>` checks its names, and a renamed test changes its line here in the same PR.
 
 ### 3.1 When the exchange is offered
 
@@ -32,8 +32,8 @@ Nothing here is implemented yet: each requirement names the code that will enfor
 
 ### 3.2 The watched lock
 
-**R3 — A trade's HNS lock address is watched from the moment its terms are kept.** When a trade gets its terms (the taker keeping the maker's answer, the maker answering a take), its HNS lock address is added to the profile's light wallet (`POST /wallet/<id>/import`, which hsd takes on a watch-only wallet only), and the app waits out hsd's filter delay before going on (`net/pool.js` `queueFilterLoad`, 100 ms; the app waits `LIGHT_FILTER_SETTLE`, as before the first reread). An address that is already there is not an error. Both sides do this, in the app and in the daemon.
-*Enforced:* `noncustodial/spv_wallet.rs::SpvWallet::{watch_address, watches}`, `exchange_io/light.rs::ensure_watched`, `exchange_io/job.rs::{on_take, on_accept}`. *Pinned:* `spv_wallet_tests::watching_an_address_twice_is_no_error`, `exchange_light_tests::keeping_terms_watches_the_lock_address_before_anything_else`, and against real hsd `live_light_it::live_a_watched_lock_and_its_claim_are_seen_through_the_spv_node`.
+**R3 — A trade's HNS lock address is watched from the moment its terms are kept.** When a trade gets its terms (the taker keeping the maker's answer, the maker answering a take), its HNS lock address is added to the profile's light wallet (`POST /wallet/<id>/import`, which hsd takes on a watch-only wallet only), and the app waits out hsd's filter delay before going on (`net/pool.js` `queueFilterLoad`, 100 ms; the app waits `LIGHT_FILTER_SETTLE`, as before the first reread). An address that is already there is not an error: hsd refuses it with "Address already exists.", which the light client reads as "was there". Whether an address is watched cannot be asked on the wallet's key route, which answers 404 for an address the wallet only follows (`wallet/account.js` `derivePath`); the light client asks the plugin's RPC (`getaddressinfo`), in one batch with the wallet's selection before it and the selected wallet's id after it, because that RPC keeps one selected wallet for all its clients. Both sides do this, in the app and in the daemon.
+*Enforced:* `noncustodial/spv_wallet.rs::SpvWallet::{watch_address, watches}`, `exchange_io/light.rs::ensure_watched`, `exchange_io/job.rs::{on_take, on_accept}`. *Pinned:* `spv_wallet_tests::{watching_an_address_twice_is_no_error, an_imported_address_is_watched_though_the_wallet_has_no_key_for_it, an_answer_about_another_wallet_is_no_answer}`, `exchange_light_tests::keeping_terms_watches_the_lock_address_before_anything_else`, and against real hsd `live_light_it::live_a_watched_lock_and_its_claim_are_seen_through_the_spv_node`.
 
 **R4 — Every step makes sure, and a lock watched late is reread for.** A light-mode exchange step first makes sure the lock address of every open trade is watched. If one had to be added when the trade is past its terms by more than the filter delay (a switch to light mode in mid-trade, a wallet made again), the node rereads from below the trade start: a height below the tip by twice the blocks that ten-minute spacing gives for the time since `t0`, plus 12. One reread per trade for this reason, recorded on the trade.
 *Enforced:* `exchange_io/light.rs::{ensure_watched, reread_height, reread_once}`. *Pinned:* `exchange_light_tests::{a_lock_address_added_late_is_reread_for_once, the_reread_starts_below_the_trade_start}`, and against real hsd `live_light_it::live_a_lock_mined_before_it_was_watched_is_found_by_a_reread`.
@@ -43,8 +43,8 @@ Nothing here is implemented yet: each requirement names the code that will enfor
 
 ### 3.3 What counts as seen
 
-**R6 — The lock is read as on a full node, from the light wallet.** `hns_observe::observe` runs unchanged over the light client: the wallet's transactions on the lock address stand for the node's address index (light mode R4), with their heights, their coinbase mark and their witnesses. A lock or a spend that is not in a block is not a lock or a spend; nothing is concluded from a transaction's absence. A secret that hashes to `H` counts wherever a witness shows it.
-*Enforced:* `exchange_io/hns_observe.rs::observe`, the light arms of `NodeRpcClient`. *Pinned:* `exchange_light_tests::{an_unconfirmed_lock_in_the_light_wallet_is_no_lock, the_light_wallet_view_of_a_lock_is_the_full_nodes_view}`.
+**R6 — The lock is read as on a full node, from the light wallet.** `hns_observe::observe` runs unchanged over the light client: the wallet's transactions on the lock address stand for the node's address index (light mode R4), with their heights, their coinbase mark and their witnesses. The wallet's history is read to its end: hsd serves it a page a request (`max-history-txs`, 100), the oldest first, and a lock is among the newest. A lock or a spend that is not in a block is not a lock or a spend; nothing is concluded from a transaction's absence. A secret that hashes to `H` counts wherever a witness shows it.
+*Enforced:* `exchange_io/hns_observe.rs::observe`, the light arms of `NodeRpcClient`, `SpvWallet::history`. *Pinned:* `exchange_light_tests::{an_unconfirmed_lock_in_the_light_wallet_is_no_lock, the_light_wallet_view_of_a_lock_is_the_full_nodes_view}`, `spv_wallet_tests::a_history_longer_than_one_page_is_read_to_its_end`, and against real hsd `live_light_it::live_a_watched_lock_and_its_claim_are_seen_through_the_spv_node` (the lock, a coinbase output that is no lock, and the claim read the same on the SPV node and on the full node).
 
 **R7 — The Buyer reveals only with explorer agreement.** Before a step may reveal, the explorer is asked for the HNS lock's transaction (`/txs/<txid>`): it must name the block hash and the height the light wallet has for it. No answer, an unknown transaction or another block makes the lock unconfirmed for that step, with a line that says the explorer does not confirm it yet; the step is tried again on every sync. Without agreement by the reveal deadline the trade ends in refunds, as any trade whose lock was never confirmed.
 *Enforced:* `providers/hnsfans.rs::tx_block`, `exchange_io/light.rs::explorer_agreement`, `exchange_io/runner.rs::run_step`. *Pinned:* `exchange_light_tests::{no_reveal_while_the_explorer_is_silent, no_reveal_when_the_explorer_names_another_block, a_reveal_once_node_and_explorer_name_the_same_block, a_full_node_trade_asks_the_explorer_nothing}`.
@@ -80,7 +80,7 @@ Nothing here is implemented yet: each requirement names the code that will enfor
 
 - **What a reread from a recent height costs on mainnet is not measured.** The first reread of a wallet from height 0 took 48 minutes on one machine; a trade's reread covers hours of blocks, not years.
 - **How many mainnet peers serve filters is not known**, so neither is how hard it is to surround an SPV node. The explorer agreement is there for this.
-- **The prototype used a plain hash lock and curl.** The exchange's own lock script, the app's light client and `hns_observe` over it are first exercised by step 1 below.
+- **Reading a lock walks the whole wallet history.** hsd's wallet has no index by address, so every read of a lock address pages through all of the light wallet's transactions. On the loopback that is one request per hundred transactions, per open trade, per step.
 - **Shakedex, the Market's listing checks and Speed up stay off in light mode.** They are separate work.
 
 ## 6. Implementation plan
@@ -96,6 +96,6 @@ Each step is one PR. The setting appears in the last one, so nothing half-built 
 ## 7. Pointers
 
 - Prototype result (2026-12-08, hsd 8.0.0, regtest full node + SPV node): address imported first and a 1.5 s wait, then the lock: seen once mined, its claim seen once mined with the secret in the witness. Address imported and the lock sent with no wait: the lock was missed for good. Lock mined before the import: not seen, nor its claim. A claim sent through the SPV node reached the full node's mempool in 1.5 s. A reread found every missed transaction.
-- hsd: `wallet/http.js` (`POST /wallet/:id/import`, `POST /rescan`), `wallet/wallet.js` `_importAddress` ("Cannot import address into non watch-only wallet"), `wallet/nodeclient.js` `rescan`, `net/pool.js` `queueFilterLoad`.
+- hsd: `wallet/http.js` (`POST /wallet/:id/import`, `POST /rescan`, `GET /wallet/:id/key/:address`, `GET /wallet/:id/tx/history` with `after`), `wallet/wallet.js` `_importAddress` ("Cannot import address into non watch-only wallet", "Address already exists."), `wallet/rpc.js` (`selectwallet`, `getaddressinfo`, `getwalletinfo`), `wallet/nodeclient.js` `rescan`, `net/pool.js` `queueFilterLoad`.
 - Explorer: `/txs/<hash>` carries `block` and `height`; `/txs?address=<address>` lists an address's transactions; neither carries a witness.
 - Code this builds on: `src-tauri/src/exchange_io/{env.rs, hns_observe.rs, runner.rs, job.rs}`, `src-tauri/src/noncustodial/spv_wallet.rs`, `src-tauri/src/providers/hnsfans.rs`.

@@ -377,7 +377,7 @@ scripts/regtest.sh stop-cpfp            # `reset` stops it and wipes its data to
 
 ### Light mode (an SPV node and its full node)
 
-`live_light_it.rs` drives light mode against real hsd. `scripts/regtest.sh start-light` starts a pair with its own chain: a regtest full node serving BIP37 filters (`--bip37 --index-address --index-tx`, RPC 54037, p2p 54038) and an SPV node that peers only with it (`--spv --only=127.0.0.1:54038`, RPC 64037, wallet plugin on 64039), both with api-key `test`, data under `.regtest/light-full` and `.regtest/light-spv`. When neither node of the pair answers, the start deletes both data directories first, so every start after `stop-light` gets a fresh pair (hsd keeps a wallet per profile id, and the test's fixed profile id would find an earlier run's key). `reset` stops this pair too. The test is skipped while `HNS_IT_LIGHT_URL` is unset or empty:
+`live_light_it.rs` drives light mode against real hsd. `scripts/regtest.sh start-light` starts a pair with its own chain: a regtest full node serving BIP37 filters (`--bip37 --index-address --index-tx`, RPC 54037, p2p 54038) and an SPV node that peers only with it (`--spv --only=127.0.0.1:54038`, RPC 64037, wallet plugin on 64039), both with api-key `test`, data under `.regtest/light-full` and `.regtest/light-spv`. When neither node of the pair answers, the start deletes both data directories first, so every start after `stop-light` gets a fresh pair (hsd keeps a wallet per profile id, and the first test's fixed profile id would find an earlier run's key; the exchange's tests make a light wallet of their own, under a new id each). `reset` stops this pair too. The tests are skipped while `HNS_IT_LIGHT_URL` is unset or empty:
 
 ```bash
 scripts/regtest.sh start-light
@@ -388,7 +388,9 @@ scripts/regtest.sh stop-light
 
 | Test | Asserts |
 |------|---------|
-| `live_light_mode_syncs_sends_and_confirms_through_the_spv_node` | Coins mined on the full node; the first sync against the SPV node makes the watch-only wallet and the node rescans until the wallet holds the coinbases; the second sync has no errors and `get_write_capability` allows sending; a send built, signed and broadcast through the SPV node is `broadcasted`, reaches the full node, and once mined is `confirmed` from the SPV wallet |
+| `live_light_mode_syncs_sends_and_confirms_through_the_spv_node` | Coins mined on the full node; the first sync against the SPV node makes the watch-only wallet and the node rescans until the wallet holds the coinbases; the second sync has no errors and `get_write_capability` allows sending; a send built, signed and broadcast through the SPV node is `broadcasted`, reaches the full node, and once mined is `confirmed` from the SPV wallet. The wallet's history holds all 101 coinbases, one more than hsd serves a request |
+| `live_a_watched_lock_and_its_claim_are_seen_through_the_spv_node` | The exchange's HNS lock address is not the light wallet's: reading it is an error until the wallet is told to follow it, telling it twice is no error, and the wallet then says it watches it. A lock sent through the full node is, once mined, read by `hns_observe::observe` on the SPV node exactly as on the full node (outpoint, one confirmation, no spend); a coinbase output with a lock's script is no lock on either; the Buyer's claim, sent through the full node and mined, is read on the SPV node with a secret that hashes to the trade's hash |
+| `live_a_lock_mined_before_it_was_watched_is_found_by_a_reread` | A lock mined before the light wallet followed its address is not seen two blocks later, and is seen, with its three confirmations, after `POST /rescan` from the height below it |
 
 ### Covenant actions (Group D)
 
