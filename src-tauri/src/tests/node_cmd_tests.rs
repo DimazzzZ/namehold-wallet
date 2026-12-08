@@ -387,67 +387,65 @@ impl Drop for BundleDir {
     }
 }
 
-/// A bundle's hsd runs as the bundle's own Node.js on the bundle's start
-/// script, with the arguments every started node gets after it.
-#[test]
-fn a_bundled_hsd_runs_as_its_own_node_on_its_start_script() {
-    let root = BundleDir::new();
-    let script = node::bundle_script(root.path());
+fn lay_out_bundle(root: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let script = node::bundle_script(root);
     std::fs::create_dir_all(script.parent().unwrap()).unwrap();
     std::fs::write(&script, "// hsd").unwrap();
-    let node_exe = root
-        .path()
-        .join(if cfg!(windows) { "node.exe" } else { "node" });
+    let node_exe = root.join(if cfg!(windows) { "node.exe" } else { "node" });
     std::fs::write(&node_exe, "").unwrap();
-
-    let script_text = script.to_string_lossy().into_owned();
-    let cmd = node::hsd_command(
-        &script_text,
-        "/data",
-        "node-key",
-        crate::noncustodial::rpc::NodeMode::Spv,
-        Network::Main,
-    )
-    .unwrap();
-    assert_eq!(cmd.get_program(), node_exe.as_os_str());
-    let args = args_of(&cmd);
-    assert_eq!(args[0], script_text);
-    assert_eq!(args[1], "--prefix=/data");
-    assert!(args.contains(&"--spv".to_string()), "{args:?}");
-    let version = node::hsd_program(&script_text);
-    assert_eq!(version.get_program(), node_exe.as_os_str());
+    (script, node_exe)
 }
 
-/// Only a bundle's own start script is run through a Node.js beside it: a
-/// script elsewhere under the folder, a bundle without its Node.js and a
-/// system hsd all run as they are.
+/// The app's bundle runs as the bundle's own Node.js on the bundle's start
+/// script, and everything a started node is told follows the script.
 #[test]
-fn a_program_that_is_no_bundle_script_runs_as_it_is() {
+fn the_apps_bundle_runs_as_its_own_node_on_its_start_script() {
     let root = BundleDir::new();
-    let script = node::bundle_script(root.path());
-    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
-    std::fs::write(&script, "// hsd").unwrap();
-    // No Node.js beside it yet.
-    assert_eq!(node::bundle_node_for(&script), None);
-    let as_is = node::hsd_program(&script.to_string_lossy());
-    assert_eq!(as_is.get_program(), script.as_os_str());
-    assert_eq!(as_is.get_args().count(), 0);
+    let (script, node_exe) = lay_out_bundle(root.path());
+    let script_text = script.to_string_lossy().into_owned();
+    let mut cmd = node::hsd_program_under(&script_text, Some(root.path()));
+    assert_eq!(cmd.get_program(), node_exe.as_os_str());
+    assert_eq!(args_of(&cmd), vec![script_text.clone()]);
+    cmd.arg("--version");
+    assert_eq!(args_of(&cmd), vec![script_text, "--version".to_string()]);
+}
 
-    std::fs::write(
-        root.path()
-            .join(if cfg!(windows) { "node.exe" } else { "node" }),
-        "",
-    )
-    .unwrap();
-    assert!(node::bundle_node_for(&script).is_some());
+/// Only the app's own bundle is run through the Node.js beside it. A script
+/// of the same shape in another folder (a configured path the user confirmed
+/// as that file, or an install found on the system) runs as it is, whatever
+/// executable sits next to it; so does the bundle without its Node.js, and
+/// any other file of the bundle.
+#[test]
+fn a_program_outside_the_apps_bundle_runs_as_it_is() {
+    let managed = BundleDir::new();
+    let (script, node_exe) = lay_out_bundle(managed.path());
+    let elsewhere = BundleDir::new();
+    let (foreign, _foreign_node) = lay_out_bundle(elsewhere.path());
+
+    let as_is = node::hsd_program_under(&foreign.to_string_lossy(), Some(managed.path()));
+    assert_eq!(as_is.get_program(), foreign.as_os_str());
+    assert_eq!(as_is.get_args().count(), 0);
+    assert_eq!(node::bundle_node_for(&foreign, Some(managed.path())), None);
+    // No bundle folder known: nothing is a bundle.
+    assert_eq!(node::bundle_node_for(&script, None), None);
     // Another file of the bundle is not its start script.
     let other = script.with_file_name("spvnode");
     std::fs::write(&other, "// spv").unwrap();
-    assert_eq!(node::bundle_node_for(&other), None);
+    assert_eq!(node::bundle_node_for(&other, Some(managed.path())), None);
     assert_eq!(
-        node::bundle_node_for(std::path::Path::new("/opt/homebrew/bin/hsd")),
+        node::bundle_node_for(
+            std::path::Path::new("/opt/homebrew/bin/hsd"),
+            Some(managed.path())
+        ),
         None
     );
+    // The bundle itself, until its Node.js is gone.
+    assert_eq!(
+        node::bundle_node_for(&script, Some(managed.path())),
+        Some(node_exe.clone())
+    );
+    std::fs::remove_file(&node_exe).unwrap();
+    assert_eq!(node::bundle_node_for(&script, Some(managed.path())), None);
 }
 
 /// No key, no node: hsd turns authentication off by itself on a loopback

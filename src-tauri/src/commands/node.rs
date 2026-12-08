@@ -83,38 +83,56 @@ fn bundle_node(root: &std::path::Path) -> std::path::PathBuf {
     root.join(if cfg!(windows) { "node.exe" } else { "node" })
 }
 
-/// The start script of the hsd bundle in `~/.namehold/hsd/<id>`, when the
-/// bundle is there.
+/// The one folder a bundle is run from: `~/.namehold/hsd/<id>`, inside the
+/// app's own folder, beside the wallet database.
 #[cfg_attr(coverage_nightly, coverage(off))]
-fn bundled_hsd_script() -> Option<String> {
+fn managed_bundle_root() -> Option<std::path::PathBuf> {
     let home = std::env::var("HOME")
         .ok()
         .filter(|h| !h.is_empty())
         .or_else(|| std::env::var("USERPROFILE").ok())?;
-    let root = std::path::Path::new(&home)
-        .join(".namehold")
-        .join("hsd")
-        .join(HSD_BUNDLE_ID);
+    Some(
+        std::path::Path::new(&home)
+            .join(".namehold")
+            .join("hsd")
+            .join(HSD_BUNDLE_ID),
+    )
+}
+
+/// The start script of the app's hsd bundle, when the bundle is there.
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn bundled_hsd_script() -> Option<String> {
+    let root = managed_bundle_root()?;
     let script = bundle_script(&root);
-    (script.is_file() && bundle_node(&root).is_file()).then(|| script.to_string_lossy().to_string())
+    bundle_node_for(&script, Some(&root)).map(|_| script.to_string_lossy().to_string())
 }
 
-/// The Node.js that runs `program`, when `program` is the start script of a
-/// bundle (`<root>/node_modules/hsd/bin/hsd` with `<root>/node` beside it).
-pub(crate) fn bundle_node_for(program: &std::path::Path) -> Option<std::path::PathBuf> {
-    let root = program.ancestors().nth(4)?;
+/// The Node.js that runs `program`: the app's bundle's own, and only when
+/// `program` is that bundle's start script. A script of the same shape
+/// anywhere else (a configured `hsd_path`, an install found on the system)
+/// gets none: the user confirmed that file, not an executable beside it.
+pub(crate) fn bundle_node_for(
+    program: &std::path::Path,
+    managed_root: Option<&std::path::Path>,
+) -> Option<std::path::PathBuf> {
+    let root = managed_root?;
     let node = bundle_node(root);
-    (program == bundle_script(root) && node.is_file()).then_some(node)
+    (program == bundle_script(root) && program.is_file() && node.is_file()).then_some(node)
 }
 
-/// The command that runs the hsd at `binary`. A bundle's hsd is a script
+/// The command that runs the hsd at `binary`. The app's bundle is a script
 /// beside its own Node.js and runs as `node <script>`: Windows runs no script
 /// by its first line, and elsewhere that line would pick whatever `node` the
 /// system has. Any other program runs as it is. On Windows the process gets
 /// no console window.
 pub(crate) fn hsd_program(binary: &str) -> Command {
+    hsd_program_under(binary, managed_bundle_root().as_deref())
+}
+
+/// [`hsd_program`] with the app's bundle folder given.
+pub(crate) fn hsd_program_under(binary: &str, managed_root: Option<&std::path::Path>) -> Command {
     #[allow(unused_mut)]
-    let mut cmd = match bundle_node_for(std::path::Path::new(binary)) {
+    let mut cmd = match bundle_node_for(std::path::Path::new(binary), managed_root) {
         Some(node) => {
             let mut cmd = Command::new(node);
             cmd.arg(binary);
