@@ -150,8 +150,8 @@ function ConnectionChoice({
       <div className="bg-white rounded-lg shadow-lg max-w-2xl w-full max-h-full overflow-y-auto p-8">
         <h1 className="text-2xl font-bold text-gray-900 mb-2">How do you want to connect?</h1>
         <p className="text-gray-500 mb-4">
-          Your keys and recovery phrase stay on this device whichever you pick. The choice is where
-          the wallet reads the chain and what it sends through. You can change it later in Settings.
+          Your keys and recovery phrase stay on this device whichever you pick. This decides how the
+          wallet reads the chain and sends; you can change it later in Settings.
         </p>
 
         {/* G1: network picked here gates the remote-node probe and seeds the
@@ -252,8 +252,8 @@ function ConnectionChoice({
           >
             <h3 className="font-bold text-gray-900">Remote Node</h3>
             <p className="text-xs text-gray-600 mt-2">
-              Point to an hsd full node that is already running, on this computer or somewhere else.
-              Fast setup. The node learns which addresses are yours; your keys stay here.
+              Point to an hsd full node that is already running, here or elsewhere. Fast setup. The
+              node learns which addresses are yours; your keys stay here.
             </p>
           </button>
 
