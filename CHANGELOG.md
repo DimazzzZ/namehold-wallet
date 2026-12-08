@@ -19,6 +19,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **The Windows app opened as a blank window.** On Windows the installed app started, its background sync started, and the window stayed empty: the interface failed while loading, before anything was drawn. Every Windows build from 0.6.0 to 0.9.0 has this (0.5.0 was the last that worked); macOS and Linux do not. The interface's code is split into a few files, and the rule that sorted libraries into them looked at folder names that the package installer writes differently on Windows, so two of the files there each needed the other first. Libraries are now sorted by their own names, which gives the same files on every system, and a build in which two files need each other is refused instead of only warned about.
+
 ## [0.9.0] - 2026-12-07
 
 ### Added
