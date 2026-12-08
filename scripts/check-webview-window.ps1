@@ -1,7 +1,11 @@
 # Checks that the running Namehold window on Windows has drawn its interface.
 #
-# The app must have been started with WebView2's debugging port open:
+# The app must have been started with WebView2's debugging port open, by
+# either of:
 #   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
+#   HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments,
+#     value "namehold-wallet.exe" = "--remote-debugging-port=9222"
+# (GitHub's Windows runners take only the second).
 # This reads the page over that port and fails when React has mounted nothing
 # (an empty window), printing the page's uncaught exceptions, which say why.
 # A process that stays up and creates its database proves nothing about the

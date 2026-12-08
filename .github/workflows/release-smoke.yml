@@ -106,7 +106,11 @@ jobs:
           if (-not $app) { throw "the app's .exe was not installed" }
           Write-Output "installed at $($app.FullName)"
           # The debugging port lets the last check read what the window shows.
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
+          # WebView2 takes it from this per-application registry value; the
+          # environment variable of the same purpose is not picked up here.
+          $args = 'HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $args -Force | Out-Null
+          Set-ItemProperty -Path $args -Name $app.Name -Value '--remote-debugging-port=9222'
           $p = Start-Process -FilePath $app.FullName -PassThru
           try {
             Start-Sleep -Seconds 45
