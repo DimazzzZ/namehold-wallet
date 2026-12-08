@@ -6,6 +6,23 @@ name: AppImage
 # the pull request that breaks it. Nothing is signed, uploaded or published.
 
 on:
+  # main runs it too, so its build cache is saved where every pull request can
+  # restore it: a pull request's own cache is readable by that pull request
+  # alone, so each one built the AppImage from nothing.
+  push:
+    branches: [main]
+    paths:
+      - "src-tauri/tauri.conf.json"
+      - "src-tauri/Cargo.toml"
+      - "src-tauri/Cargo.lock"
+      - "src-tauri/build.rs"
+      - "src-tauri/src/bin/**"
+      - "src-tauri/src/daemon/**"
+      - "scripts/stage-sidecar.sh"
+      - "scripts/preseed-apprun.sh"
+      - "scripts/check-appimage.sh"
+      - ".github/workflows/appimage.yml"
+      - ".github/workflows/release.yml"
   pull_request:
     paths:
       - "src-tauri/tauri.conf.json"
@@ -61,6 +78,7 @@ jobs:
         with:
           workspaces: src-tauri
           shared-key: appimage
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

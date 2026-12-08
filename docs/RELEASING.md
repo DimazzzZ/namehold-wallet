@@ -97,7 +97,7 @@ Run a pre-release first when `release.yml` or its scripts changed: the same manu
 
 ## Pinned actions and toolchain
 
-Every `uses:` names a commit SHA (`scripts/check-supply-chain.mjs` refuses anything else) and Dependabot proposes the bumps weekly. These it does not bump, so they are done by hand: `dtolnay/rust-toolchain`, pinned to a commit of its `stable` branch; its `toolchain:` input and `rust-toolchain.toml`, which must be the same version in every workflow; the `--version` of `cargo install tauri-driver` and `cargo install cargo-audit`; and the Tauri CLI in `scripts/release-signer`, which must be a version `pnpm-lock.yaml` also pins (`npm install --package-lock-only --ignore-scripts` there after changing it).
+Every `uses:` names a commit SHA (`scripts/check-supply-chain.mjs` refuses anything else) and Dependabot proposes the bumps weekly. These it does not bump, so they are done by hand: `dtolnay/rust-toolchain`, pinned to a commit of its `stable` branch; its `toolchain:` input and `rust-toolchain.toml`, which must be the same version in every workflow; the `--version` of `cargo install tauri-driver`; the `tool:` versions of `taiki-e/install-action` (`cargo-nextest`, `cargo-audit`); and the Tauri CLI in `scripts/release-signer`, which must be a version `pnpm-lock.yaml` also pins (`npm install --package-lock-only --ignore-scripts` there after changing it).
 
 ---
 
