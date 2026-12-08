@@ -879,6 +879,7 @@ struct FakeExplorer {
     blocks: std::sync::Mutex<HashMap<String, (String, i64)>>,
     silent: bool,
     asked: std::sync::Mutex<Vec<String>>,
+    pays: std::sync::Mutex<Vec<(String, String)>>,
 }
 
 impl FakeExplorer {
@@ -889,6 +890,13 @@ impl FakeExplorer {
             .unwrap()
             .insert(txid.to_owned(), (block.to_owned(), height));
         e
+    }
+    fn paying(self, txid: &str, address: &str) -> FakeExplorer {
+        self.pays
+            .lock()
+            .unwrap()
+            .push((txid.to_owned(), address.to_owned()));
+        self
     }
     fn silent() -> FakeExplorer {
         FakeExplorer {
@@ -914,6 +922,19 @@ impl LockExplorer for FakeExplorer {
     }
     async fn answers(&self) -> bool {
         !self.silent
+    }
+    async fn tx_pays(&self, txid: &str, address: &str) -> Result<bool, crate::error::AppError> {
+        if self.silent {
+            return Err(crate::error::AppError::Other(
+                "the explorer does not answer".into(),
+            ));
+        }
+        Ok(self
+            .pays
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(t, a)| t == txid && a == address))
     }
 }
 
@@ -1149,8 +1170,16 @@ async fn an_announced_lock_the_node_missed_is_reread_for_and_not_more_than_twice
     let shallow = FakeExplorer::naming(&f.hns_funding.txid(), "b100", 100);
     crate::exchange_io::job::tick_with(&at(t0 + 600), Some(&shallow)).await;
     assert!(wallet.rereads().is_empty());
-    // Two blocks deep: the node rereads from below the trade start.
-    let deep = FakeExplorer::naming(&f.hns_funding.txid(), "b99", 99);
+    // Two blocks deep, but not paying this trade's lock: the Seller's word
+    // names some other mined transaction, and nothing is reread.
+    let elsewhere = FakeExplorer::naming(&f.hns_funding.txid(), "b99", 99)
+        .paying(&f.hns_funding.txid(), "rs1qsomewhereelse");
+    crate::exchange_io::job::tick_with(&at(t0 + 600), Some(&elsewhere)).await;
+    assert!(wallet.rereads().is_empty());
+    // Two blocks deep and paying the lock: the node rereads from below the
+    // trade start.
+    let deep = FakeExplorer::naming(&f.hns_funding.txid(), "b99", 99)
+        .paying(&f.hns_funding.txid(), &lock_address(&f.terms));
     crate::exchange_io::job::tick_with(&at(t0 + 600), Some(&deep)).await;
     assert_eq!(wallet.rereads(), vec![100 - (2 + 12)]);
     // Not again within thirty minutes; again after them.

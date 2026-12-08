@@ -92,6 +92,15 @@ async fn ready_trading_ctx(state: &State<'_, AppState>) -> Result<Ctx, AppError>
     )
     .await
     .map_err(|r| AppError::InvalidInput(r.into()))?;
+    Ok(ctx)
+}
+
+/// [`ready_trading_ctx`] for a command that starts a trade (a take, an
+/// offer): in light mode the network's explorer must also answer (spec
+/// 2026-12-08 R2). A trade under way, a BTC withdrawal or a Seller's Commit
+/// does not wait for it.
+async fn ready_to_start_ctx(state: &State<'_, AppState>) -> Result<Ctx, AppError> {
+    let ctx = ready_trading_ctx(state).await?;
     if let Some(r) = light_explorer_refusal(&ctx.node, &ctx.settings, ctx.network).await {
         return Err(AppError::InvalidInput(r.into()));
     }
@@ -852,7 +861,7 @@ pub async fn exchange_create_offer(
     max_hns: String,
     total_hns: Option<String>,
 ) -> Result<OfferRow, AppError> {
-    let ctx = ready_trading_ctx(&state).await?;
+    let ctx = ready_to_start_ctx(&state).await?;
     // Unlocked before the secure window opens, not after it.
     if side == Side::Buy {
         with_signer(&state, &ctx, |_| Ok(()))?;
@@ -1156,7 +1165,7 @@ pub async fn exchange_take_offer(
     offer_id: String,
     hns_amount: String,
 ) -> Result<TradeRow, AppError> {
-    let ctx = ready_trading_ctx(&state).await?;
+    let ctx = ready_to_start_ctx(&state).await?;
     let amount = parse_hns(&hns_amount)?;
     let cfg = env::config(&ctx.settings, ctx.network);
     let relay = env::relay(&cfg, ctx.network)?

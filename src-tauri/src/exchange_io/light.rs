@@ -117,9 +117,10 @@ pub fn reread_height(tip: i64, t0: u64, now: u64) -> u32 {
 /// What [`prepare_step`] did.
 #[derive(Debug, Default)]
 pub struct Prepared {
-    /// The node was asked to reread the chain, or a reread it needs could not
-    /// be asked: what it shows is not the chain, so this step reads nothing
-    /// of HNS.
+    /// The node was asked to reread the chain, or a reread a late trade needs
+    /// could not be asked (R4): what it shows is not the chain, so this step
+    /// reads nothing of HNS. A refused R8 reread does not set it: the
+    /// trade's address was watched in time, only one lock may be missing.
     pub reread: bool,
     pub errors: Vec<String>,
 }
@@ -146,7 +147,7 @@ pub async fn prepare_step(
     let mut out = Prepared::default();
     let mut late: Vec<(String, u64)> = Vec::new();
     // Buyers' trades whose Seller announced a lock: R8 below.
-    let mut announced: Vec<(String, u64)> = Vec::new();
+    let mut announced: Vec<(String, String, u64)> = Vec::new();
     for t in store::trades(conn, profile_id)? {
         if t.finished || t.network != network.as_str() {
             continue;
@@ -171,7 +172,8 @@ pub async fn prepare_step(
         if t.role == Role::Buyer {
             if let (Some((txid, _)), Some(h)) = (&t.hns_lock, &t.holdings) {
                 if h.committed && h.sent.hns_claim_at.is_none() {
-                    announced.push((txid.clone(), terms.start));
+                    let lock = hns_htlc::lock_address(network, &terms.hns_params()?)?;
+                    announced.push((txid.clone(), lock, terms.start));
                 }
             }
         }
@@ -250,7 +252,7 @@ async fn reread_for_announced_lock(
     network: Network,
     node: &dyn NodeRpc,
     explorer: Option<&dyn LockExplorer>,
-    announced: &[(String, u64)],
+    announced: &[(String, String, u64)],
     now: u64,
     mut out: Prepared,
 ) -> Result<Prepared, AppError> {
@@ -262,26 +264,33 @@ async fn reread_for_announced_lock(
     }
     let last = crate::db::queries::get_settings(conn)?
         .get(&last_reread_key(network))
+        // Written only by `record_reread`; a value that does not parse
+        // limits nothing, and the next reread writes a good one.
         .and_then(|v| v.parse::<u64>().ok());
     if last.is_some_and(|t| now < t.saturating_add(REREAD_EVERY_SECS)) {
         return Ok(out);
     }
+    // Best effort: a node that does not answer is asked again next step.
     let Ok(info) = node.get_blockchain_info().await else {
         return Ok(out);
     };
     let mut from: Option<u32> = None;
-    for (txid, t0) in announced {
-        let mined_here = node
-            .get_raw_transaction(txid)
-            .await
-            .is_ok_and(|t| t.get("blockhash").is_some_and(serde_json::Value::is_string));
-        if mined_here {
+    for (txid, lock, t0) in announced {
+        if mined_here(node, txid).await {
             continue;
         }
+        // No answer, or an unknown or unmined transaction: nothing to reread
+        // for yet.
         let Ok(Some((_, height))) = explorer.tx_block(txid).await else {
             continue;
         };
         if info.blocks - height + 1 < 2 {
+            continue;
+        }
+        // The Seller's word names the transaction: only one the explorer
+        // shows paying this trade's lock address counts, or any mined
+        // transaction would make the node reread.
+        if !matches!(explorer.tx_pays(txid, lock).await, Ok(true)) {
             continue;
         }
         let h = reread_height(info.blocks, *t0, now);
@@ -290,16 +299,24 @@ async fn reread_for_announced_lock(
     let Some(from) = from else {
         return Ok(out);
     };
+    // Recorded before it is asked: a reread whose record could not be written
+    // would otherwise be asked again on every step.
+    record_reread(conn, network, info.blocks, now)?;
     match node.light_reread(from).await {
-        Ok(()) => {
-            record_reread(conn, network, info.blocks, now)?;
-            out.reread = true;
-        }
+        Ok(()) => out.reread = true,
         Err(e) => out.errors.push(format!(
             "light mode: the reread for an announced lock was not asked: {e}"
         )),
     }
     Ok(out)
+}
+
+/// Whether the light wallet has `txid` in a block: its own record names a
+/// block hash. Any other answer (none, an error, an unmined record) is no.
+pub async fn mined_here(node: &dyn NodeRpc, txid: &str) -> bool {
+    node.get_raw_transaction(txid)
+        .await
+        .is_ok_and(|t| t.get("blockhash").is_some_and(serde_json::Value::is_string))
 }
 
 /// The explorer as the exchange in light mode asks it (R7, R8, ADR-0007).
@@ -310,6 +327,8 @@ pub trait LockExplorer: Send + Sync {
     async fn tx_block(&self, txid: &str) -> Result<Option<(String, i64)>, AppError>;
     /// Whether it answers at all.
     async fn answers(&self) -> bool;
+    /// Whether it shows `txid` paying `address`.
+    async fn tx_pays(&self, txid: &str, address: &str) -> Result<bool, AppError>;
 }
 
 #[async_trait::async_trait]
@@ -317,6 +336,15 @@ impl LockExplorer for crate::providers::hnsfans::HnsFansClient {
     async fn tx_block(&self, txid: &str) -> Result<Option<(String, i64)>, AppError> {
         crate::providers::hnsfans::HnsFansClient::tx_block(self, txid).await
     }
+    async fn tx_pays(&self, txid: &str, address: &str) -> Result<bool, AppError> {
+        Ok(self
+            .tx_output_addresses(txid)
+            .await?
+            .iter()
+            .any(|a| a == address))
+    }
+    /// Stricter than `HnsFansClient::health`, which counts a 5xx as
+    /// reachable: only a 2xx is an explorer that answers.
     async fn answers(&self) -> bool {
         self.get_with_fallback_explorer("/txs?limit=1")
             .await

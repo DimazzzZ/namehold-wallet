@@ -1445,7 +1445,13 @@ async fn live_a_light_mode_buyer_reveals_only_with_explorer_agreement() {
     assert_eq!(send(&stand.full, &funding).await, Taken::Yes);
     stand.mine(1).await;
 
-    // The explorer does not know the lock yet: no reveal.
+    // The explorer does not know the lock yet (its 404): no reveal.
+    let unknown = server
+        .mock("GET", format!("/txs/{}", funding.txid()).as_str())
+        .with_status(404)
+        .with_body(r#"{"error":"Not found"}"#)
+        .create_async()
+        .await;
     let r = tick_light_buyer(&c, &stand, &explorer, &srcs, &relay, &watch).await;
     let bt = the_trade(&c, LIGHT_BUYER);
     assert!(
@@ -1462,6 +1468,7 @@ async fn live_a_light_mode_buyer_reveals_only_with_explorer_agreement() {
         bt.last_error
     );
 
+    unknown.remove_async().await;
     // It names another block: still no reveal, though nothing else stops one.
     let other = explorer_stand_in(
         &mut server,
@@ -1736,4 +1743,143 @@ async fn live_a_light_mode_buyer_without_agreement_by_the_deadline_refunds() {
         .await
         .unwrap();
     assert!(seen.revealed.is_none());
+}
+
+/// R8 against real hsd: the Seller announced a lock that the light wallet
+/// missed (its address was watched only after the lock was mined) and the
+/// explorer stand-in shows two blocks deep, paying the lock address: the
+/// light Buyer's step asks the node to reread, and the lock appears.
+#[tokio::test]
+async fn live_an_announced_lock_the_light_wallet_missed_is_reread_for() {
+    let Some(stand) = light_stand().await else {
+        eprintln!(
+            "skip live_an_announced_lock: set HNS_IT_LIGHT_URL (scripts/regtest.sh start-light)"
+        );
+        return;
+    };
+    let c = rusqlite::Connection::open_in_memory().unwrap();
+    crate::db::migrations::run(&c).unwrap();
+    let bm = fx::buyer_master();
+    enable_exchange(&c, LIGHT_BUYER, &bm);
+    let p = Policy::for_network(NET);
+    let nonce = keys::new_secret_nonce();
+    let terms = terms_started_with(unix_now(), &nonce);
+    let fake = FakeBtc::new(unix_now() as u32);
+    let srcs: Vec<Box<dyn BtcSource>> = vec![Box::new(fake.clone())];
+    let (relay, watch) = (FakeRelay::default(), FakeRelay::default());
+    let mut server = mockito::Server::new_async().await;
+    let _answers = explorer_answers(&mut server).await;
+    let explorer = HnsFansClient::new(&server.url());
+
+    // The Seller's lock is mined before the light wallet follows its address.
+    let bacct = store::account(&c, LIGHT_BUYER).unwrap().unwrap();
+    fake.fund(
+        &btc_account::address_at(&bacct.btc_xpub, NET, 0, 0).unwrap(),
+        1_000_000,
+    );
+    let coins = btc_wallet::coins(srcs[0].as_ref(), &bacct, NET)
+        .await
+        .unwrap();
+    let bc = commit::buyer_commit(&commit::BuyerCommitInput {
+        master: &bm,
+        account: 0,
+        trade_index: 0,
+        secret_nonce: &nonce,
+        terms: &terms,
+        policy: &p,
+        btc_coins: &coins,
+        btc_change_to: &btc_account::address_at(&bacct.btc_xpub, NET, 1, 0).unwrap(),
+        btc_refund_to: &btc_account::address_at(&bacct.btc_xpub, NET, 0, 1).unwrap(),
+        btc_rate: 1,
+        hns_rate: 1,
+        hns_to: &addr(&key("light buyer payout 3")),
+    })
+    .unwrap();
+    let seller_btc_to = fx::btc_address(&fx::seller_master(), 0, 0);
+    let (funding, _) = sellers_commit(&stand, &terms, &bc.btc_lock, &seller_btc_to).await;
+    assert_eq!(send(&stand.full, &funding).await, Taken::Yes);
+    stand.mine(1).await;
+    let lock_addr = hns_htlc::lock_address(NET, &terms.hns_params().unwrap()).unwrap();
+    assert!(stand.wallet.watch_address(&lock_addr).await.unwrap());
+    tokio::time::sleep(LIGHT_FILTER_SETTLE).await;
+    stand.mine(1).await;
+    assert!(
+        !crate::exchange_io::light::mined_here(&stand.spv, &funding.txid()).await,
+        "the light wallet missed the lock"
+    );
+
+    // The Buyer's trade, committed, with the Seller's announcement, its
+    // address recorded as watched (no late-watch reread of R4).
+    let offer_key = relay_msg::new_relay_key();
+    let offer = Offer {
+        version: 1,
+        network: NET.as_str().into(),
+        side: Side::Sell,
+        price_msat_per_hns: fx::PRICE,
+        min_hns: 100_000_000,
+        max_hns: 10_000_000_000,
+        maker_relay_pubkey: relay_msg::relay_pubkey_hex(&offer_key),
+        created_at: terms.start,
+        expires_at: terms.start + 86_400,
+        nonce: relay_msg::random_hex16(),
+    }
+    .sign(&offer_key)
+    .unwrap();
+    let t = Trade {
+        profile_id: LIGHT_BUYER.into(),
+        trade_id: terms.trade_id.clone(),
+        network: NET.as_str().into(),
+        role: Role::Buyer,
+        maker: false,
+        offer,
+        trade_index: 0,
+        relay_key: relay_msg::new_relay_key(),
+        counterparty_key: None,
+        hns_amount: terms.hns_amount,
+        btc_sats: terms.btc_amount,
+        price_msat: terms.price_msat_per_hns,
+        terms: None,
+        holdings: None,
+        status: None,
+        declined: None,
+        last_error: None,
+        watchtower: "none".into(),
+        hns_lock: None,
+        request: None,
+        secret_nonce: None,
+        terminal_at: None,
+        finished: false,
+        version: 0,
+        created_at: terms.start,
+        updated_at: terms.start,
+    };
+    store::insert_trade(&c, &t).unwrap();
+    let mut t = store::trade(&c, LIGHT_BUYER, &terms.trade_id)
+        .unwrap()
+        .unwrap();
+    t.terms = Some(terms.clone());
+    t.holdings = Some(bc.holdings.clone());
+    t.hns_lock = Some((funding.txid(), 0));
+    assert!(store::commit_trade(&c, &mut t, unix_now()).unwrap());
+    store::mark_light_watched(&c, LIGHT_BUYER, &terms.trade_id, terms.start).unwrap();
+
+    // The explorer shows the lock two blocks deep, paying the lock address.
+    explorer_stand_in(
+        &mut server,
+        &stand.full_url(),
+        &stand.key,
+        &funding.txid(),
+        None,
+    )
+    .await;
+    tick_light_buyer(&c, &stand, &explorer, &srcs, &relay, &watch).await;
+    let settings = crate::db::queries::get_settings(&c).unwrap();
+    assert!(
+        settings.contains_key(&crate::exchange_io::light::last_reread_key(NET)),
+        "the step asked for a reread"
+    );
+    wait_for("the reread to bring the announced lock", || async {
+        crate::exchange_io::light::mined_here(&stand.spv, &funding.txid()).await
+    })
+    .await;
 }

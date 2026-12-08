@@ -63,10 +63,7 @@ pub async fn send_hns(io: &HnsIo<'_>, tx_hex: &str) -> Result<bool, AppError> {
         // Any answer but the wallet's own transaction in a block (none, an
         // error, a reply without a block hash) sends it again: a resend
         // costs nothing, and only a mined one may stop them.
-        let mined = node
-            .get_raw_transaction(&txid)
-            .await
-            .is_ok_and(|t| t.get("blockhash").is_some_and(|b| b.is_string()));
+        let mined = crate::exchange_io::light::mined_here(node, &txid).await;
         if !mined {
             node.send_raw_transaction(tx_hex).await?;
         }

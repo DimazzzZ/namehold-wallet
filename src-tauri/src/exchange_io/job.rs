@@ -717,6 +717,13 @@ fn on_btc_locked(ctx: &Ctx<'_>, m: &Message, a: &LockAnnouncement) -> Result<(),
 /// lock by its address on its own node.
 fn on_hns_locked(ctx: &Ctx<'_>, m: &Message, a: &LockAnnouncement) -> Result<(), AppError> {
     let mut t = counterparty_trade(ctx, m, &a.terms_id)?;
+    // The counterparty's word goes into requests (the explorer's path, R8):
+    // a transaction id and nothing else.
+    if a.txid.len() != 64 || !a.txid.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(AppError::InvalidInput(
+            "an HNS lock announced with a malformed transaction id".into(),
+        ));
+    }
     if t.role == Role::Buyer && t.hns_lock.is_none() {
         t.hns_lock = Some((a.txid.clone(), a.vout));
         // Preferred, never trusted: the Buyer's observer takes this coin

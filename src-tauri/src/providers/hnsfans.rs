@@ -407,7 +407,7 @@ impl HnsFansClient {
     /// reply with a height and no block, or without both fields, is not the
     /// explorer's: an error, never a verdict.
     pub async fn tx_block(&self, hash: &str) -> Result<Option<(String, i64)>, AppError> {
-        let path = format!("/txs/{}", hash.trim());
+        let path = format!("/txs/{}", txid_hex(hash)?);
         let resp = self.get_with_fallback(&path).await?;
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
@@ -419,6 +419,11 @@ impl HnsFansClient {
             )));
         }
         let body = read_explorer_json(resp).await?;
+        if body.get("hash").and_then(serde_json::Value::as_str) != Some(txid_hex(hash)?) {
+            return Err(AppError::ExplorerFormat(format!(
+                "HNSFans answered for another transaction than {hash}: {body}"
+            )));
+        }
         let height = body.get("height").and_then(serde_json::Value::as_i64);
         match (height, body.get("block")) {
             (Some(h), Some(serde_json::Value::Null)) if h < 0 => Ok(None),
@@ -427,6 +432,27 @@ impl HnsFansClient {
                 "HNSFans returned an unrecognized tx payload for {hash}: {body}"
             ))),
         }
+    }
+
+    /// The addresses transaction `hash` pays (`/txs/:hash` `outputs[].address`);
+    /// empty when the explorer does not know it. A reply without an `outputs`
+    /// list is an error.
+    pub async fn tx_output_addresses(&self, hash: &str) -> Result<Vec<String>, AppError> {
+        let path = format!("/txs/{}", txid_hex(hash)?);
+        let resp = self.get_with_fallback(&path).await?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(Vec::new());
+        }
+        let body = read_explorer_json(resp).await?;
+        let Some(outputs) = body.get("outputs").and_then(|o| o.as_array()) else {
+            return Err(AppError::ExplorerFormat(format!(
+                "HNSFans returned an unrecognized tx payload for {hash}: {body}"
+            )));
+        };
+        Ok(outputs
+            .iter()
+            .filter_map(|o| o.get("address").and_then(|a| a.as_str()).map(str::to_owned))
+            .collect())
     }
 
     /// The name-bearing outputs of a single tx. Each carries the covenant
@@ -583,6 +609,19 @@ fn looks_like_empty_payload(body: &serde_json::Value) -> bool {
 
 /// `true` when `body` has `key` set to a JSON array (possibly empty) — the
 /// normal, recognized wrapper shape for a list endpoint.
+/// `hash` as a transaction id goes into a request path: 64 hex characters,
+/// nothing else (a counterparty names the HNS lock's transaction).
+fn txid_hex(hash: &str) -> Result<&str, AppError> {
+    let h = hash.trim();
+    if h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()) {
+        Ok(h)
+    } else {
+        Err(AppError::InvalidInput(format!(
+            "'{h}' is not a transaction id"
+        )))
+    }
+}
+
 fn has_array_field(body: &serde_json::Value, key: &str) -> bool {
     body.get(key).map(|v| v.is_array()).unwrap_or(false)
 }

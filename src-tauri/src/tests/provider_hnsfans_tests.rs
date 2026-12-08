@@ -998,41 +998,96 @@ async fn tx_block_is_none_for_an_unknown_or_unmined_transaction() {
     let mut server = Server::new_async().await;
     // As api.hnsfans.com answers a hash it does not know.
     server
-        .mock("GET", "/txs/aa")
+        .mock("GET", format!("/txs/{}", "aa".repeat(32)).as_str())
         .with_status(404)
         .with_body(r#"{"error":"Not found"}"#)
         .create_async()
         .await;
     server
-        .mock("GET", "/txs/bb")
-        .with_body(r#"{"hash":"bb","height":-1,"block":null,"confirmations":0}"#)
+        .mock("GET", format!("/txs/{}", "bb".repeat(32)).as_str())
+        .with_body(format!(
+            r#"{{"hash":"{}","height":-1,"block":null,"confirmations":0}}"#,
+            "bb".repeat(32)
+        ))
         .create_async()
         .await;
     let c = HnsFansClient::new(&server.url());
-    assert_eq!(c.tx_block("aa").await.unwrap(), None);
-    assert_eq!(c.tx_block("bb").await.unwrap(), None);
+    assert_eq!(c.tx_block(&"aa".repeat(32)).await.unwrap(), None);
+    assert_eq!(c.tx_block(&"bb".repeat(32)).await.unwrap(), None);
 }
 
 #[tokio::test]
 async fn tx_block_refuses_a_reply_that_is_not_the_explorers() {
     let mut server = Server::new_async().await;
     server
-        .mock("GET", "/txs/cc")
+        .mock("GET", format!("/txs/{}", "cc".repeat(32)).as_str())
         .with_body(r#"{"hash":"cc"}"#)
         .create_async()
         .await;
     server
-        .mock("GET", "/txs/dd")
-        .with_body(r#"{"hash":"dd","height":10,"block":null}"#)
+        .mock("GET", format!("/txs/{}", "dd".repeat(32)).as_str())
+        .with_body(format!(
+            r#"{{"hash":"{}","height":10,"block":null}}"#,
+            "dd".repeat(32)
+        ))
         .create_async()
         .await;
     server
-        .mock("GET", "/txs/ee")
+        .mock("GET", format!("/txs/{}", "ee".repeat(32)).as_str())
         .with_status(503)
         .create_async()
         .await;
     let c = HnsFansClient::new(&server.url());
     for h in ["cc", "dd", "ee"] {
-        assert!(c.tx_block(h).await.is_err(), "{h}");
+        assert!(c.tx_block(&h.repeat(32)).await.is_err(), "{h}");
     }
+}
+
+#[tokio::test]
+async fn a_transaction_id_that_is_not_one_never_reaches_the_explorer() {
+    let mut server = Server::new_async().await;
+    let any = server
+        .mock("GET", mockito::Matcher::Any)
+        .expect(0)
+        .create_async()
+        .await;
+    let c = HnsFansClient::new(&server.url());
+    for bad in [
+        "../addresses/x",
+        "ab",
+        &"zz".repeat(32),
+        &format!("{}?a=1", "ab".repeat(32)),
+    ] {
+        assert!(c.tx_block(bad).await.is_err(), "{bad}");
+        assert!(c.tx_output_addresses(bad).await.is_err(), "{bad}");
+    }
+    any.assert_async().await;
+}
+
+#[tokio::test]
+async fn tx_output_addresses_lists_what_a_transaction_pays() {
+    let mut server = Server::new_async().await;
+    let hash = "ab".repeat(32);
+    server
+        .mock("GET", format!("/txs/{hash}").as_str())
+        .with_body(r#"{"hash":"x","height":5,"block":"b","outputs":[{"action":"NONE","address":"hs1qa","value":1},{"action":"NONE","address":"hs1qb","value":2}]}"#)
+        .create_async()
+        .await;
+    let c = HnsFansClient::new(&server.url());
+    assert_eq!(
+        c.tx_output_addresses(&hash).await.unwrap(),
+        vec!["hs1qa", "hs1qb"]
+    );
+}
+
+#[tokio::test]
+async fn tx_block_refuses_an_answer_about_another_transaction() {
+    let mut server = Server::new_async().await;
+    server
+        .mock("GET", format!("/txs/{}", "aa".repeat(32)).as_str())
+        .with_body(MINED_TX)
+        .create_async()
+        .await;
+    let c = HnsFansClient::new(&server.url());
+    assert!(c.tx_block(&"aa".repeat(32)).await.is_err());
 }
