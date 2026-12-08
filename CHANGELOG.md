@@ -23,7 +23,7 @@
 - **The Windows app opened as a blank window.** On Windows the installed app started, its background sync started, and the window stayed empty: the interface failed while loading, before anything was drawn. Every Windows build from 0.6.0 to 0.9.0 has this (0.5.0 was the last that worked); macOS and Linux do not. The interface's code is split into a few files, and the rule that sorted libraries into them looked at folder names that the package installer writes differently on Windows, so two of the files there each needed the other first. Libraries are now sorted by their own names, which gives the same files on every system, and a build in which two files need each other is refused instead of only warned about.
 
 ### CI / tooling
-- The release smoke test reads the Windows window. It used to pass when the app stayed running and created its database, which every one of those Windows builds did with an empty window; it now also opens the installed app with WebView2's debugging port and fails unless the interface has mounted, printing the page's uncaught exceptions (`scripts/check-webview-window.ps1`, which can be run by hand against any running copy).
+- The release smoke test reads the Windows window. It used to pass when the app stayed running and created its database, which every one of those Windows builds did with an empty window; it now also reads the window the way a screen reader does and fails when the page in it holds nothing (`scripts/check-webview-window.ps1`, which can be run by hand against any running copy). Run against v0.9.0 it fails, as it should.
 
 ## [0.9.0] - 2026-12-07
 
