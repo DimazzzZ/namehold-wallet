@@ -11,14 +11,41 @@ fn coin_json(hash: &str, index: u32, address: &str, height: i64) -> serde_json::
     })
 }
 
+/// hsd's `isName` (`lib/wallet/common.js`, 8.0.0): what it takes for a wallet id.
+fn hsd_accepts(id: &str) -> bool {
+    let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_');
+    let edge = |c: Option<char>| !matches!(c, Some('-' | '.' | '_'));
+    !id.is_empty()
+        && id.len() <= 40
+        && id.chars().all(allowed)
+        && edge(id.chars().next())
+        && edge(id.chars().last())
+}
+
 #[test]
-fn a_wallet_id_is_the_profile_id_under_a_prefix_hsd_accepts() {
-    assert_eq!(
-        wallet_id("1b4e28ba-2fa1-11d2-883f-0016d3cca427"),
-        "namehold-1b4e28ba-2fa1-11d2-883f-0016d3cca427"
-    );
+fn the_wallet_id_of_a_real_profile_is_one_hsd_accepts() {
+    // A profile id as the app makes it: 16 random bytes in hex.
+    let profile = crate::commands::secure_prompt::random_id();
+    assert_eq!(profile.len(), 32);
+    let id = wallet_id(&profile);
+    assert_eq!(id, format!("nh-{profile}"));
+    assert!(hsd_accepts(&id), "{id}");
+    // The old prefix made it one character too long.
+    assert!(!hsd_accepts(&format!("namehold-{profile}")));
+}
+
+#[test]
+fn a_wallet_id_keeps_what_hsd_accepts_of_any_profile_id() {
+    let uuid = wallet_id("1b4e28ba-2fa1-11d2-883f-0016d3cca427");
+    assert_eq!(uuid, "nh-1b4e28ba-2fa1-11d2-883f-0016d3cca427");
+    assert!(hsd_accepts(&uuid));
     // Anything hsd's `isName` refuses is dropped, and the id never ends in `-`.
-    assert_eq!(wallet_id("a b/c_"), "namehold-abc");
+    assert_eq!(wallet_id("a b/c_"), "nh-abc");
+    // An id past hsd's 40 characters is cut, and a cut that lands on `-` loses it.
+    let long = wallet_id(&format!("{}-{}", "a".repeat(36), "b".repeat(30)));
+    assert_eq!(long, format!("nh-{}", "a".repeat(36)));
+    assert!(hsd_accepts(&long));
+    assert_eq!(wallet_id(&"c".repeat(60)).len(), 40);
 }
 
 #[test]
@@ -40,11 +67,11 @@ fn the_wallet_plugin_listens_two_ports_above_a_loopback_node() {
 async fn creating_a_watch_wallet_sends_the_account_key_watch_only() {
     let mut server = mockito::Server::new_async().await;
     let put = server
-        .mock("PUT", "/wallet/namehold-p1")
+        .mock("PUT", "/wallet/nh-p1")
         .match_body(mockito::Matcher::PartialJson(serde_json::json!({
             "watchOnly": true, "accountKey": "xpubABC", "lookahead": 200
         })))
-        .with_body(r#"{"id":"namehold-p1","watchOnly":true}"#)
+        .with_body(r#"{"id":"nh-p1","watchOnly":true}"#)
         .create_async()
         .await;
     let w = SpvWallet::new(&server.url(), "", "p1");
@@ -56,7 +83,7 @@ async fn creating_a_watch_wallet_sends_the_account_key_watch_only() {
 async fn a_missing_wallet_is_reported_as_absent_not_as_an_error() {
     let mut server = mockito::Server::new_async().await;
     server
-        .mock("GET", "/wallet/namehold-p1")
+        .mock("GET", "/wallet/nh-p1")
         .with_status(404)
         .create_async()
         .await;
@@ -68,12 +95,12 @@ async fn a_missing_wallet_is_reported_as_absent_not_as_an_error() {
 async fn coins_of_an_address_come_from_the_wallet_and_only_that_address() {
     let mut server = mockito::Server::new_async().await;
     server
-        .mock("GET", "/wallet/namehold-p1/key/hs1qa")
+        .mock("GET", "/wallet/nh-p1/key/hs1qa")
         .with_body(r#"{"address":"hs1qa"}"#)
         .create_async()
         .await;
     server
-        .mock("GET", "/wallet/namehold-p1/coin")
+        .mock("GET", "/wallet/nh-p1/coin")
         .with_body(
             serde_json::json!([
                 coin_json("aa", 0, "hs1qa", 100),
@@ -94,7 +121,7 @@ async fn coins_of_an_address_come_from_the_wallet_and_only_that_address() {
 async fn an_address_the_wallet_does_not_watch_is_an_error_never_an_empty_list() {
     let mut server = mockito::Server::new_async().await;
     server
-        .mock("GET", "/wallet/namehold-p1/key/hs1qforeign")
+        .mock("GET", "/wallet/nh-p1/key/hs1qforeign")
         .with_status(404)
         .create_async()
         .await;
@@ -107,7 +134,7 @@ async fn an_address_the_wallet_does_not_watch_is_an_error_never_an_empty_list() 
 async fn a_wallet_transaction_reads_like_a_node_reply() {
     let mut server = mockito::Server::new_async().await;
     server
-        .mock("GET", "/wallet/namehold-p1/tx/t1")
+        .mock("GET", "/wallet/nh-p1/tx/t1")
         .with_body(
             serde_json::json!({
                 "hash": "t1", "height": 50, "block": "b50", "confirmations": 3,
@@ -118,7 +145,7 @@ async fn a_wallet_transaction_reads_like_a_node_reply() {
         .create_async()
         .await;
     server
-        .mock("GET", "/wallet/namehold-p1/tx/t2")
+        .mock("GET", "/wallet/nh-p1/tx/t2")
         .with_body(
             serde_json::json!({
                 "hash": "t2", "height": -1, "block": null, "confirmations": 0,
@@ -143,7 +170,7 @@ async fn a_wallet_transaction_reads_like_a_node_reply() {
 async fn a_transaction_the_wallet_never_saw_is_none() {
     let mut server = mockito::Server::new_async().await;
     server
-        .mock("GET", "/wallet/namehold-p1/tx/t9")
+        .mock("GET", "/wallet/nh-p1/tx/t9")
         .with_status(404)
         .create_async()
         .await;
@@ -155,12 +182,12 @@ async fn a_transaction_the_wallet_never_saw_is_none() {
 async fn a_spent_or_unknown_wallet_coin_is_none() {
     let mut server = mockito::Server::new_async().await;
     server
-        .mock("GET", "/wallet/namehold-p1/coin/aa/0")
+        .mock("GET", "/wallet/nh-p1/coin/aa/0")
         .with_body(coin_json("aa", 0, "hs1qa", 100).to_string())
         .create_async()
         .await;
     server
-        .mock("GET", "/wallet/namehold-p1/coin/aa/1")
+        .mock("GET", "/wallet/nh-p1/coin/aa/1")
         .with_status(404)
         .create_async()
         .await;
@@ -189,7 +216,7 @@ async fn a_rescan_asks_the_wallet_plugin_from_the_given_height() {
 async fn a_wrong_api_key_is_named_not_parsed() {
     let mut server = mockito::Server::new_async().await;
     server
-        .mock("GET", "/wallet/namehold-p1")
+        .mock("GET", "/wallet/nh-p1")
         .with_status(401)
         .create_async()
         .await;
@@ -202,12 +229,12 @@ async fn a_wrong_api_key_is_named_not_parsed() {
 async fn an_address_history_reads_like_the_nodes_and_holds_only_that_address() {
     let mut server = mockito::Server::new_async().await;
     server
-        .mock("GET", "/wallet/namehold-p1/key/hs1qa")
+        .mock("GET", "/wallet/nh-p1/key/hs1qa")
         .with_body(r#"{"address":"hs1qa"}"#)
         .create_async()
         .await;
     server
-        .mock("GET", "/wallet/namehold-p1/tx/history")
+        .mock("GET", "/wallet/nh-p1/tx/history")
         .with_body(
             serde_json::json!([
                 {"hash": "t1", "height": 10, "block": "b10", "confirmations": 5, "tx": "00",

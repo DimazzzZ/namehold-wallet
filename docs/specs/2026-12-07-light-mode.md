@@ -11,7 +11,7 @@ hsd facts here are pinned to hsd 8.0.0; paths are relative to its `lib/`.
 ## 2. Terms
 
 - **Light mode** — a profile whose chain source is `local_node` and whose network's `node_mode` is `spv` (the connection choice "Light mode"), reaching an SPV node on a loopback address. The backend's `ChainSource::SpvNode` with a light wallet attached.
-- **Light wallet** — the watch-only wallet of one profile in the SPV node's wallet plugin, id `namehold-<profile id>`, following the profile's BIP44 account key with a lookahead of 200 addresses per branch.
+- **Light wallet** — the watch-only wallet of one profile in the SPV node's wallet plugin, id `nh-<profile id>` (hsd takes ids of 40 characters at the most), following the profile's BIP44 account key with a lookahead of 200 addresses per branch.
 - **Wallet plugin** — hsd's wallet HTTP server, on the node's RPC port + 2 (12039 on mainnet), with the node's API key unless `wallet-api-key` is set.
 - **SPV node elsewhere** — an SPV node that is not on loopback. It holds no wallet of ours, and nothing proves our coins through it: it stays read-only, reading from the explorer as before.
 

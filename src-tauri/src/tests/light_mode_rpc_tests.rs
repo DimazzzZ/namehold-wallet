@@ -52,12 +52,12 @@ async fn a_light_wallet_client_serves_address_reads_without_node_indexes() {
 async fn coins_of_an_address_come_from_the_wallet() {
     let (node, mut wallet) = servers().await;
     wallet
-        .mock("GET", "/wallet/namehold-p1/key/hs1qa")
+        .mock("GET", "/wallet/nh-p1/key/hs1qa")
         .with_body("{}")
         .create_async()
         .await;
     wallet
-        .mock("GET", "/wallet/namehold-p1/coin")
+        .mock("GET", "/wallet/nh-p1/coin")
         .with_body(
             serde_json::json!([{"hash": "aa", "index": 0, "value": 5, "address": "hs1qa",
                                 "height": 9, "coinbase": false,
@@ -76,7 +76,7 @@ async fn coins_of_an_address_come_from_the_wallet() {
 async fn a_transaction_the_wallet_has_not_seen_is_no_verdict_not_hsds_not_found() {
     let (node, mut wallet) = servers().await;
     wallet
-        .mock("GET", "/wallet/namehold-p1/tx/t9")
+        .mock("GET", "/wallet/nh-p1/tx/t9")
         .with_status(404)
         .create_async()
         .await;
@@ -91,7 +91,7 @@ async fn a_transaction_the_wallet_has_not_seen_is_no_verdict_not_hsds_not_found(
 async fn a_mined_wallet_transaction_reads_as_mined() {
     let (node, mut wallet) = servers().await;
     wallet
-        .mock("GET", "/wallet/namehold-p1/tx/t1")
+        .mock("GET", "/wallet/nh-p1/tx/t1")
         .with_body(
             r#"{"hash":"t1","height":50,"block":"b50","confirmations":2,"tx":"00","inputs":[],"outputs":[]}"#,
         )
@@ -107,7 +107,7 @@ async fn a_mined_wallet_transaction_reads_as_mined() {
 async fn a_coin_the_wallet_does_not_hold_is_no_verdict_not_spent() {
     let (node, mut wallet) = servers().await;
     wallet
-        .mock("GET", "/wallet/namehold-p1/coin/aa/1")
+        .mock("GET", "/wallet/nh-p1/coin/aa/1")
         .with_status(404)
         .create_async()
         .await;
@@ -121,12 +121,12 @@ async fn a_coin_the_wallet_does_not_hold_is_no_verdict_not_spent() {
 async fn an_address_history_comes_from_the_wallet() {
     let (node, mut wallet) = servers().await;
     wallet
-        .mock("GET", "/wallet/namehold-p1/key/hs1qa")
+        .mock("GET", "/wallet/nh-p1/key/hs1qa")
         .with_body("{}")
         .create_async()
         .await;
     wallet
-        .mock("GET", "/wallet/namehold-p1/tx/history")
+        .mock("GET", "/wallet/nh-p1/tx/history")
         .with_body(
             r#"[{"hash":"t1","height":10,"block":"b","confirmations":1,"tx":"00","inputs":[],"outputs":[{"value":1,"address":"hs1qa"}]}]"#,
         )
@@ -170,7 +170,7 @@ async fn the_broadcast_gates_let_a_light_wallet_client_send() {
         .await;
     let mut wallet = wallet;
     wallet
-        .mock("GET", "/wallet/namehold-p1")
+        .mock("GET", "/wallet/nh-p1")
         .with_body("{}")
         .create_async()
         .await;
@@ -185,7 +185,7 @@ async fn the_broadcast_gates_let_a_light_wallet_client_send() {
 async fn the_broadcast_gates_refuse_light_mode_before_its_wallet_exists() {
     let (node, mut wallet) = servers().await;
     wallet
-        .mock("GET", "/wallet/namehold-p1")
+        .mock("GET", "/wallet/nh-p1")
         .with_status(404)
         .create_async()
         .await;

@@ -20,6 +20,7 @@
 ## [Unreleased]
 
 ### Fixed
+- **Light mode could not set up its wallet.** The first Sync in light mode asks the SPV node to make a watch-only wallet named after the wallet profile, and hsd takes names of 40 characters at the most. The name was `namehold-` plus the profile's 32-character id, 41 in all, so hsd answered "Bad wallet ID" for every wallet and light mode never got its coins. The name is now `nh-` plus the id. Released in 0.9.0 with the bug; the tests named their wallets with short ids.
 - **Only one Namehold runs at a time.** After a restart macOS could open Namehold twice: once to reopen its windows and once more for **Launch at login**. Both copies used the same database and ran every background job twice. Opening Namehold while it is already running now brings the open window to the front instead.
 
 ### CI / tooling
