@@ -104,6 +104,8 @@ pub struct LightWalletMock {
     pub height: Mutex<Option<i64>>,
     /// Every import fails, as a node that does not answer.
     pub refuse_watch: std::sync::atomic::AtomicBool,
+    /// Every reread fails.
+    pub refuse_reread: std::sync::atomic::AtomicBool,
 }
 
 impl LightWalletMock {
@@ -569,6 +571,11 @@ impl NodeRpc for MockNodeRpc {
         let w = self.light.as_ref().ok_or(AppError::InvalidInput(
             crate::noncustodial::node_rpc::NOT_LIGHT.into(),
         ))?;
+        if w.refuse_reread.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(AppError::Rpc(
+                "the light-mode wallet refused the rescan".into(),
+            ));
+        }
         w.rereads.lock().unwrap().push(height);
         Ok(())
     }

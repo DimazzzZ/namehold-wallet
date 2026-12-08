@@ -117,8 +117,9 @@ pub fn reread_height(tip: i64, t0: u64, now: u64) -> u32 {
 /// What [`prepare_step`] did.
 #[derive(Debug, Default)]
 pub struct Prepared {
-    /// The node was asked to reread the chain: until it is done, what it
-    /// shows is not the chain, so this step reads nothing of HNS.
+    /// The node was asked to reread the chain, or a reread it needs could not
+    /// be asked: what it shows is not the chain, so this step reads nothing
+    /// of HNS.
     pub reread: bool,
     pub errors: Vec<String>,
 }
@@ -182,8 +183,12 @@ pub async fn prepare_step(
     let tip = match asked {
         Ok(tip) => tip,
         Err(e) => {
+            // The late trades' wallet lacks the blocks from before their
+            // addresses were watched: reading it now would read less than
+            // the chain, so this step reads nothing of HNS (fail closed).
             out.errors
                 .push(format!("light mode: the reread was not asked: {e}"));
+            out.reread = true;
             return Ok(out);
         }
     };

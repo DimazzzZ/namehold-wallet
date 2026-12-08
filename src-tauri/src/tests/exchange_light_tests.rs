@@ -882,3 +882,27 @@ async fn the_step_runs_without_a_light_node_that_is_not_ready() {
     .await
     .is_ok());
 }
+
+/// A late trade whose reread could not be asked: its wallet lacks the blocks
+/// from before its address was watched, so the step reads nothing of HNS.
+#[tokio::test(start_paused = true)]
+async fn a_step_whose_reread_was_not_asked_reads_nothing_of_hns() {
+    let c = hx::conn();
+    hx::account(&c, &fx::seller_master());
+    let t = agreed_trade(&c);
+    let wallet = LightWalletMock::watching(&[]);
+    wallet
+        .refuse_reread
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let node = chain(true, &[]).with_light_wallet(wallet.clone());
+    tick_with(&c, &node, vec![], t.terms.as_ref().unwrap().start + 600).await;
+    assert!(wallet.rereads().is_empty());
+    assert!(
+        !node
+            .calls()
+            .iter()
+            .any(|c| matches!(c, super::mock_node_rpc::RpcCall::TxsByAddress(_))),
+        "{:?}",
+        node.calls()
+    );
+}
