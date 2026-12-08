@@ -385,9 +385,21 @@ async fn a_history_longer_than_one_page_is_read_to_its_end() {
         .with_body(serde_json::json!([entry("t3"), entry("t4")]).to_string())
         .create_async()
         .await;
+    // A page can be short before the end: hsd skips a record it cannot
+    // read (`txdb.js` `toDetails`). Only an empty page ends the history.
     server
         .mock("GET", "/wallet/nh-p1/tx/history?after=t4")
         .with_body(serde_json::json!([entry("t5")]).to_string())
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/wallet/nh-p1/tx/history?after=t5")
+        .with_body(serde_json::json!([entry("t6"), entry("t7")]).to_string())
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/wallet/nh-p1/tx/history?after=t7")
+        .with_body("[]")
         .create_async()
         .await;
     let w = SpvWallet::new(&server.url(), "", "p1");
@@ -398,7 +410,64 @@ async fn a_history_longer_than_one_page_is_read_to_its_end() {
         .iter()
         .map(|t| t["hash"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(hashes, ["t1", "t2", "t3", "t4", "t5"]);
+    assert_eq!(hashes, ["t1", "t2", "t3", "t4", "t5", "t6", "t7"]);
+}
+
+#[tokio::test]
+async fn a_later_history_page_that_is_not_a_list_is_an_error_not_the_end() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/wallet/nh-p1/tx/history")
+        .with_body(r#"[{"hash": "t1", "height": 5, "tx": "00"}]"#)
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/wallet/nh-p1/tx/history?after=t1")
+        .with_body(r#"{"error":{"message":"busy"}}"#)
+        .create_async()
+        .await;
+    let w = SpvWallet::new(&server.url(), "", "p1");
+    let err = w.history().await.unwrap_err();
+    assert!(err.to_string().contains("not a list"), "{err}");
+}
+
+#[tokio::test]
+async fn an_answer_about_another_wallet_is_asked_once_more() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/wallet/nh-p1/key/rs1qlock")
+        .with_status(404)
+        .create_async()
+        .await;
+    let raced = server
+        .mock("POST", "/")
+        .with_body(address_info_reply("nh-other", true))
+        .expect(1)
+        .create_async()
+        .await;
+    let w = SpvWallet::new(&server.url(), "", "p1");
+    let ask = w.watches("rs1qlock");
+    // The first batch was raced; the second one answers about this wallet.
+    let fair = server
+        .mock("POST", "/")
+        .with_body(address_info_reply("nh-p1", true))
+        .create_async()
+        .await;
+    assert!(ask.await.unwrap());
+    raced.assert_async().await;
+    fair.assert_async().await;
+}
+
+#[tokio::test]
+async fn an_import_answered_without_success_is_no_watch() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("POST", "/wallet/nh-p1/import")
+        .with_body(r#"{"success":false}"#)
+        .create_async()
+        .await;
+    let w = SpvWallet::new(&server.url(), "", "p1");
+    assert!(w.watch_address("rs1qlock").await.is_err());
 }
 
 #[tokio::test]

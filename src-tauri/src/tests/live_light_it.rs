@@ -10,15 +10,16 @@
 //! too, with the exchange's own HNS lock and its own reading of it
 //! (`hns_observe::observe`) over the app's light client: a lock whose address
 //! the light wallet followed in time, one it began to follow too late, and
-//! the other side's claim with the secret in its witness. Nothing is asserted
-//! about a transaction that is not in a block: the SPV node's view of its
-//! peers' mempool is not reliable.
+//! the other side's claim with the secret in its witness. The SPV node is
+//! read only after the blocks it is asked about are mined and its wallets
+//! have them: what it shows of its peers' mempool is not reliable. (That the
+//! full node's mempool took a lock or a claim is asserted, as a step of the
+//! setup.)
 
 use sha2::{Digest, Sha256};
 use tauri::Manager;
 
 use crate::commands::sync::{run_sync_steps, SyncCaller, SyncStatus};
-use crate::commands::sync_spv::LIGHT_FILTER_SETTLE;
 use crate::commands::tx::{
     broadcast_tx_draft, build_send_hns_draft, get_write_capability, refresh_tx_confirmations,
     sign_tx_draft_inner,
@@ -31,7 +32,9 @@ use crate::noncustodial::exchange::script::HtlcParams;
 use crate::noncustodial::exchange::terms::Terms;
 use crate::noncustodial::network::Network;
 use crate::noncustodial::rpc::{ChainSource, NodeRpcClient};
-use crate::noncustodial::spv_wallet::{hsd_account_key, wallet_url_for_node, SpvWallet};
+use crate::noncustodial::spv_wallet::{
+    hsd_account_key, wallet_url_for_node, SpvWallet, LIGHT_FILTER_SETTLE,
+};
 use crate::noncustodial::tx::Outpoint;
 use crate::noncustodial::tx_evidence::Taken;
 use crate::tests::live_exchange_it::{addr, fund, key, lock_tx, mine, pubkey, send, terms_for};
@@ -129,10 +132,10 @@ async fn live_light_mode_syncs_sends_and_confirms_through_the_spv_node() {
 
     // hsd serves a wallet's history a hundred transactions a request: the
     // light client reads past the first page (101 coinbases pay the address).
-    assert!(
-        wallet.history().await.unwrap().len() >= 101,
-        "the history is read to its end"
-    );
+    wait_for("the history to be read to its end", || async {
+        wallet.history().await.is_ok_and(|h| h.len() >= 101)
+    })
+    .await;
 
     // Second sync: the coins come from the wallet, and the app may send.
     let second = sync(&db_path).await;
@@ -217,6 +220,7 @@ impl LightStand {
     /// The height the SPV node's wallets have processed (`getwalletinfo`,
     /// the wallet database's own height, whichever wallet is selected).
     async fn wallet_height(&self) -> Option<i64> {
+        // `None` (no answer yet) only keeps `settle` polling.
         let reply: serde_json::Value = reqwest::Client::new()
             .post(&self.wallet_url)
             .basic_auth("x", Some(&self.key))
@@ -305,11 +309,21 @@ async fn live_a_watched_lock_and_its_claim_are_seen_through_the_spv_node() {
     // The address is not the wallet's own: it is followed once told, and
     // telling it again is no error.
     assert!(!stand.wallet.watches(&lock_addr).await.unwrap());
+    let unwatched = hns_observe::observe(&stand.spv, &terms, None, false)
+        .await
+        .expect_err("an address the light wallet does not watch is not read as an empty one");
     assert!(
-        hns_observe::observe(&stand.spv, &terms, None, false)
-            .await
-            .is_err(),
-        "an address the light wallet does not watch is not read as an empty one"
+        unwatched.to_string().contains("does not watch"),
+        "{unwatched}"
+    );
+    // A wallet the plugin cannot select gives no answer, never "not watched".
+    let missing = SpvWallet::new(&stand.wallet_url, &stand.key, "no-such-profile")
+        .watches(&lock_addr)
+        .await
+        .expect_err("a wallet the node lacks says nothing about an address");
+    assert!(
+        missing.to_string().contains("Wallet not found"),
+        "{missing}"
     );
     assert!(stand.wallet.watch_address(&lock_addr).await.unwrap());
     assert!(stand.wallet.watches(&lock_addr).await.unwrap());

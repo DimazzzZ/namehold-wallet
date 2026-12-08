@@ -19,6 +19,7 @@
 
 use crate::db::queries;
 use crate::noncustodial::rpc::NodeRpcClient;
+use crate::noncustodial::spv_wallet::LIGHT_FILTER_SETTLE;
 use crate::providers::explorer_client_from_settings;
 
 use super::sync::open_conn;
@@ -112,10 +113,6 @@ pub async fn sync_spv_step(db_path: &str, profile_id: &str) -> bool {
     );
     true
 }
-
-/// How long a new light-mode wallet's filter takes to reach the SPV node's
-/// peers, with room to spare over hsd's 100 ms.
-pub(crate) const LIGHT_FILTER_SETTLE: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// What the light-mode wallet step found (spec 2026-12-07 R3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
