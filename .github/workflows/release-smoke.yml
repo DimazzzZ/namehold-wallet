@@ -108,9 +108,9 @@ jobs:
           # The debugging port lets the last check read what the window shows.
           # WebView2 takes it from this per-application registry value; the
           # environment variable of the same purpose is not picked up here.
-          $args = 'HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
-          New-Item -Path $args -Force | Out-Null
-          Set-ItemProperty -Path $args -Name $app.Name -Value '--remote-debugging-port=9222'
+          $policy = 'HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $policy -Force | Out-Null
+          Set-ItemProperty -Path $policy -Name $app.Name -Value '--remote-debugging-port=9222'
           $p = Start-Process -FilePath $app.FullName -PassThru
           try {
             Start-Sleep -Seconds 45
