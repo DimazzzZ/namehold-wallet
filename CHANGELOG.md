@@ -27,6 +27,7 @@
 - **Only one Namehold runs at a time.** After a restart macOS could open Namehold twice: once to reopen its windows and once more for **Launch at login**. Both copies used the same database and ran every background job twice. Opening Namehold while it is already running now brings the open window to the front instead.
 
 ### CI / tooling
+- **serde 1.0.230.** serde, serde_core and serde_derive 1.0.229 were yanked from crates.io, and the dependency audit (`cargo audit --deny warnings`) failed on `main` and every pull request.
 - The release smoke test reads the Windows window. It used to pass when the app stayed running and created its database, which every one of those Windows builds did with an empty window; it now also reads the window the way a screen reader does and fails when the page in it holds nothing (`scripts/check-webview-window.ps1`, which can be run by hand against any running copy). Run against v0.9.0 it fails, as it should.
 - **Rust tests run on two runners**, each with half the tests (`nextest --partition hash:N/2`); the required check "Rust tests" is a job that passes only when both halves did.
 - **Only `main` writes the build caches.** The Rust caches (`Swatinem/rust-cache` and sccache) are saved from `main` only. A pull request's own cache could be read by that pull request alone, and those copies (about 5 GB) took the repository past its 10 GB limit, where GitHub evicts the least recently used caches, `main`'s included.
