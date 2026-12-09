@@ -434,6 +434,57 @@ impl HnsFansClient {
         }
     }
 
+    /// The newest transactions on `address`, at most `limit`, each with its
+    /// height and confirmations (-1 and 0 when the explorer has it in no
+    /// block: `height` -1 or null), from `/txs?address=`. A reply without a
+    /// `result` list, or an entry without a hash, is an error.
+    pub async fn address_txs(
+        &self,
+        address: &str,
+        limit: u32,
+    ) -> Result<Vec<(String, i64, u64)>, AppError> {
+        let path = format!("/txs?address={}&limit={limit}&offset=0", address.trim());
+        let resp = self.get_with_fallback(&path).await?;
+        if !resp.status().is_success() {
+            return Err(AppError::Other(format!(
+                "the explorer refused {path} (status {})",
+                resp.status()
+            )));
+        }
+        let body = read_explorer_json(resp).await?;
+        let Some(list) = body.get("result").and_then(|r| r.as_array()) else {
+            return Err(AppError::ExplorerFormat(format!(
+                "HNSFans returned an unrecognized txs payload for address {address}: {body}"
+            )));
+        };
+        list.iter()
+            .map(|t| {
+                let Some(hash) = t.get("hash").and_then(|h| h.as_str()) else {
+                    return Err(AppError::ExplorerFormat(format!(
+                        "HNSFans listed a transaction without its hash for {address}: {t}"
+                    )));
+                };
+                // A height that is not a number (null for a transaction in
+                // no block) is no height: such a transaction counts for
+                // nothing here.
+                let height = t
+                    .get("height")
+                    .and_then(serde_json::Value::as_i64)
+                    .unwrap_or(-1);
+                let confirmations = if height < 0 {
+                    0
+                } else {
+                    // A mined entry without its count reads as one block
+                    // deep, the least a mined transaction is.
+                    t.get("confirmations")
+                        .and_then(serde_json::Value::as_u64)
+                        .unwrap_or(1)
+                };
+                Ok((hash.to_owned(), height, confirmations))
+            })
+            .collect()
+    }
+
     /// The addresses transaction `hash` pays (`/txs/:hash` `outputs[].address`);
     /// empty when the explorer does not know it. A reply without an `outputs`
     /// list is an error.

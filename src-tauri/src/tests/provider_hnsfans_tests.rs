@@ -1091,3 +1091,49 @@ async fn tx_block_refuses_an_answer_about_another_transaction() {
     let c = HnsFansClient::new(&server.url());
     assert!(c.tx_block(&"aa".repeat(32)).await.is_err());
 }
+
+/// `/txs?address=` as api.hnsfans.com answered it on 2026-12-08 (one entry,
+/// its inputs and outputs left out).
+const ADDRESS_TXS: &str = r#"{"result":[{"hash":"fcc00d40c9a4e7abc470b494cbde0aeca09e7734f1ca893c2cf69d1f1b45f36f","height":359257,"block":"000000000000002ada4098f0dcb166597b10c9a854f10ec3bf40e049f101a481","confirmations":1,"inputs":[],"outputs":[]}],"total":9576,"limit":2,"offset":0}"#;
+
+#[tokio::test]
+async fn address_txs_lists_hashes_with_their_heights() {
+    let mut server = Server::new_async().await;
+    server
+        .mock("GET", "/txs?address=hs1qx&limit=50&offset=0")
+        .with_body(ADDRESS_TXS)
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/txs?address=hs1qy&limit=50&offset=0")
+        .with_body(r#"{"result":[{"hash":"ab","block":null}]}"#)
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/txs?address=hs1qw&limit=50&offset=0")
+        .with_body(r#"{"result":[{"height":5}]}"#)
+        .create_async()
+        .await;
+    server
+        .mock("GET", "/txs?address=hs1qz&limit=50&offset=0")
+        .with_body(r#"{"total":0}"#)
+        .create_async()
+        .await;
+    let c = HnsFansClient::new(&server.url());
+    assert_eq!(
+        c.address_txs("hs1qx", 50).await.unwrap(),
+        vec![(
+            "fcc00d40c9a4e7abc470b494cbde0aeca09e7734f1ca893c2cf69d1f1b45f36f".to_string(),
+            359257,
+            1
+        )]
+    );
+    // An entry with no height is in no block; a reply without its list, or an
+    // entry without its hash, is no answer.
+    assert_eq!(
+        c.address_txs("hs1qy", 50).await.unwrap(),
+        vec![("ab".to_string(), -1, 0)]
+    );
+    assert!(c.address_txs("hs1qz", 50).await.is_err());
+    assert!(c.address_txs("hs1qw", 50).await.is_err());
+}

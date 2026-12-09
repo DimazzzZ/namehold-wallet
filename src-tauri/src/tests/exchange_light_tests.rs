@@ -174,6 +174,7 @@ use crate::noncustodial::exchange::engine::Role;
 use crate::noncustodial::exchange::hns_htlc;
 use crate::noncustodial::exchange::relay_msg::{self, Body, Side, TakeRequest};
 use crate::noncustodial::exchange::terms::Terms;
+use std::sync::Arc;
 
 fn lock_address(t: &Terms) -> String {
     hns_htlc::lock_address(fx::NET, &t.hns_params().unwrap()).unwrap()
@@ -880,6 +881,7 @@ struct FakeExplorer {
     silent: bool,
     asked: std::sync::Mutex<Vec<String>>,
     pays: std::sync::Mutex<Vec<(String, String)>>,
+    listed: std::sync::Mutex<Vec<(String, i64, u64)>>,
 }
 
 impl FakeExplorer {
@@ -897,6 +899,22 @@ impl FakeExplorer {
             .unwrap()
             .push((txid.to_owned(), address.to_owned()));
         self
+    }
+    /// Lists `txs` (txid, height) on the lock address, the tip at 100 by
+    /// the explorer's own count.
+    fn listing(txs: &[(&str, i64)]) -> FakeExplorer {
+        let e = FakeExplorer::default();
+        *e.listed.lock().unwrap() = txs
+            .iter()
+            .map(|(t, h)| {
+                (
+                    t.to_string(),
+                    *h,
+                    if *h < 0 { 0 } else { (100 - *h + 1) as u64 },
+                )
+            })
+            .collect();
+        e
     }
     fn silent() -> FakeExplorer {
         FakeExplorer {
@@ -922,6 +940,17 @@ impl LockExplorer for FakeExplorer {
     }
     async fn answers(&self) -> bool {
         !self.silent
+    }
+    async fn address_txs(
+        &self,
+        _address: &str,
+    ) -> Result<Vec<(String, i64, u64)>, crate::error::AppError> {
+        if self.silent {
+            return Err(crate::error::AppError::Other(
+                "the explorer does not answer".into(),
+            ));
+        }
+        Ok(self.listed.lock().unwrap().clone())
     }
     async fn tx_pays(&self, txid: &str, address: &str) -> Result<bool, crate::error::AppError> {
         if self.silent {
@@ -1191,4 +1220,330 @@ async fn an_announced_lock_the_node_missed_is_reread_for_and_not_more_than_twice
     crate::exchange_io::job::tick_with(&at(t0 + 600 + 70 * 60), Some(&FakeExplorer::silent()))
         .await;
     assert_eq!(wallet.rereads().len(), 2);
+}
+
+// ------------------------------------------------------------ the spend alarm
+
+use crate::exchange_io::job::Event;
+use crate::noncustodial::exchange::engine::{Attention, Chain, Status};
+
+/// A light-mode Seller's committed trade whose lock is mined (height 90) in
+/// its light wallet, the refund far ahead.
+fn sellers_open_trade(c: &rusqlite::Connection, f: &fx::Trade) -> store::Trade {
+    let o = hx::offer(Side::Sell);
+    let mut t = hx::agreed(
+        Role::Seller,
+        &o.signed,
+        relay_msg::new_relay_key(),
+        &f.terms,
+    );
+    t.holdings = Some(f.seller());
+    t.hns_lock = Some((f.hns_funding.txid(), 0));
+    hx::store_trade(c, &t);
+    store::mark_light_watched(c, P, &t.trade_id, f.terms.start).unwrap();
+    t
+}
+
+/// The Seller's light node: the lock mined at 90, whatever else `wallet_has`.
+fn sellers_node(
+    f: &fx::Trade,
+    wallet_has: &[(&Transaction, i64)],
+    w: Arc<LightWalletMock>,
+) -> MockNodeRpc {
+    let mut txs = vec![(&f.hns_funding, 90)];
+    txs.extend_from_slice(wallet_has);
+    let mined: Vec<String> = txs
+        .iter()
+        .filter(|(_, h)| *h >= 0)
+        .map(|(t, _)| t.txid())
+        .collect();
+    // The wallets have read up to the node's tip (100): back from a reread.
+    *w.height.lock().unwrap() = Some(100);
+    chain(true, &txs)
+        .with_light_wallet(w)
+        .with_raw_transaction_by_txid(move |txid| {
+            if mined.contains(&txid) {
+                Ok(serde_json::json!({ "txid": txid, "blockhash": "b", "height": 90 }))
+            } else {
+                Err(crate::error::AppError::Rpc(
+                    crate::noncustodial::rpc::LIGHT_TX_UNSEEN.into(),
+                ))
+            }
+        })
+}
+
+async fn tick_seller(
+    c: &rusqlite::Connection,
+    node: &MockNodeRpc,
+    explorer: &FakeExplorer,
+    now: u64,
+) -> crate::exchange_io::job::TickReport {
+    let point = Point::default();
+    crate::exchange_io::job::tick_with(
+        &Ctx {
+            node: Some(node as &dyn crate::noncustodial::node_rpc::NodeRpc),
+            ..hx::ctx(c, Some(&point as &dyn MeetingPoint), now)
+        },
+        Some(explorer),
+    )
+    .await
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_spend_only_the_explorer_shows_starts_a_reread() {
+    let f = fx::trade();
+    let c = hx::conn();
+    hx::account(&c, &fx::seller_master());
+    let t = sellers_open_trade(&c, &f);
+    let w = LightWalletMock::watching(&[&lock_address(&f.terms)]);
+    let node = sellers_node(&f, &[], w.clone());
+    let claim = claim_of(&f).txid();
+    let e = FakeExplorer::listing(&[(&claim, 95), (&f.hns_funding.txid(), 90)]);
+    let now = fx::START + 60;
+    tick_seller(&c, &node, &e, now).await;
+    assert_eq!(w.rereads(), vec![100 - (2 + 12)]);
+    let st = hx::stored(&c, &t.trade_id);
+    assert!(
+        matches!(st.status, Some(Status::AwaitingReveal { .. })),
+        "{:?}",
+        st.status
+    );
+    assert_eq!(
+        store::light_marks(&c, P, &t.trade_id)
+            .unwrap()
+            .alarm_reread_at,
+        Some(now)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_spend_still_missing_after_the_reread_needs_attention_and_notifies_once() {
+    let f = fx::trade();
+    let c = hx::conn();
+    hx::account(&c, &fx::seller_master());
+    let t = sellers_open_trade(&c, &f);
+    let w = LightWalletMock::watching(&[&lock_address(&f.terms)]);
+    let node = sellers_node(&f, &[], w.clone());
+    let claim = claim_of(&f).txid();
+    let e = FakeExplorer::listing(&[(&claim, 95), (&f.hns_funding.txid(), 90)]);
+    tick_seller(&c, &node, &e, fx::START + 60).await;
+    let r = tick_seller(&c, &node, &e, fx::START + 120).await;
+    let st = hx::stored(&c, &t.trade_id);
+    assert_eq!(
+        st.status,
+        Some(Status::NeedsAttention {
+            reason: Attention::SpendNotShown,
+            chain: Chain::Hns
+        })
+    );
+    assert_eq!(
+        r.events,
+        vec![Event::SpendNotShown {
+            trade_id: t.trade_id.clone(),
+            claim_by: f.terms.btc_refund_time
+        }]
+    );
+    let (_, body) = crate::exchange_io::job::event_text(&r.events[0]);
+    assert!(body.contains("has not received"), "{body}");
+    // One notification, not one per sync; one reread too.
+    let r = tick_seller(&c, &node, &e, fx::START + 180).await;
+    assert!(r.events.is_empty(), "{:?}", r.events);
+    assert_eq!(w.rereads().len(), 1);
+
+    // The reread brings the claim: the alarm ends and the Seller claims.
+    let node = sellers_node(&f, &[(&claim_of(&f), 95)], w.clone());
+    tick_seller(&c, &node, &e, fx::START + 240).await;
+    let st = hx::stored(&c, &t.trade_id);
+    assert!(
+        matches!(st.status, Some(Status::Claiming { .. })),
+        "{:?}",
+        st.status
+    );
+    assert_eq!(
+        store::light_marks(&c, P, &t.trade_id)
+            .unwrap()
+            .alarm_reread_at,
+        None
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_alarm_while_node_and_explorer_show_the_same() {
+    let f = fx::trade();
+    let claim = claim_of(&f).txid();
+    for e in [
+        FakeExplorer::listing(&[(&f.hns_funding.txid(), 90)]),
+        // A spend in no block yet is no spend.
+        FakeExplorer::listing(&[(&claim, -1), (&f.hns_funding.txid(), 90)]),
+        // A silent explorer raises nothing.
+        FakeExplorer::silent(),
+    ] {
+        let c = hx::conn();
+        hx::account(&c, &fx::seller_master());
+        let t = sellers_open_trade(&c, &f);
+        let w = LightWalletMock::watching(&[&lock_address(&f.terms)]);
+        let node = sellers_node(&f, &[], w.clone());
+        for now in [fx::START + 60, fx::START + 120] {
+            let r = tick_seller(&c, &node, &e, now).await;
+            assert!(r.events.is_empty());
+        }
+        assert!(w.rereads().is_empty());
+        let st = hx::stored(&c, &t.trade_id);
+        assert!(
+            matches!(st.status, Some(Status::AwaitingReveal { .. })),
+            "{:?}",
+            st.status
+        );
+    }
+}
+
+/// The spend alarm's reread shares the thirty minutes with every other
+/// reread for the exchange.
+#[tokio::test(start_paused = true)]
+async fn a_spend_alarm_waits_out_a_recent_reread() {
+    let f = fx::trade();
+    let c = hx::conn();
+    hx::account(&c, &fx::seller_master());
+    sellers_open_trade(&c, &f);
+    let now = fx::START + 60;
+    crate::db::queries::set_setting(
+        &c,
+        &light::last_reread_key(fx::NET),
+        &(now - 600).to_string(),
+    )
+    .unwrap();
+    let w = LightWalletMock::watching(&[&lock_address(&f.terms)]);
+    let node = sellers_node(&f, &[], w.clone());
+    let claim = claim_of(&f).txid();
+    let e = FakeExplorer::listing(&[(&claim, 95), (&f.hns_funding.txid(), 90)]);
+    tick_seller(&c, &node, &e, now).await;
+    assert!(w.rereads().is_empty(), "a reread ten minutes ago");
+    tick_seller(&c, &node, &e, now + 21 * 60).await;
+    assert_eq!(w.rereads().len(), 1);
+}
+
+/// While the light node is not ready (it rereads, or is behind), the step
+/// does not run, but an alarm that asked for a reread is still judged: a node
+/// kept from the Buyer's claim shows the lock unconfirmed after the reread.
+#[tokio::test(start_paused = true)]
+async fn the_alarm_is_raised_while_the_node_is_not_ready_for_a_step() {
+    let f = fx::trade();
+    let c = hx::conn();
+    hx::account(&c, &fx::seller_master());
+    let t = sellers_open_trade(&c, &f);
+    let w = LightWalletMock::watching(&[&lock_address(&f.terms)]);
+    let claim = claim_of(&f).txid();
+    let e = FakeExplorer::listing(&[(&claim, 95), (&f.hns_funding.txid(), 90)]);
+    // A step sees the claim missing and asks for a reread.
+    tick_seller(&c, &sellers_node(&f, &[], w.clone()), &e, fx::START + 60).await;
+    assert_eq!(w.rereads().len(), 1);
+    // Rolled back and cut off: the lock is no longer in a block here.
+    let rolled_back = chain(true, &[(&f.hns_funding, -1)])
+        .with_light_wallet(w.clone())
+        .with_raw_transaction_err(crate::noncustodial::rpc::LIGHT_TX_UNSEEN);
+    let point = Point::default();
+    // The reread reset the node: its wallets are far behind the tip.
+    *w.height.lock().unwrap() = Some(40);
+    // Not back from the reread, and not yet the grace: nothing raised.
+    let early = Ctx {
+        node: Some(&rolled_back as &dyn crate::noncustodial::node_rpc::NodeRpc),
+        ..hx::ctx(&c, Some(&point as &dyn MeetingPoint), fx::START + 120)
+    };
+    assert!(crate::exchange_io::job::alarm_pass(&early, Some(&e))
+        .await
+        .unwrap()
+        .is_empty());
+    // Ten minutes after the reread was asked, a node that did not come back
+    // is no reason to stay quiet.
+    let ctx = Ctx {
+        node: Some(&rolled_back as &dyn crate::noncustodial::node_rpc::NodeRpc),
+        ..hx::ctx(&c, Some(&point as &dyn MeetingPoint), fx::START + 60 + 600)
+    };
+    let events = crate::exchange_io::job::alarm_pass(&ctx, Some(&e))
+        .await
+        .unwrap();
+    assert_eq!(
+        events,
+        vec![Event::SpendNotShown {
+            trade_id: t.trade_id.clone(),
+            claim_by: f.terms.btc_refund_time
+        }]
+    );
+    assert_eq!(
+        hx::stored(&c, &t.trade_id).status,
+        Some(Status::NeedsAttention {
+            reason: Attention::SpendNotShown,
+            chain: Chain::Hns
+        })
+    );
+    // Once: a second pass tells nothing new.
+    assert!(crate::exchange_io::job::alarm_pass(&ctx, Some(&e))
+        .await
+        .unwrap()
+        .is_empty());
+    // The sync's own order while the node is not ready: a step without the
+    // node (it writes "can't check the HNS chain"), then the alarm alone.
+    // The Seller is not told again.
+    let point2 = Point::default();
+    let r = crate::exchange_io::job::tick_with(
+        &hx::ctx(&c, Some(&point2 as &dyn MeetingPoint), fx::START + 700),
+        Some(&e),
+    )
+    .await;
+    assert!(r.events.is_empty());
+    let again = Ctx {
+        now: fx::START + 700,
+        ..ctx
+    };
+    assert!(crate::exchange_io::job::alarm_pass(&again, Some(&e))
+        .await
+        .unwrap()
+        .is_empty());
+    // A step over the rolled-back node keeps the alarm too.
+    tick_seller(&c, &rolled_back, &e, fx::START + 760).await;
+    assert!(matches!(
+        hx::stored(&c, &t.trade_id).status,
+        Some(Status::NeedsAttention {
+            reason: Attention::SpendNotShown,
+            ..
+        })
+    ));
+}
+
+/// A spend the explorer has one block deep raises nothing: a node a block
+/// behind is no node kept from the claim.
+#[tokio::test(start_paused = true)]
+async fn a_spend_one_block_deep_raises_nothing() {
+    let f = fx::trade();
+    let c = hx::conn();
+    hx::account(&c, &fx::seller_master());
+    sellers_open_trade(&c, &f);
+    let w = LightWalletMock::watching(&[&lock_address(&f.terms)]);
+    let node = sellers_node(&f, &[], w.clone());
+    let claim = claim_of(&f).txid();
+    let e = FakeExplorer::listing(&[(&claim, 100), (&f.hns_funding.txid(), 90)]);
+    tick_seller(&c, &node, &e, fx::START + 60).await;
+    assert!(w.rereads().is_empty());
+}
+
+/// The alarm is raised after its reread, not while the node rereads.
+#[tokio::test(start_paused = true)]
+async fn the_alarm_waits_for_its_reread() {
+    let f = fx::trade();
+    let c = hx::conn();
+    hx::account(&c, &fx::seller_master());
+    let t = sellers_open_trade(&c, &f);
+    let w = LightWalletMock::watching(&[&lock_address(&f.terms)]);
+    let claim = claim_of(&f).txid();
+    let e = FakeExplorer::listing(&[(&claim, 95), (&f.hns_funding.txid(), 90)]);
+    tick_seller(&c, &sellers_node(&f, &[], w.clone()), &e, fx::START + 60).await;
+    // Rereading: the node's wallets are behind its tip.
+    let rereading = sellers_node(&f, &[], w.clone());
+    *w.height.lock().unwrap() = Some(40);
+    let r = tick_seller(&c, &rereading, &e, fx::START + 120).await;
+    assert!(r.events.is_empty());
+    assert!(matches!(
+        hx::stored(&c, &t.trade_id).status,
+        Some(Status::AwaitingReveal { .. })
+    ));
 }

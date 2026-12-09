@@ -225,6 +225,22 @@ pub fn last_reread_key(network: Network) -> String {
 /// every light wallet on it.
 pub const REREAD_EVERY_SECS: u64 = 30 * 60;
 
+/// Whether a reread for the exchange may be asked at `now`: none in the last
+/// [`REREAD_EVERY_SECS`] (R8, R9).
+fn reread_due(conn: &rusqlite::Connection, network: Network, now: u64) -> Result<bool, AppError> {
+    let last = crate::db::queries::get_settings(conn)?
+        .get(&last_reread_key(network))
+        // Written only by `record_reread`; a value that does not parse
+        // limits nothing, and the next reread writes a good one.
+        .and_then(|v| v.parse::<u64>().ok());
+    Ok(!last.is_some_and(|t| now < t.saturating_add(REREAD_EVERY_SECS)))
+}
+
+/// How long after the alarm's reread was asked the alarm is raised although
+/// the node is not back from it: a node kept from its peers may never come
+/// back, and the Seller must hear of it in time.
+pub const ALARM_GRACE_SECS: u64 = 10 * 60;
+
 /// Record a reread asked at `now` with the node at `tip`: [`ready`] waits
 /// until the node is back there.
 fn record_reread(
@@ -262,12 +278,7 @@ async fn reread_for_announced_lock(
     if announced.is_empty() {
         return Ok(out);
     }
-    let last = crate::db::queries::get_settings(conn)?
-        .get(&last_reread_key(network))
-        // Written only by `record_reread`; a value that does not parse
-        // limits nothing, and the next reread writes a good one.
-        .and_then(|v| v.parse::<u64>().ok());
-    if last.is_some_and(|t| now < t.saturating_add(REREAD_EVERY_SECS)) {
+    if !reread_due(conn, network, now)? {
         return Ok(out);
     }
     // Best effort: a node that does not answer is asked again next step.
@@ -329,12 +340,20 @@ pub trait LockExplorer: Send + Sync {
     async fn answers(&self) -> bool;
     /// Whether it shows `txid` paying `address`.
     async fn tx_pays(&self, txid: &str, address: &str) -> Result<bool, AppError>;
+    /// The newest transactions on `address` with their heights (-1 when in
+    /// no block) and confirmations.
+    async fn address_txs(&self, address: &str) -> Result<Vec<(String, i64, u64)>, AppError>;
 }
 
 #[async_trait::async_trait]
 impl LockExplorer for crate::providers::hnsfans::HnsFansClient {
     async fn tx_block(&self, txid: &str) -> Result<Option<(String, i64)>, AppError> {
         crate::providers::hnsfans::HnsFansClient::tx_block(self, txid).await
+    }
+    async fn address_txs(&self, address: &str) -> Result<Vec<(String, i64, u64)>, AppError> {
+        // A lock address holds a lock, a claim or a refund, and whatever
+        // strangers pay it: fifty is far more than a trade makes.
+        crate::providers::hnsfans::HnsFansClient::address_txs(self, address, 50).await
     }
     async fn tx_pays(&self, txid: &str, address: &str) -> Result<bool, AppError> {
         Ok(self
@@ -435,4 +454,118 @@ pub async fn ready_to_commit(
         Ok(_) => None,
         Err(_) => Some(NEEDS_LIGHT_LOCK_NOT_WATCHED),
     }
+}
+
+/// What [`spend_alarm`] found for a trade.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpendAlarm {
+    /// Node and explorer show the same mined transactions on the lock
+    /// address, or the alarm cannot be judged (no explorer, no answer).
+    Quiet,
+    /// A mined transaction only the explorer shows: the node was asked to
+    /// reread (or will be, once the thirty minutes since the last one are
+    /// over).
+    Rereading,
+    /// Still missing after a reread: the trade needs the Seller.
+    Raised,
+}
+
+/// R9, the Seller's spend alarm. While the Seller's HNS lock waits for its
+/// spend (the caller asks only then), the explorer's transactions on the lock
+/// address that are at least two blocks deep (by the explorer's own count,
+/// so a node a block behind raises nothing) are compared with the light
+/// wallet's: one the wallet does not have in a block is a spend the node has
+/// not received (the Buyer's reveal kept from it). The node then rereads
+/// from below the trade start, at most once in [`REREAD_EVERY_SECS`]. The
+/// alarm is raised only after that reread: once the node is back at the tip
+/// it had when the reread was asked and its wallets have read up to it, or,
+/// for a node that does not come back (kept from its peers),
+/// [`ALARM_GRACE_SECS`] after it was asked. A silent explorer raises
+/// nothing.
+#[allow(clippy::too_many_arguments)]
+pub async fn spend_alarm(
+    conn: &rusqlite::Connection,
+    profile_id: &str,
+    network: Network,
+    node: &dyn NodeRpc,
+    explorer: Option<&dyn LockExplorer>,
+    trade_id: &str,
+    terms: &Terms,
+    now: u64,
+) -> Result<SpendAlarm, AppError> {
+    use crate::exchange_io::store;
+    let Some(explorer) = explorer else {
+        return Ok(SpendAlarm::Quiet);
+    };
+    let address = hns_htlc::lock_address(network, &terms.hns_params()?)?;
+    // No answer: no alarm, and nothing else waits for one.
+    let Ok(listed) = explorer.address_txs(&address).await else {
+        return Ok(SpendAlarm::Quiet);
+    };
+    let mut missing = false;
+    for (txid, height, confirmations) in listed {
+        if height >= 0 && confirmations >= 2 && !mined_here(node, &txid).await {
+            missing = true;
+            break;
+        }
+    }
+    let marks = store::light_marks(conn, profile_id, trade_id)?;
+    if !missing {
+        if marks.alarm_reread_at.is_some() {
+            store::set_light_alarm(conn, profile_id, trade_id, None)?;
+        }
+        return Ok(SpendAlarm::Quiet);
+    }
+    if let Some(asked) = marks.alarm_reread_at {
+        let back = now > asked && reread_done(conn, network, node).await;
+        return Ok(if back || now >= asked.saturating_add(ALARM_GRACE_SECS) {
+            SpendAlarm::Raised
+        } else {
+            SpendAlarm::Rereading
+        });
+    }
+    if !reread_due(conn, network, now)? {
+        return Ok(SpendAlarm::Rereading);
+    }
+    let tip = node.get_blockchain_info().await?.blocks;
+    record_reread(conn, network, tip, now)?;
+    node.light_reread(reread_height(tip, terms.start, now))
+        .await?;
+    store::set_light_alarm(conn, profile_id, trade_id, Some(now))?;
+    Ok(SpendAlarm::Rereading)
+}
+
+/// Whether the node is back from the last reread asked for the exchange: at
+/// the tip it had when it was asked, its wallets read up to its own tip.
+async fn reread_done(conn: &rusqlite::Connection, network: Network, node: &dyn NodeRpc) -> bool {
+    let asked_at_tip = crate::db::queries::get_settings(conn)
+        .ok()
+        .and_then(|s| s.get(&reread_tip_key(network)).cloned())
+        .and_then(|v| v.parse::<i64>().ok())
+        // No record: nothing to wait for.
+        .unwrap_or(0);
+    let Ok(info) = node.get_blockchain_info().await else {
+        return false;
+    };
+    info.blocks >= asked_at_tip
+        && node
+            .light_wallet_height()
+            .await
+            .is_ok_and(|h| h >= info.blocks)
+}
+
+/// End the spend alarm of a trade whose lock no longer waits for its spend.
+pub fn clear_spend_alarm(
+    conn: &rusqlite::Connection,
+    profile_id: &str,
+    trade_id: &str,
+) -> Result<(), AppError> {
+    use crate::exchange_io::store;
+    if store::light_marks(conn, profile_id, trade_id)?
+        .alarm_reread_at
+        .is_some()
+    {
+        store::set_light_alarm(conn, profile_id, trade_id, None)?;
+    }
+    Ok(())
 }
