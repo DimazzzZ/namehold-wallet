@@ -2,8 +2,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSettingsStore } from "../stores/settings";
 import { AddWalletForm } from "./AddWalletForm";
 import { useState } from "react";
+import { cn } from "../lib/utils";
 import { Button } from "./ui/Button";
 import { useNodeConnectionCheck } from "../hooks/useNodeConnectionCheck";
+import { useNodeStatus } from "../queries/node";
 import { fromConnectionMode } from "../lib/connectionMode";
 import { boolToSetting } from "../lib/settingsBool";
 import { AllowRemoteBroadcastToggle } from "./ui/AllowRemoteBroadcastToggle";
@@ -60,9 +62,19 @@ export function Onboarding() {
 
 /**
  * First-run connection choice: "How do you want to connect?"
- * Three options: Local full node (default), Remote node, or light mode (SPV).
+ * Four cards of one size: Local full node (default), Light mode (SPV),
+ * Remote node, and no node at all (read-only). Three of them save and move
+ * on at a click; Remote node opens its form under the cards, since it needs
+ * an address and a successful test first. Nothing is marked as chosen until
+ * the user picks.
  * Persists chain_source and node_mode (and the node URL, API key and
  * remote-send choice for a remote node), then advances to wallet creation.
+ *
+ * A local full node and light mode both run hsd on this computer, which the
+ * user installs. The screen says so when hsd is not found, and where Namehold
+ * cannot run a node at all (Windows, for now) it turns both choices off and
+ * lists them after the two that work, rather than let the user pick one that
+ * cannot.
  */
 function ConnectionChoice({
   network,
@@ -74,11 +86,26 @@ function ConnectionChoice({
   onNext: () => void;
 }) {
   const saveAll = useSettingsStore((s) => s.saveAll);
+  const [remoteOpen, setRemoteOpen] = useState(false);
   const [remoteUrl, setRemoteUrl] = useState("");
   const [remoteApiKey, setRemoteApiKey] = useState("");
   const [allowRemoteBroadcast, setAllowRemoteBroadcast] = useState(false);
   const probe = useNodeConnectionCheck();
   const [saveError, setSaveError] = useState<string | null>(null);
+  // Known only once the backend answers: until then nothing is claimed.
+  const { data: node } = useNodeStatus();
+  const ownNodeUnsupported = node?.own_node_supported === false;
+  const hsdMissing = !ownNodeUnsupported && node?.binary_found === false;
+  const hsdNote = hsdMissing ? (
+    <p className="text-xs text-amber-800 mt-2">
+      hsd is not installed on this computer. This choice runs hsd, which you install yourself (
+      <code>npm i -g hsd</code>). Until it is there, the wallet only reads, from the explorer, and
+      cannot send.
+    </p>
+  ) : null;
+  // What a card that needs a node of our own says where there cannot be one:
+  // one line in place of the description of a choice nobody can make.
+  const unavailable = <p className="text-xs text-gray-600 mt-1">Not available on this system</p>;
 
   // The connection settings are protected (lib/protectedSettings.ts): a
   // change is saved only once the user confirms it in the secure window. A
@@ -97,6 +124,8 @@ function ConnectionChoice({
 
   const selectSpv = () => save(fromConnectionMode("local_spv"));
 
+  const selectExplorer = () => save(fromConnectionMode("explorer"));
+
   const selectRemote = async () => {
     // The Continue button is disabled until a probe succeeds; this guard only
     // covers a programmatic click.
@@ -109,20 +138,26 @@ function ConnectionChoice({
     });
   };
 
+  // One look for every choice. Where a node cannot run here, the two choices
+  // that need one go after the two that work (and after the remote form).
+  const cardBase =
+    "flex flex-col items-start justify-start border-2 rounded-lg p-4 text-left transition hover:border-blue-500 hover:bg-blue-50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-gray-300 disabled:hover:bg-transparent";
+  const card = cn(cardBase, "border-gray-300");
+  const ownNodeCard = cn(card, ownNodeUnsupported && "order-last");
+
   return (
     <div className="flex h-screen items-center justify-center bg-gray-100 p-6">
-      <div className="bg-white rounded-lg shadow-lg max-w-2xl w-full p-8">
+      <div className="bg-white rounded-lg shadow-lg max-w-2xl w-full max-h-full overflow-y-auto p-8">
         <h1 className="text-2xl font-bold text-gray-900 mb-2">How do you want to connect?</h1>
-        <p className="text-gray-500 mb-6">
-          Your keys stay on this device. Choose how the wallet reads and sends transactions. Remote
-          and light mode are a privacy/trust tradeoff, not custody — your recovery phrase never
-          leaves this device.
+        <p className="text-gray-500 mb-4">
+          Your keys and recovery phrase stay on this device whichever you pick. This decides how the
+          wallet reads the chain and sends; you can change it later in Settings.
         </p>
 
         {/* G1: network picked here gates the remote-node probe and seeds the
             wallet-creation step. Changing it invalidates any prior probe so a
             "connected" result can't survive onto a different chain. */}
-        <div className="flex flex-col gap-1 mb-6">
+        <div className="flex flex-col gap-1 mb-4">
           <label className="text-sm font-medium text-gray-700">Network</label>
           <NetworkSelect
             value={network}
@@ -147,73 +182,130 @@ function ConnectionChoice({
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {ownNodeUnsupported && (
+          <div
+            className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded p-3 mb-4"
+            data-testid="own-node-unsupported"
+          >
+            Namehold cannot start a node of its own on this system yet. To send from here, connect
+            to an hsd full node you run yourself, on this computer or somewhere else. Without a node
+            the wallet shows your balances and names and cannot send.
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Local full node */}
           <button
             onClick={selectLocal}
-            className="border-2 border-gray-300 rounded-lg p-4 text-left hover:border-blue-500 hover:bg-blue-50 transition"
+            disabled={ownNodeUnsupported}
+            className={ownNodeCard}
             data-testid="select-local-button"
           >
             <h3 className="font-bold text-gray-900">
-              Local Full Node <span className="font-normal text-gray-500">(default)</span>
+              Local Full Node{" "}
+              {!ownNodeUnsupported && !hsdMissing && (
+                <span className="font-normal text-gray-500">(default)</span>
+              )}
             </h3>
-            <p className="text-xs text-gray-600 mt-2">
-              Start hsd on this device. About 125 GB on disk and a day or more to sync; needs a
-              steady connection. Best privacy.
-            </p>
+            {ownNodeUnsupported ? (
+              unavailable
+            ) : (
+              <p className="text-xs text-gray-600 mt-2">
+                Start hsd on this device. About 125 GB on disk and a day or more to sync; needs a
+                steady connection. Best privacy.
+              </p>
+            )}
+            {hsdNote}
           </button>
-
-          {/* Remote node */}
-          <div className="border-2 border-gray-300 rounded-lg p-4 hover:border-blue-500 transition">
-            <h3 className="font-bold text-gray-900">Remote Node</h3>
-            <p className="text-xs text-gray-600 mt-2">
-              Point to a remote hsd RPC. Fast setup, no local chain. Keys stay local.
-            </p>
-            <div className="mt-3 space-y-2">
-              <RemoteNodeFields
-                url={remoteUrl}
-                apiKey={remoteApiKey}
-                onUrlChange={setRemoteUrl}
-                onApiKeyChange={setRemoteApiKey}
-                probe={probe}
-                expectedNetwork={network}
-                urlPlaceholder="https://node.example.com:12037"
-                apiKeyPlaceholder="API key (optional)"
-                urlTestId="remote-url-input"
-                apiKeyTestId="remote-api-key-input"
-                actionsLayout="stack"
-              />
-              <AllowRemoteBroadcastToggle
-                checked={allowRemoteBroadcast}
-                onChange={setAllowRemoteBroadcast}
-                size="xs"
-              />
-              <Button
-                size="sm"
-                onClick={selectRemote}
-                disabled={!probe.ok}
-                data-testid="select-remote-button"
-              >
-                Continue
-              </Button>
-            </div>
-          </div>
 
           {/* SPV */}
           <button
             onClick={selectSpv}
-            className="border-2 border-gray-300 rounded-lg p-4 text-left hover:border-blue-500 hover:bg-blue-50 transition"
+            disabled={ownNodeUnsupported}
+            className={ownNodeCard}
             data-testid="select-spv-button"
           >
             <h3 className="font-bold text-gray-900">
-              Light mode <span className="font-normal text-blue-600">(new, quick start)</span>
+              Light mode{" "}
+              {!ownNodeUnsupported && !hsdMissing && (
+                <span className="font-normal text-blue-600">(new, quick start)</span>
+              )}
             </h3>
+            {ownNodeUnsupported ? (
+              unavailable
+            ) : (
+              <p className="text-xs text-gray-600 mt-2">
+                A small SPV node on this device: about 150 MB and an hour or two to sync, then sends
+                like a full node. Name details trail the chain by a few hours, and the node&apos;s
+                peers can tell which addresses are yours.
+              </p>
+            )}
+            {hsdNote}
+          </button>
+
+          {/* Remote node: opens the form below, saves nothing by itself. */}
+          <button
+            onClick={() => setRemoteOpen((open) => !open)}
+            aria-expanded={remoteOpen}
+            className={cn(cardBase, remoteOpen ? "border-blue-500 bg-blue-50" : "border-gray-300")}
+            data-testid="choose-remote-button"
+          >
+            <h3 className="font-bold text-gray-900">Remote Node</h3>
             <p className="text-xs text-gray-600 mt-2">
-              A small SPV node on this device: about 150 MB and an hour or two to sync, then sends
-              like a full node. Name details trail the chain by a few hours, and the node&apos;s
-              peers can tell which addresses are yours.
+              Point to an hsd full node that is already running, here or elsewhere. Fast setup. The
+              node learns which addresses are yours; your keys stay here.
             </p>
           </button>
+
+          {/* No node at all: what works on any system, straight away. */}
+          <button onClick={selectExplorer} className={card} data-testid="select-explorer-button">
+            <h3 className="font-bold text-gray-900">
+              Without a node <span className="font-normal text-gray-500">(read-only)</span>
+            </h3>
+            <p className="text-xs text-gray-600 mt-2" data-testid="explorer-note">
+              Balances and names are read from a public explorer, and the wallet cannot send. You
+              can connect a node later in Settings.
+            </p>
+          </button>
+
+          {/* Under the row of the card that opens it, above any card turned off. */}
+          {remoteOpen && (
+            <div
+              className="md:col-span-2 border-2 border-blue-500 rounded-lg p-4"
+              data-testid="remote-node-form"
+            >
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                <RemoteNodeFields
+                  url={remoteUrl}
+                  apiKey={remoteApiKey}
+                  onUrlChange={setRemoteUrl}
+                  onApiKeyChange={setRemoteApiKey}
+                  probe={probe}
+                  expectedNetwork={network}
+                  urlPlaceholder="https://node.example.com:12037"
+                  apiKeyPlaceholder="API key (optional)"
+                  urlTestId="remote-url-input"
+                  apiKeyTestId="remote-api-key-input"
+                  actionsClassName="md:col-span-2"
+                />
+              </div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <AllowRemoteBroadcastToggle
+                  checked={allowRemoteBroadcast}
+                  onChange={setAllowRemoteBroadcast}
+                  size="xs"
+                />
+                <Button
+                  size="sm"
+                  onClick={selectRemote}
+                  disabled={!probe.ok}
+                  data-testid="select-remote-button"
+                >
+                  Continue
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
