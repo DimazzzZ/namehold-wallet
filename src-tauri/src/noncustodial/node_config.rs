@@ -188,7 +188,7 @@ pub fn api_key_for_started_node(
         // tell its own node from whatever else holds the port, so it could
         // never send a generated key. Say so rather than start a node the
         // wallet cannot talk to.
-        if crate::commands::local_node::process_start_time(std::process::id()).is_none() {
+        if !crate::commands::local_node::own_node_supported() {
             return Err(AppError::InvalidInput(
                 "set a Node RPC API key in Settings first: on this system Namehold cannot \
                  generate one for the node it starts"
