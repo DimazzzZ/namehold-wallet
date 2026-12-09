@@ -411,8 +411,21 @@ fn a_confirmation_of_one_row_is_a_small_window() {
     );
     let (width, height) = secure_prompt::window_size(&one);
     assert_eq!(width, 560.0);
-    // Title, four lines of message at the most, one row, the buttons.
-    assert!((230.0..=270.0).contains(&height), "{height}");
+    // Padding 40, title 22, three lines of message 55.5, one row 36.5, the
+    // line of the scroll hint 14, the buttons 40, a gap of 14 before each of
+    // the five parts under the title, and 14 of slack.
+    assert_eq!(height, 278.0);
+}
+
+#[test]
+fn a_confirmation_keeps_the_line_of_its_scroll_hint() {
+    // Regression: the hint took its line from the box of rows when it showed,
+    // and a window without room for it could end with the rows squeezed out
+    // of sight and Confirm disabled for good.
+    let one = confirm_with("Review.", rows_of(1, "hs1q"));
+    let height = secure_prompt::window_size(&one).1;
+    // 40 + 22 + 14 + 18.5 + (14 + 36.5) + (14 + 14) + (14 + 40) + 14.
+    assert_eq!(height, 241.0);
 }
 
 #[test]
@@ -424,8 +437,9 @@ fn every_row_adds_its_height_until_the_window_is_as_tall_as_it_gets() {
     // A batch of forty names does not fit: the window stops at its old
     // height and the rows scroll.
     assert_eq!(height(40), 620.0);
-    // No rows at all still leaves the title, the message and the buttons.
-    assert_eq!(height(0), 200.0);
+    // No rows at all still leaves the title, the message, the hint's line and
+    // the buttons: 40 + 22 + 14 + 18.5 + (14 + 2) + (14 + 14) + (14 + 40) + 14.
+    assert_eq!(height(0), 207.0);
 }
 
 #[test]

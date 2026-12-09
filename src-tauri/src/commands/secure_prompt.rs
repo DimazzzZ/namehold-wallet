@@ -179,6 +179,9 @@ const PROSE_CHAR: f64 = 6.6;
 const INPUT_HEIGHT: f64 = 42.0;
 const ERROR_LINE: f64 = 14.0;
 const BUTTONS_HEIGHT: f64 = 40.0;
+/// The line `Scroll to the end of the details to continue.` keeps, shown or
+/// not (`.hint[hidden]` in STYLE).
+const HINT_LINE: f64 = 14.0;
 const ROW_PADDING: f64 = 17.0;
 const ROW_LINE: f64 = 17.5;
 const ROW_SIDES: f64 = 26.0;
@@ -247,7 +250,7 @@ pub(crate) fn window_size(request: &SecurePromptRequest) -> (f64, f64) {
         "passphrase_new" => vec![INPUT_HEIGHT, INPUT_HEIGHT, ERROR_LINE, BUTTONS_HEIGHT],
         "confirm" => {
             let details = request.details.as_ref();
-            let mut parts = vec![details_height(body, details)];
+            let mut parts = vec![details_height(body, details), HINT_LINE];
             // The word to type before the confirmation is taken.
             let typed = details
                 .and_then(|d| d.get("confirmText"))

@@ -54,9 +54,10 @@ export const STYLE = `
   .row { display: flex; gap: 8px; align-items: center; }
   .row.end { margin-top: auto; justify-content: flex-end; }
   .hint { font-size: 11px; color: #888; }
+  .hint[hidden] { display: block; visibility: hidden; }
   label.chk { font-size: 13px; display: flex; gap: 8px; align-items: center; }
   .details { border: 1px solid #ddd; border-radius: 8px; overflow-y: auto; flex: 0 1 auto;
-    min-height: 0; }
+    min-height: 36px; }
   .details .drow { display: flex; gap: 10px; padding: 8px 12px; font-size: 13px;
     border-top: 1px solid #eee; }
   .details .drow:first-child { border-top: none; }
@@ -207,9 +208,10 @@ export function render(
     // Rows the window cannot fit must be read before they can be confirmed: a
     // row can be long enough to push everything after it out of view.
     let readToEnd = false;
-    // Hidden until the rows are measured: the window is sized to its rows
-    // (window_size in secure_prompt.rs), and a hint that took a line during
-    // that measurement would squeeze rows that fit into ones that scroll.
+    // Its line is kept while it is hidden (`.hint[hidden]` in STYLE, and
+    // window_size in secure_prompt.rs counts it): a hint that took its line
+    // from the rows when it showed could squeeze them out of sight, with
+    // nothing left to scroll to the end.
     const scrollHint = el("div", {
       className: "hint",
       hidden: true,
@@ -221,6 +223,9 @@ export function render(
       ok.disabled = !readToEnd || (typed !== null && typed.value.trim() !== expected);
     };
     box.onscroll = refreshConfirm;
+    // The window can get its final size after the rows were first measured:
+    // rows that fit then are read.
+    window.addEventListener("resize", refreshConfirm);
     afterMount = refreshConfirm;
     wrap.append(scrollHint);
     if (expected) {
