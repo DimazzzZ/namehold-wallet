@@ -2034,6 +2034,13 @@ async fn a_running_own_node_has_not_failed_to_start_whatever_its_log_holds() {
     let (app, mut left, dir) =
         app_with_left_regtest_node(&base, std::time::Duration::from_secs(120));
     std::fs::write(dir.join("namehold-hsd.log"), A_FAILED_RPC_CALL_IN_THE_LOG).unwrap();
+    // A refused start is kept per network for the whole process, and an
+    // earlier test (node_lifecycle_tests) leaves regtest's behind; it would
+    // be shown instead of the log once the node is gone.
+    crate::commands::local_node::note_start_result(
+        crate::noncustodial::network::Network::Regtest,
+        None,
+    );
 
     // It never answered this app: still starting.
     let v = node_status(app.state()).await.unwrap();

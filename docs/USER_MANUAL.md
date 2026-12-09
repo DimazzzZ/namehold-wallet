@@ -63,7 +63,7 @@ entered and displayed only inside a small **Rust-owned secure window**.
 
 ### First launch — Onboarding
 
-On first launch **How do you want to connect?** opens: pick a **Network**, then Local Full Node, Remote Node or **Light mode (new, quick start)** (see [Light mode](#light-mode)). The **Welcome to Namehold** screen follows. Pick one of four flows, enter a **Wallet Name**, check the **Network**, and click the button:
+On first launch **How do you want to connect?** opens: pick a **Network**, then one of four cards: **Local Full Node**, **Light mode (new, quick start)** (see [Light mode](#light-mode)), **Remote Node**, which opens the node's address, API key and **Test connection** under the cards, or **Without a node (read-only)**. Where Namehold cannot start a node of its own (Windows, for now), the first two are marked "(not available here)" and cannot be picked. The **Welcome to Namehold** screen follows. Pick one of four flows, enter a **Wallet Name**, check the **Network**, and click the button:
 
 | Flow | Button | What it does |
 |------|--------|--------------|

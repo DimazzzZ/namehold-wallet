@@ -42,7 +42,7 @@ While the node is down you can still view balance/names (explorer); the app show
 
 Instead of running hsd locally, you can point the wallet at an existing hsd RPC:
 
-- **On first run:** the "How do you want to connect?" step offers "Remote node" as a choice.
+- **On first run:** the "How do you want to connect?" step offers "Remote Node" as a choice; picking it opens the form under the cards.
   Enter the RPC URL (e.g., `https://node.example.com:12037`) and optional API key, then
   click "Test connection" to validate it before committing.
 - **In Settings:** go to Connections → Chain source → select "Remote node", enter the URL

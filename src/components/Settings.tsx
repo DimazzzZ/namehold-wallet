@@ -1146,6 +1146,9 @@ function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConf
   const network = status?.network ?? null;
   const outside = status?.ownership === "outside";
   const own = status?.ownership === "own";
+  // Where Namehold cannot start a node at all (Windows, for now), neither
+  // Start nor "install hsd" is the way on: a node the user runs is.
+  const ownNodeUnsupported = status?.own_node_supported === false;
   const height = status?.height ?? null;
   const headers = status?.headers ?? null;
   const progress = status?.verification_progress ?? null;
@@ -1248,7 +1251,12 @@ function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConf
           <Button
             size="sm"
             onClick={onStart}
-            disabled={start.isPending || connected || (!status?.binary_found && !hsdPathConfigured)}
+            disabled={
+              start.isPending ||
+              connected ||
+              ownNodeUnsupported ||
+              (!status?.binary_found && !hsdPathConfigured)
+            }
           >
             {start.isPending ? "Starting…" : nodeActionLabel("Start", network)}
           </Button>
@@ -1289,7 +1297,12 @@ function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConf
           Data dir: <code>{status?.data_dir ?? "…"}</code>
         </div>
         <div>
-          {status?.binary_found ? (
+          {ownNodeUnsupported ? (
+            <span className="text-amber-800" data-testid="node-own-unsupported">
+              Namehold cannot start a node on this system yet. It uses an hsd you start yourself:
+              set that node&apos;s API key under Connections.
+            </span>
+          ) : status?.binary_found ? (
             <>
               hsd {status.version}
               {status.network ? ` · ${networkDisplayName(status.network)}` : ""}
