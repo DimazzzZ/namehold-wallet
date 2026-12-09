@@ -37,6 +37,7 @@
 
 ### Docs
 - **A spec and a decision for the HNS ⇄ BTC exchange in light mode** (`docs/specs/2026-12-08-exchange-in-light-mode.md`, ADR-0007): the SPV node follows a trade's HNS lock, a Buyer reveals only when the explorer names the same block for it, and a Seller is warned when the explorer shows a spend its node has not received. Built behind its experimental setting (see Added). `CONTEXT.md` gains Light mode, Light wallet, Watched lock, Explorer agreement and Spend alarm.
+- **A spec for a bundled hsd** (`docs/specs/2026-12-08-bundled-hsd.md`, proposed): Namehold would download hsd itself, a bundle built in this project's CI and pinned by its SHA-256 in the app, so that Light mode and a local node need no Node.js or compiler, and Windows gets a node of its own. Nothing of it is implemented yet.
 
 ### Tests
 - **The spend alarm live** (`live_light_it`): the light Seller's SPV node is banned on the full node while the Buyer's claim is mined; the explorer stand-in lists the claim, the Seller's step asks for a reread, raises nothing while the node is not back, and raises the alarm ten minutes on; once the node is back on the network the claim arrives (the test does not tell the reread from the ordinary catch-up), the alarm ends and the Seller claims the BTC.
