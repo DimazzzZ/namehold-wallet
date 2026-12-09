@@ -850,6 +850,28 @@ describe("Exchange page: My trades", () => {
     expect(await screen.findByText("Trade complete")).toBeInTheDocument();
     expect(calls("exchange_refresh")).toHaveLength(1);
   });
+
+  it("Refresh reads the overview again, so an explorer that fell silent since the page opened disables Take", async () => {
+    // Regression (QA 2026-12-09, Q4): the start gate came from the overview
+    // read when the page opened; Refresh re-read trades and offers only, so
+    // Take stayed enabled and the take was refused by the command instead.
+    const START = "The exchange in light mode waits until the explorer answers.";
+    let silent = false;
+    mock({
+      on: {
+        exchange_overview: () =>
+          Promise.resolve(makeOverview({ enabled: true, startRefusal: silent ? START : null })),
+      },
+    });
+    renderPage();
+    await screen.findAllByTestId("offer-row");
+    expect(screen.getByTestId("take-offer-sell-1")).not.toBeDisabled();
+
+    silent = true;
+    fireEvent.click(screen.getByTestId("exchange-refresh"));
+    await waitFor(() => expect(screen.getByTestId("take-offer-sell-1")).toBeDisabled());
+    expect(refusalOf("take-offer-sell-1")).toBe(START);
+  });
 });
 
 describe("Exchange page: BTC account", () => {
