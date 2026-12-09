@@ -4,7 +4,7 @@ The [Exchange](/exchange) is an order book where people trade HNS and BTC direct
 
 ## Before you start
 
-- A wallet with its recovery phrase on this computer and a node on this computer.
+- A wallet with its recovery phrase on this computer and a node on this computer. In light mode, turn on **Exchange in light mode (experimental)** in [Settings › Advanced](/settings?section=advanced) first: the explorer then has to confirm the seller's lock before Namehold reveals your secret, and warns a seller whose node misses the buyer's claim.
 - Press **Enable exchange** on the Exchange page. It creates a Bitcoin account from the same recovery phrase.
 - Trades are 0.0005 to 0.1 BTC each on mainnet. It is a beta: try a small trade first.
 

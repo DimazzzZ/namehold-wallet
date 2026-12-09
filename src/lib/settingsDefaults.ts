@@ -55,5 +55,6 @@ export const DEFAULT_SETTINGS: Settings = {
   launch_at_login: "0",
   fee_rate_doos_per_kvb: "",
   shakedex_experimental: "false",
+  exchange_light_mode: "false",
   update_notify_enabled: "false",
 };

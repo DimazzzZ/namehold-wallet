@@ -65,7 +65,9 @@ fn light_mode_without_the_setting_is_refused_and_nothing_is_read() {
         ),
         Some(NEEDS_LIGHT_SETTING)
     );
-    assert!(NEEDS_LIGHT_SETTING.contains("Exchange in light mode"));
+    // It names the switch where it is (src/lib/exchangeText.ts LIGHT_MODE_SWITCH).
+    assert!(NEEDS_LIGHT_SETTING.contains("\"Exchange in light mode (experimental)\""));
+    assert!(NEEDS_LIGHT_SETTING.contains("Settings › Advanced"));
     assert!(node.calls().is_empty(), "{:?}", node.calls());
     // On, light mode passes the node rule (readiness is asked apart).
     assert_eq!(node_refusal("mnemonic_hot", &node, &switched_on()), None);
@@ -754,7 +756,11 @@ async fn several_late_trades_share_one_reread() {
 
 #[test]
 fn a_light_mode_refusal_replaces_an_available_exchange_only() {
-    use crate::commands::exchange::with_light_readiness;
+    use crate::commands::exchange::{with_light_readiness, LightReadiness};
+    let node = |r: &'static str| LightReadiness {
+        node: Some(r),
+        start: None,
+    };
     let o = |available: bool, refusal: Option<&str>| crate::commands::exchange::ExchangeOverview {
         network: "regtest".into(),
         available,
@@ -770,17 +776,40 @@ fn a_light_mode_refusal_replaces_an_available_exchange_only() {
         meeting_point: "none".into(),
         trade_min_sats: 1,
         trade_max_sats: 2,
+        start_refusal: None,
     };
-    let r = with_light_readiness(o(true, None), Some(NEEDS_LIGHT_NODE_SYNCED));
+    let r = with_light_readiness(o(true, None), node(NEEDS_LIGHT_NODE_SYNCED));
     assert!(!r.available);
     assert_eq!(r.refusal.as_deref(), Some(NEEDS_LIGHT_NODE_SYNCED));
     // The node rule's own refusal stays the one shown.
     let r = with_light_readiness(
         o(false, Some(NEEDS_LIGHT_SETTING)),
-        Some(NEEDS_LIGHT_NODE_SYNCED),
+        node(NEEDS_LIGHT_NODE_SYNCED),
     );
     assert_eq!(r.refusal.as_deref(), Some(NEEDS_LIGHT_SETTING));
-    assert!(with_light_readiness(o(true, None), None).available);
+    assert!(with_light_readiness(o(true, None), LightReadiness::default()).available);
+    // A silent explorer refuses only starting a trade.
+    let r = with_light_readiness(
+        o(true, None),
+        LightReadiness {
+            node: None,
+            start: Some(NEEDS_LIGHT_EXPLORER_SILENT),
+        },
+    );
+    assert!(r.available);
+    assert_eq!(
+        r.start_refusal.as_deref(),
+        Some(NEEDS_LIGHT_EXPLORER_SILENT)
+    );
+    // An unavailable exchange says its own refusal, not the explorer's.
+    let r = with_light_readiness(
+        o(true, None),
+        LightReadiness {
+            node: Some(NEEDS_LIGHT_NODE_SYNCED),
+            start: Some(NEEDS_LIGHT_EXPLORER_SILENT),
+        },
+    );
+    assert_eq!(r.start_refusal, None);
 }
 
 /// The sync step's node: the node rule, then light mode's readiness; a node

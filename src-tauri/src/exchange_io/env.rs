@@ -65,7 +65,7 @@ pub const NEEDS_SENDING_NODE: &str =
 /// Light mode (spec 2026-12-08 R1, R2): off unless the user turned it on;
 /// on, the light wallet must have read the chain and the node be synced.
 pub const NEEDS_LIGHT_SETTING: &str =
-    "In light mode the exchange is off: it needs the setting \"Exchange in light mode (experimental)\", which this version does not offer on a screen yet.";
+    "In light mode the exchange is off: it needs the setting \"Exchange in light mode (experimental)\", turned on in Settings › Advanced.";
 pub const NEEDS_LIGHT_FIRST_SYNC: &str =
     "Light mode has not read the chain for this wallet yet: Sync once, and the exchange opens when that reading is done.";
 pub const NEEDS_LIGHT_WALLET_BEHIND: &str =

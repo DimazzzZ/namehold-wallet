@@ -47,7 +47,7 @@ Every requirement names the code that enforces it and the test that pins it. `sc
 *Enforced:* `NodeRpcClient::{get_name_info, get_name_by_hash, get_name_resource}` (through `name_params`).
 *Pinned:* `light_mode_rpc_tests::{name_state_on_an_spv_node_asks_for_the_proven_state, a_full_node_client_is_unchanged_by_light_mode}`.
 
-**R8 — Shakedex, the exchange and Speed up stay off.** They read coins and locks that are not the wallet's, or need a mempool reply an SPV node does not give. A light-mode sync skips the Shakedex and exchange steps; selling, the exchange and Speed up evaluate the chain source as SPV and refuse as before; the Market cannot verify listings.
+**R8 — Shakedex and Speed up stay off; the exchange is its own spec.** Shakedex and Speed up read coins that are not the wallet's, or need a mempool reply an SPV node does not give. A light-mode sync skips the Shakedex steps; selling and Speed up evaluate the chain source as SPV and refuse as before; the Market cannot verify listings. The HNS⇄BTC exchange in light mode follows [2026-12-08 exchange in light mode](./2026-12-08-exchange-in-light-mode.md): off unless the experimental setting is on, with the explorer beside the node (amended 2026-12-08).
 *Enforced:* `commands/sync.rs::run_sync_steps`, `commands/speed_up.rs` (`NEEDS_NODE`), `providers/signer.rs` (`WriteCapability::evaluate`), `commands/shakedex.rs::{BrowseCtx}`.
 *Pinned:* `tx_lifecycle_tests::only_the_wallets_own_networks_spv_mode_blocks_writes`.
 
@@ -69,7 +69,7 @@ Every requirement names the code that enforces it and the test that pins it. `sc
 
 - Fees: an SPV node has no fee estimate, so light mode uses the fixed fallback rate, as a node without one does.
 - Screen reads stay on the explorer. The light wallet feeds the sync (R4), so the wallet's coins, balance and history are the node's; the reads a screen makes live (`is_node_ready_for_local_reads` is false on every SPV node) still go to the explorer, because several of them call RPCs an SPV node refuses (`gettxout`, `getblock`). Moving them to the node is a later phase, path by path.
-- Shakedex and the exchange in light mode (R8) are a later phase: the exchange would import its lock addresses into the light wallet.
+- Shakedex in light mode (R8) is a later phase. The exchange in light mode is built (2026-12-08 spec): it imports each trade's lock address into the light wallet.
 - The first light sync's rescan reads the chain from genesis (about half an hour on mainnet); the wallet's birth height is not known, so it is not shortened.
 
 ## 6. Pointers

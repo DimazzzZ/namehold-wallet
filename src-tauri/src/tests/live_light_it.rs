@@ -189,6 +189,7 @@ const NET: Network = Network::Regtest;
 struct LightStand {
     full: NodeRpcClient,
     full_url_: String,
+    spv_url: String,
     /// The SPV node read as light mode reads it: through `wallet`.
     spv: NodeRpcClient,
     wallet: SpvWallet,
@@ -211,6 +212,7 @@ async fn light_stand() -> Option<LightStand> {
     Some(LightStand {
         full,
         full_url_: full_url,
+        spv_url: spv_url.clone(),
         spv,
         wallet,
         wallet_url,
@@ -221,6 +223,20 @@ async fn light_stand() -> Option<LightStand> {
 impl LightStand {
     fn full_url(&self) -> String {
         self.full_url_.clone()
+    }
+
+    /// A second profile's light client on the same SPV node: its own light
+    /// wallet, under an id and an account no other test has.
+    async fn another_light_client(&self) -> (NodeRpcClient, SpvWallet) {
+        let profile = crate::commands::secure_prompt::random_id();
+        let wallet = SpvWallet::new(&self.wallet_url, &self.key, &profile);
+        wallet
+            .create_watch(&hsd_account_key(NET, &account_xpub_at(unique_acct())).unwrap())
+            .await
+            .expect("the second light wallet is made");
+        let client = NodeRpcClient::new(&self.spv_url, &self.key, ChainSource::SpvNode)
+            .with_spv_wallet(wallet.clone());
+        (client, wallet)
     }
 
     /// The height the SPV node's wallets have processed (`getwalletinfo`,
@@ -2178,4 +2194,355 @@ async fn live_a_spend_kept_from_the_light_seller_is_caught_through_the_explorer(
         fake.spender_of(&lock_op).is_some(),
         "the Seller claimed the BTC"
     );
+}
+
+/// Ticket "The switch, the words and the documents", live: both sides in
+/// light mode, each with its own light wallet on the SPV node. The Seller
+/// answers the take and watches the lock; the Buyer keeps the terms and
+/// watches it too; the Seller's lock and the Buyer's claim both go out
+/// through the SPV node; the Buyer reveals only with the explorer stand-in's
+/// agreement; both end Completed.
+#[tokio::test]
+async fn live_a_trade_completes_with_both_sides_in_light_mode() {
+    let Some(stand) = light_stand().await else {
+        eprintln!("skip live_a_trade_completes_with_both_sides: set HNS_IT_LIGHT_URL (scripts/regtest.sh start-light)");
+        return;
+    };
+    let (buyer_node, buyer_wallet) = stand.another_light_client().await;
+    let c = rusqlite::Connection::open_in_memory().unwrap();
+    crate::db::migrations::run(&c).unwrap();
+    let (bm, sm) = (fx::buyer_master(), fx::seller_master());
+    enable_exchange(&c, LIGHT_BUYER, &bm);
+    enable_exchange(&c, LIGHT_SELLER, &sm);
+    let fake = FakeBtc::new(unix_now() as u32);
+    let srcs: Vec<Box<dyn BtcSource>> = vec![Box::new(fake.clone())];
+    let (relay, watch) = (FakeRelay::default(), FakeRelay::default());
+    let p = Policy::for_network(NET);
+    let mut server = mockito::Server::new_async().await;
+    let _answers = explorer_answers(&mut server).await;
+    let explorer = HnsFansClient::new(&server.url());
+
+    // The light Seller's offer; the light Buyer takes it.
+    let offer_key = relay_msg::new_relay_key();
+    let offer = Offer {
+        version: 1,
+        network: NET.as_str().into(),
+        side: Side::Sell,
+        price_msat_per_hns: 20_000,
+        min_hns: 100_000_000,
+        max_hns: 10_000_000_000,
+        maker_relay_pubkey: relay_msg::relay_pubkey_hex(&offer_key),
+        created_at: unix_now(),
+        expires_at: unix_now() + 86_400,
+        nonce: relay_msg::random_hex16(),
+    }
+    .sign(&offer_key)
+    .unwrap();
+    store::insert_offer(
+        &c,
+        LIGHT_SELLER,
+        &store::OwnOffer {
+            id: offer.offer.id(),
+            network: NET.as_str().into(),
+            side: Side::Sell,
+            signed: offer.clone(),
+            relay_key: offer_key,
+            live: true,
+            last_published_at: None,
+            last_error: None,
+            total_hns: None,
+        },
+        unix_now(),
+    )
+    .unwrap();
+    let amount = 1_000_000_000u64;
+    let acct = store::account(&c, LIGHT_BUYER).unwrap().unwrap();
+    let index = store::take_trade_indexes(&c, LIGHT_BUYER, 1).unwrap();
+    let (hpk, bpk) = keys::trade_pubkeys(&acct.swap_xpub, index).unwrap();
+    let nonce = keys::new_secret_nonce();
+    let req = TakeRequest {
+        hns_amount: amount,
+        hns_pubkey: hex::encode(hpk),
+        btc_pubkey: hex::encode(bpk),
+        hash: Some(hex::encode(
+            keys::trade_keys(&bm, NET, 0, index).unwrap().hash(&nonce),
+        )),
+        start: unix_now(),
+    };
+    let taker_key = relay_msg::new_relay_key();
+    let trade_id = relay_msg::random_hex16();
+    store::insert_trade(
+        &c,
+        &Trade {
+            profile_id: LIGHT_BUYER.into(),
+            trade_id: trade_id.clone(),
+            network: NET.as_str().into(),
+            role: Role::Buyer,
+            maker: false,
+            offer: offer.clone(),
+            trade_index: index,
+            relay_key: taker_key,
+            counterparty_key: Some(offer.offer.maker_relay_pubkey.clone()),
+            hns_amount: amount,
+            btc_sats: 20_000,
+            price_msat: 20_000,
+            terms: None,
+            holdings: None,
+            status: None,
+            declined: None,
+            last_error: None,
+            watchtower: "none".into(),
+            hns_lock: None,
+            request: Some(req.clone()),
+            secret_nonce: Some(nonce),
+            terminal_at: None,
+            finished: false,
+            version: 0,
+            created_at: unix_now(),
+            updated_at: unix_now(),
+        },
+    )
+    .unwrap();
+    let msg = |from: &secp256k1::SecretKey, to: String, body: Body| {
+        Message {
+            version: 1,
+            network: NET.as_str().into(),
+            offer_id: offer.offer.id(),
+            trade_id: trade_id.clone(),
+            from: relay_msg::relay_pubkey_hex(from),
+            to,
+            sent_at: unix_now(),
+            body,
+        }
+        .sign(from)
+        .unwrap()
+    };
+    relay
+        .send(
+            &msg(
+                &taker_key,
+                offer.offer.maker_relay_pubkey.clone(),
+                Body::Take(req),
+            ),
+            &taker_key,
+        )
+        .await
+        .unwrap();
+    run_light(
+        &c,
+        LIGHT_SELLER,
+        &stand.spv,
+        &srcs,
+        &relay,
+        &watch,
+        &explorer,
+    )
+    .await;
+    run_light(
+        &c,
+        LIGHT_BUYER,
+        &buyer_node,
+        &srcs,
+        &relay,
+        &watch,
+        &explorer,
+    )
+    .await;
+    let bt = the_trade(&c, LIGHT_BUYER);
+    let terms = bt.terms.clone().expect("the light Buyer kept the terms");
+    let lock_addr = hns_htlc::lock_address(NET, &terms.hns_params().unwrap()).unwrap();
+    assert!(
+        stand.wallet.watches(&lock_addr).await.unwrap(),
+        "the Seller's wallet"
+    );
+    assert!(
+        buyer_wallet.watches(&lock_addr).await.unwrap(),
+        "the Buyer's wallet"
+    );
+
+    // The Buyer's Commit (its light-mode gate passes) and BTC lock.
+    assert_eq!(
+        crate::exchange_io::light::ready_to_commit(
+            &buyer_node,
+            Some(&explorer),
+            Role::Buyer,
+            &terms
+        )
+        .await,
+        None
+    );
+    fake.fund(
+        &btc_account::address_at(&acct.btc_xpub, NET, 0, 0).unwrap(),
+        1_000_000,
+    );
+    let coins = btc_wallet::coins(srcs[0].as_ref(), &acct, NET)
+        .await
+        .unwrap();
+    let bc = commit::buyer_commit(&commit::BuyerCommitInput {
+        master: &bm,
+        account: 0,
+        trade_index: bt.trade_index,
+        secret_nonce: &nonce,
+        terms: &terms,
+        policy: &p,
+        btc_coins: &coins,
+        btc_change_to: &btc_account::address_at(&acct.btc_xpub, NET, 1, 0).unwrap(),
+        btc_refund_to: &btc_account::address_at(&acct.btc_xpub, NET, 0, 1).unwrap(),
+        btc_rate: 1,
+        hns_rate: 1,
+        hns_to: &addr(&key("both light buyer payout")),
+    })
+    .unwrap();
+    let mut bt = bt;
+    bt.holdings = Some(bc.holdings.clone());
+    assert!(store::commit_trade(&c, &mut bt, unix_now()).unwrap());
+    runner::send_btc(&srcs, &btc_htlc::encode_tx(&bc.funding))
+        .await
+        .unwrap();
+    relay
+        .send(
+            &msg(
+                &taker_key,
+                terms.seller_relay_pubkey.clone(),
+                Body::BtcLocked(LockAnnouncement {
+                    terms_id: terms.id(),
+                    txid: bc.btc_lock.txid.clone(),
+                    vout: bc.btc_lock.vout,
+                }),
+            ),
+            &taker_key,
+        )
+        .await
+        .unwrap();
+    fake.mine(1);
+    run_light(
+        &c,
+        LIGHT_SELLER,
+        &stand.spv,
+        &srcs,
+        &relay,
+        &watch,
+        &explorer,
+    )
+    .await;
+    let st = the_trade(&c, LIGHT_SELLER);
+    assert!(
+        matches!(st.status, Some(Status::AwaitingSellerCommit { .. })),
+        "{:?}",
+        st.status
+    );
+
+    // The Seller's lock through the SPV node.
+    let sacct = store::account(&c, LIGHT_SELLER).unwrap().unwrap();
+    let seller_btc_to = btc_account::address_at(&sacct.btc_xpub, NET, 0, 0).unwrap();
+    let btc_lock = st.holdings.as_ref().unwrap().btc_lock.clone().unwrap();
+    let (funding, sc) = sellers_commit(&stand, &terms, &btc_lock, &seller_btc_to).await;
+    let mut st = st;
+    st.holdings = Some(sc.holdings.clone());
+    st.hns_lock = Some((sc.hns_lock.txid.clone(), sc.hns_lock.vout));
+    assert!(store::commit_trade(&c, &mut st, unix_now()).unwrap());
+    send_through_spv(&stand, &funding.to_hex()).await;
+    relayed(&stand.full, &funding.txid()).await;
+    stand.mine(1).await;
+
+    // The Buyer reveals through the SPV node once the explorer agrees.
+    explorer_stand_in(
+        &mut server,
+        &stand.full_url(),
+        &stand.key,
+        &funding.txid(),
+        None,
+    )
+    .await;
+    run_light(
+        &c,
+        LIGHT_BUYER,
+        &buyer_node,
+        &srcs,
+        &relay,
+        &watch,
+        &explorer,
+    )
+    .await;
+    let bt = the_trade(&c, LIGHT_BUYER);
+    assert_eq!(bt.status, Some(Status::Revealing), "{:?}", bt.last_error);
+    wait_for("the full node to receive the Buyer's claim", || async {
+        hns_observe::observe(&stand.full, &terms, None, false)
+            .await
+            .is_ok_and(|s| s.revealed.is_some())
+    })
+    .await;
+    stand.mine(1).await;
+
+    // The light Seller reads the claim from its own light wallet.
+    run_light(
+        &c,
+        LIGHT_SELLER,
+        &stand.spv,
+        &srcs,
+        &relay,
+        &watch,
+        &explorer,
+    )
+    .await;
+    let st = the_trade(&c, LIGHT_SELLER);
+    assert!(
+        matches!(st.status, Some(Status::Claiming { .. })),
+        "{:?} {:?}",
+        st.status,
+        st.last_error
+    );
+    fake.mine(1);
+    run_light(
+        &c,
+        LIGHT_BUYER,
+        &buyer_node,
+        &srcs,
+        &relay,
+        &watch,
+        &explorer,
+    )
+    .await;
+    run_light(
+        &c,
+        LIGHT_SELLER,
+        &stand.spv,
+        &srcs,
+        &relay,
+        &watch,
+        &explorer,
+    )
+    .await;
+    assert_eq!(the_trade(&c, LIGHT_BUYER).status, Some(Status::Completed));
+    assert_eq!(the_trade(&c, LIGHT_SELLER).status, Some(Status::Completed));
+}
+
+/// One exchange tick of `profile` on `node` with the explorer stand-in.
+async fn run_light(
+    c: &rusqlite::Connection,
+    profile: &str,
+    node: &NodeRpcClient,
+    srcs: &[Box<dyn BtcSource>],
+    relay: &FakeRelay,
+    watch: &FakeRelay,
+    explorer: &HnsFansClient,
+) {
+    let r = job::tick_with(
+        &Ctx {
+            conn: c,
+            profile_id: profile,
+            network: NET,
+            policy: Policy::for_network(NET),
+            node: Some(node as &dyn NodeRpc),
+            sources: srcs,
+            relay: Some(relay as &dyn MeetingPoint),
+            watchtower: Some(watch as &dyn Watchtower),
+            now: unix_now(),
+        },
+        Some(explorer as &dyn LockExplorer),
+    )
+    .await;
+    for e in &r.errors {
+        eprintln!("{profile}: {e}");
+    }
 }
