@@ -132,6 +132,11 @@ async fn an_address_history_comes_from_the_wallet() {
         )
         .create_async()
         .await;
+    wallet
+        .mock("GET", "/wallet/nh-p1/tx/history?after=t1")
+        .with_body("[]")
+        .create_async()
+        .await;
     let c = light(&node, &wallet);
     let txs = NodeRpc::get_txs_by_address(&c, "hs1qa").await.unwrap();
     assert_eq!(txs[0]["hash"], "t1");

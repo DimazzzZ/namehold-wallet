@@ -36,7 +36,7 @@ fn it_client() -> Option<NodeRpcClient> {
 }
 
 /// A key unique to this run and label (no key material in the repo).
-fn key(label: &str) -> SecretKey {
+pub(crate) fn key(label: &str) -> SecretKey {
     let run = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -44,15 +44,15 @@ fn key(label: &str) -> SecretKey {
     SecretKey::from_byte_array(Sha256::digest(format!("{label} {run}").as_bytes()).into()).unwrap()
 }
 
-fn pubkey(k: &SecretKey) -> [u8; 33] {
+pub(crate) fn pubkey(k: &SecretKey) -> [u8; 33] {
     PublicKey::from_secret_key(&Secp256k1::new(), k).serialize()
 }
 
-fn addr(k: &SecretKey) -> String {
+pub(crate) fn addr(k: &SecretKey) -> String {
     address::address_from_pubkey(NET, &pubkey(k)).unwrap()
 }
 
-async fn mine(node: &NodeRpcClient, n: u32, to: &str) {
+pub(crate) async fn mine(node: &NodeRpcClient, n: u32, to: &str) {
     node.generate_to_address(n, to).await.unwrap();
 }
 
@@ -60,7 +60,7 @@ async fn mine(node: &NodeRpcClient, n: u32, to: &str) {
 /// then past coinbase maturity. One block's subsidy halves every 2500
 /// regtest blocks, so how many blocks that takes depends on the chain's
 /// height, not on the test.
-async fn fund(
+pub(crate) async fn fund(
     node: &NodeRpcClient,
     funder: &SecretKey,
     need: u64,
@@ -83,7 +83,7 @@ async fn fund(
 }
 
 /// Pay `value` from `coins` to the lock of `p`, change back to the funder.
-fn lock_tx(
+pub(crate) fn lock_tx(
     funder: &SecretKey,
     coins: &[crate::noncustodial::rpc::NodeCoin],
     p: &HtlcParams,
@@ -361,7 +361,7 @@ async fn live_exchange_a_coinbase_output_is_not_the_lock() {
 
 /// Terms around bare lock parameters, for the observer (only the network,
 /// the HNS amount and the HNS lock's parameters are read).
-fn terms_for(p: &HtlcParams, value: u64) -> crate::noncustodial::exchange::terms::Terms {
+pub(crate) fn terms_for(p: &HtlcParams, value: u64) -> crate::noncustodial::exchange::terms::Terms {
     let t = super::exchange_fixture::terms_at(super::exchange_fixture::START);
     crate::noncustodial::exchange::terms::Terms {
         hns_amount: value,
@@ -382,7 +382,7 @@ async fn observe_params(
 
 /// hsd's `sendrawtransaction` answers the txid whatever its mempool does
 /// (spec 2026-10-07): ask the node whether it took the transaction.
-async fn send(node: &NodeRpcClient, tx: &Transaction) -> Taken {
+pub(crate) async fn send(node: &NodeRpcClient, tx: &Transaction) -> Taken {
     let hex = tx.to_hex();
     node.send_raw_transaction(&hex).await.unwrap();
     taken_by_node_with_client(node, &hex, &tx.txid()).await

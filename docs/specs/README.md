@@ -32,3 +32,4 @@ Each spec has at least these sections, in this order. A spec may add sections of
 | [2026-11-07 HNS ⇄ BTC exchange](./2026-11-07-hns-btc-exchange.md) | Implemented (#161), released in 0.8.0 (beta) |
 | [2026-11-12 Exchange over Nostr](./2026-11-12-exchange-nostr-transport.md) | Implemented (#162), released in 0.8.0 (beta) |
 | [2026-12-07 Light mode](./2026-12-07-light-mode.md) | Implemented |
+| [2026-12-08 The exchange in light mode](./2026-12-08-exchange-in-light-mode.md) | Proposed; nothing implemented |

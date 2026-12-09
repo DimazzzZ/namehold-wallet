@@ -23,6 +23,14 @@ _Avoid_: Connection mode (that's frontend terminology)
 **Node mode** (`node_mode.<network>` setting):
 For a `local_node` chain source, whether the network's local node runs as a full node (`full`) or SPV node (`spv`). A setting of the network, not of the app or the profile (a network with no `node_mode.<network>` of its own follows the app-wide `node_mode`): every wallet of a network shares its one local node ([ADR-0005](./docs/adr/0005-one-local-hsd-per-network.md)). Meaningless for remote or explorer sources. `spv` on a loopback node is **light mode** (the connection choice "Light mode"): the node's wallet plugin holds a watch-only **light wallet** per profile, and the wallet sends through that node once the light wallet exists ([light-mode spec](./docs/specs/2026-12-07-light-mode.md)). An SPV node that is not on loopback stays read-only.
 
+**Light mode**:
+A wallet whose network's local node is an SPV node on this computer: it keeps block headers only and follows the wallet's addresses through its light wallet. It sends like a full node; what it knows of anything else on the chain it learns from proofs or from the explorer.
+_Avoid_: SPV mode (that names the node, not what the user chose), read-only mode
+
+**Light wallet**:
+The watch-only wallet of one profile inside its light-mode node: the list of addresses that node follows for the profile. It never holds a key.
+_Avoid_: SPV wallet, node wallet, hsd wallet
+
 **Local node of a network**:
 The one hsd that serves a network's `local_node` wallets, at `127.0.0.1:<the network's RPC port>`, chain in the network's data directory. Nodes of different networks run side by side; switching wallets stops none of them.
 _Avoid_: The node (when more than one network is in play)
@@ -163,6 +171,18 @@ _Avoid_: Disclose, unlock
 **Claim / Refund**:
 Taking the other side's lock with the secret / taking your own lock back after its refund time.
 _Avoid_: Redeem (that is reclaiming a losing bid's lockup), withdraw
+
+**Watched lock**:
+A trade's HNS lock address once it is in the profile's light wallet, so that a light-mode node follows the lock and its spend. An HNS lock the node was not following when it was mined is not seen until the node rereads the chain from before it.
+_Avoid_: Imported address, tracked lock
+
+**Explorer agreement**:
+The explorer naming, for a trade's HNS lock, the same block at the same height as the profile's light-mode node. In light mode the Buyer reveals only with it.
+_Avoid_: Second witness, witness (a witness is the part of a transaction that carries the secret), confirmation (that is a block on top of the lock's)
+
+**Spend alarm**:
+The explorer showing a spend of the Seller's HNS lock that the Seller's light-mode node has not shown. It means the node's peers kept the Buyer's reveal from it, and the secret with it.
+_Avoid_: Missed claim, watchdog
 
 **Meeting point**:
 Where offers are listed and the two sides of a trade talk: the Nostr relays by default, or a `namehold-relay` someone runs, used instead when it is set.

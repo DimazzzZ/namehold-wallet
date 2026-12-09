@@ -27,6 +27,20 @@ pub const WATCH_LOOKAHEAD: u32 = 200;
 /// What every light wallet's id starts with.
 pub const WALLET_ID_PREFIX: &str = "nh-";
 
+/// How long a light wallet's grown filter takes to reach the SPV node's
+/// peers, with room to spare over hsd's 100 ms (`net/pool.js`
+/// `queueFilterLoad`): a block that arrives before it is filtered without the
+/// wallet's new addresses.
+pub const LIGHT_FILTER_SETTLE: Duration = Duration::from_secs(1);
+
+/// Why an RPC answer about an address does not count: another client of the
+/// wallet plugin selected its own wallet meanwhile.
+const ANOTHER_WALLET: &str = "the answer was about another wallet of this node";
+
+/// hsd's refusal of an address the wallet already follows (`wallet/wallet.js`
+/// `_importAddress`).
+const ADDRESS_EXISTS: &str = "Address already exists.";
+
 /// The longest id hsd's `isName` accepts (`lib/wallet/common.js`).
 pub const HSD_WALLET_ID_MAX: usize = 40;
 
@@ -144,12 +158,14 @@ impl SpvWallet {
         Ok(Some(body))
     }
 
-    async fn send_json(
+    /// Send `body` to `path`: the status and hsd's JSON reply, whatever the
+    /// status. A refused API key is an error of its own.
+    async fn request(
         &self,
         method: reqwest::Method,
         path: &str,
         body: serde_json::Value,
-    ) -> Result<serde_json::Value, AppError> {
+    ) -> Result<(reqwest::StatusCode, serde_json::Value), AppError> {
         let resp = self
             .http
             .request(method, format!("{}{}", self.base, path))
@@ -164,10 +180,24 @@ impl SpvWallet {
                 "the light-mode wallet sent no JSON (status {status}): {e}"
             ))
         })?;
+        Ok((status, body))
+    }
+
+    fn refused(path: &str, status: reqwest::StatusCode, body: &serde_json::Value) -> AppError {
+        AppError::Rpc(format!(
+            "the light-mode wallet refused {path} (status {status}): {body}"
+        ))
+    }
+
+    async fn send_json(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: serde_json::Value,
+    ) -> Result<serde_json::Value, AppError> {
+        let (status, body) = self.request(method, path, body).await?;
         if !status.is_success() {
-            return Err(AppError::Rpc(format!(
-                "the light-mode wallet refused {path} (status {status}): {body}"
-            )));
+            return Err(Self::refused(path, status, &body));
         }
         Ok(body)
     }
@@ -215,12 +245,100 @@ impl SpvWallet {
         Ok(())
     }
 
-    /// Whether the wallet watches `address`.
+    /// Follow `address` in the wallet though it is not one of its own keys
+    /// (`POST /wallet/<id>/import`; hsd takes it on a watch-only wallet
+    /// only). `true` when it was added now, `false` when the wallet already
+    /// followed it, which hsd answers as an error ("Address already
+    /// exists."). The node sends its grown filter to its peers a moment
+    /// later (`net/pool.js` `queueFilterLoad`): a block that comes before
+    /// that is filtered without the address.
+    pub async fn watch_address(&self, address: &str) -> Result<bool, AppError> {
+        let path = format!("/wallet/{}/import", self.id);
+        let (status, body) = self
+            .request(
+                reqwest::Method::POST,
+                &path,
+                serde_json::json!({ "account": "default", "address": address.trim() }),
+            )
+            .await?;
+        if status.is_success() && body.get("success") == Some(&serde_json::Value::Bool(true)) {
+            return Ok(true);
+        }
+        if !status.is_success()
+            && body.pointer("/error/message").and_then(|m| m.as_str()) == Some(ADDRESS_EXISTS)
+        {
+            return Ok(false);
+        }
+        Err(Self::refused(&path, status, &body))
+    }
+
+    /// Whether the wallet watches `address`: one of its own keys, or an
+    /// address it was told to follow ([`Self::watch_address`]).
     pub async fn watches(&self, address: &str) -> Result<bool, AppError> {
-        Ok(self
-            .get(&format!("/wallet/{}/key/{}", self.id, address.trim()))
+        let address = address.trim();
+        if self
+            .get(&format!("/wallet/{}/key/{}", self.id, address))
             .await?
-            .is_some())
+            .is_some()
+        {
+            return Ok(true);
+        }
+        // The key route answers 404 for an address the wallet only follows:
+        // it has no key to show (`account.js` `derivePath`).
+        self.follows(address).await
+    }
+
+    /// Whether the wallet has a path for `address`, asked of the plugin's
+    /// RPC (`getaddressinfo`, `ismine`): hsd 8.0.0's wallet HTTP routes have
+    /// none that answers for an imported address without changing the
+    /// wallet. The RPC keeps one selected wallet for every client (it stays
+    /// selected after the call) and keeps the earlier one when a selection
+    /// fails, so the three calls go in one batch and the answer counts only
+    /// if the selection took and the wallet selected afterwards is still this
+    /// one. bweb runs a batch's calls one after the other without a lock, so
+    /// another client's selection can land in between: that is asked once
+    /// more, then an error. (A selection of another wallet and back again
+    /// between the two calls is not seen.)
+    async fn follows(&self, address: &str) -> Result<bool, AppError> {
+        match self.follows_once(address).await {
+            Err(e) if e.to_string().contains(ANOTHER_WALLET) => self.follows_once(address).await,
+            r => r,
+        }
+    }
+
+    async fn follows_once(&self, address: &str) -> Result<bool, AppError> {
+        let reply = self
+            .send_json(
+                reqwest::Method::POST,
+                "/",
+                serde_json::json!([
+                    { "method": "selectwallet", "params": [self.id] },
+                    { "method": "getaddressinfo", "params": [address] },
+                    { "method": "getwalletinfo", "params": [] },
+                ]),
+            )
+            .await?;
+        let no_answer = |why: String| {
+            AppError::Rpc(format!(
+                "the light-mode wallet could not say whether it watches {address}: {why}"
+            ))
+        };
+        for i in 0..3 {
+            let error = reply.pointer(&format!("/{i}/error"));
+            if !error.is_some_and(serde_json::Value::is_null) {
+                return Err(no_answer(match error {
+                    Some(e) => e.to_string(),
+                    None => "its reply is not hsd's".into(),
+                }));
+            }
+        }
+        if reply.pointer("/2/result/walletid").and_then(|v| v.as_str()) != Some(self.id.as_str()) {
+            return Err(no_answer(ANOTHER_WALLET.into()));
+        }
+        reply
+            .pointer("/1/result/ismine")
+            .and_then(serde_json::Value::as_bool)
+            .ok_or_else(|| no_answer("its reply is not hsd's".into()))
     }
 
     /// Every unspent coin of the wallet, mempool ones included.
@@ -288,13 +406,49 @@ impl SpvWallet {
         })))
     }
 
-    /// The wallet's transaction history (hsd wallet "details" records).
+    /// The wallet's whole transaction history (hsd wallet "details"
+    /// records), oldest first. hsd serves a page a request (`max-history-txs`,
+    /// 100 unless the node was started with another) and the next one after
+    /// the last hash of a page. A page can be shorter than the node's page
+    /// size before the end (`txdb.js` `toDetails` skips a record it cannot
+    /// read), so only an empty page ends the history. A reply that is not a
+    /// list is an error on every page: a page read as empty would cut the
+    /// history short and hide the newest transactions.
+    ///
+    /// The pages are not one snapshot: a transaction a reorg or a rescan
+    /// returns to the unconfirmed tail between two requests can be skipped
+    /// by the next page. A read that misses something is no verdict (light
+    /// mode R5); the next read finds it.
     pub async fn history(&self) -> Result<Vec<serde_json::Value>, AppError> {
-        let body = self
-            .get(&format!("/wallet/{}/tx/history", self.id))
-            .await?
-            .ok_or_else(|| AppError::Rpc(self.missing()))?;
-        Ok(body.as_array().cloned().unwrap_or_default())
+        let base = format!("/wallet/{}/tx/history", self.id);
+        let mut all: Vec<serde_json::Value> = Vec::new();
+        loop {
+            let path = match all.last() {
+                None => base.clone(),
+                Some(last) => {
+                    let Some(after) = last.get("hash").and_then(|h| h.as_str()) else {
+                        return Err(AppError::Rpc(
+                            "the light-mode wallet's history has a transaction without a hash"
+                                .into(),
+                        ));
+                    };
+                    format!("{base}?after={after}")
+                }
+            };
+            let body = self
+                .get(&path)
+                .await?
+                .ok_or_else(|| AppError::Rpc(self.missing()))?;
+            let serde_json::Value::Array(page) = body else {
+                return Err(AppError::Rpc(format!(
+                    "the light-mode wallet's history is not a list: {body}"
+                )));
+            };
+            if page.is_empty() {
+                return Ok(all);
+            }
+            all.extend(page);
+        }
     }
 
     fn missing(&self) -> String {
