@@ -28,6 +28,7 @@ export const PROTECTED_SETTING_KEYS: readonly string[] = [
   "explorer_api_url",
   "explorer_fallback_url",
   "signer_session_timeout_seconds",
+  "exchange_light_mode",
 ];
 
 /** Whether `key` is saved only after a confirmation in the secure window. */

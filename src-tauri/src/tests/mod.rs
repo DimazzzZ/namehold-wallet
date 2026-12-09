@@ -64,6 +64,7 @@ mod exchange_job_step_tests;
 mod exchange_job_take_tests;
 mod exchange_keys_tests;
 mod exchange_layering_tests;
+mod exchange_light_tests;
 mod exchange_nostr_replies_tests;
 mod exchange_nostr_tests;
 mod exchange_offer_total_tests;

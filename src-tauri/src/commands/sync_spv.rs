@@ -141,9 +141,10 @@ pub async fn ensure_light_wallet(
             .ok_or_else(|| {
                 crate::error::AppError::InvalidInput(format!("unknown network {}", profile.network))
             })?;
-        let rescanned = queries::get_settings(&conn)?
-            .get(&light_rescanned_key(profile_id))
-            .is_some_and(|v| v == "1");
+        let rescanned = crate::noncustodial::spv_wallet::light_rescanned(
+            &queries::get_settings(&conn)?,
+            profile_id,
+        );
         (client, (network, profile.account_xpub), rescanned)
     };
     let Some(wallet) = client.spv_wallet() else {
@@ -178,8 +179,4 @@ pub async fn ensure_light_wallet(
     Ok(Some(LightWallet::Created))
 }
 
-/// The setting that records a profile's light-mode wallet was rescanned from
-/// genesis, written only once hsd took the rescan.
-pub fn light_rescanned_key(profile_id: &str) -> String {
-    format!("light_wallet_rescanned.{profile_id}")
-}
+pub use crate::noncustodial::spv_wallet::light_rescanned_key;

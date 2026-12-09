@@ -62,6 +62,25 @@ pub const NEEDS_LOCAL_NODE: &str =
 pub const NEEDS_SENDING_NODE: &str =
     "The exchange needs Namehold's local node, or your own hsd on this computer, able to send.";
 
+/// Light mode (spec 2026-12-08 R1, R2): off unless the user turned it on;
+/// on, the light wallet must have read the chain and the node be synced.
+pub const NEEDS_LIGHT_SETTING: &str =
+    "In light mode the exchange is off: it needs the setting \"Exchange in light mode (experimental)\", which this version does not offer on a screen yet.";
+pub const NEEDS_LIGHT_FIRST_SYNC: &str =
+    "Light mode has not read the chain for this wallet yet: Sync once, and the exchange opens when that reading is done.";
+pub const NEEDS_LIGHT_WALLET_BEHIND: &str =
+    "Light mode is still reading the chain: the exchange opens once the node and this wallet have caught up.";
+pub const NEEDS_LIGHT_NODE_SYNCED: &str =
+    "The exchange waits until the light-mode node answers and is synced.";
+/// Why a maker in light mode declines a take that would make it the Buyer
+/// (R5, until the explorer agreement is built).
+pub const LIGHT_MAKER_CANNOT_BUY: &str =
+    "the maker is in light mode, where this version cannot buy HNS";
+/// R5 until the explorer agreement (R7) is built: a Buyer in light mode would
+/// reveal on its SPV node's word alone (ADR-0007), so it does not commit.
+pub const NEEDS_LIGHT_BUYER_EXPLORER: &str =
+    "In light mode this version can sell HNS but not buy it: buying needs the explorer to confirm the seller's lock, which is not built yet.";
+
 /// Why the exchange is refused for this profile and node, or `None`.
 /// `source` is the effective one (`rpc::send_source`): a "local" source
 /// whose URL is not this machine is a remote node.
@@ -90,13 +109,31 @@ pub fn refusal(
 
 /// [`refusal`] for a node and the settings: the one rule the commands and
 /// the sync step apply (SECURITY.md "The HNS node must be local").
+///
+/// Light mode (this app's own SPV node with the profile's light wallet) is
+/// refused unless the user turned the exchange in light mode on; its
+/// readiness is [`crate::exchange_io::light::ready`], which needs the node.
+/// An SPV node on another machine has no light wallet of this app's and is
+/// refused as a remote node.
 pub fn node_refusal(
     profile_kind: &str,
     node: &dyn crate::noncustodial::node_rpc::NodeRpc,
     settings: &HashMap<String, String>,
 ) -> Option<&'static str> {
-    use crate::noncustodial::rpc;
+    use crate::noncustodial::rpc::{self, ChainSource};
     let source = rpc::send_source(node.source(), node.node_url());
+    if source == ChainSource::SpvNode {
+        if !node.light_wallet() {
+            return refusal(profile_kind, ChainSource::RemoteNode, false);
+        }
+        if let Some(r) = refusal(profile_kind, ChainSource::LocalNode, true) {
+            return Some(r);
+        }
+        if !crate::exchange_io::light::setting_on(settings) {
+            return Some(NEEDS_LIGHT_SETTING);
+        }
+        return None;
+    }
     let can_send = crate::providers::WriteCapability::evaluate(
         true,
         source,
@@ -104,6 +141,27 @@ pub fn node_refusal(
     )
     .broadcaster_available;
     refusal(profile_kind, source, can_send)
+}
+
+/// The node the exchange may use for `profile_id` now: the node rule
+/// ([`node_refusal`]), then light mode's readiness
+/// ([`crate::exchange_io::light::ready`]). The commands that trade and the
+/// sync step both ask this.
+pub async fn step_node(
+    profile_kind: &str,
+    node: &dyn crate::noncustodial::node_rpc::NodeRpc,
+    settings: &HashMap<String, String>,
+    profile_id: &str,
+    network: Network,
+    now: u64,
+) -> Result<(), &'static str> {
+    if let Some(why) = node_refusal(profile_kind, node, settings) {
+        return Err(why);
+    }
+    match crate::exchange_io::light::ready(node, settings, profile_id, network, now).await {
+        Some(why) => Err(why),
+        None => Ok(()),
+    }
 }
 
 pub fn key(base: &str, network: Network) -> String {
@@ -408,16 +466,25 @@ pub async fn sync_step(db_path: &str, profile_id: &str) {
         .flatten()
         .map(|p| p.kind)
         .unwrap_or_default();
-    let node = crate::noncustodial::rpc::NodeRpcClient::for_profile(&conn, profile_id)
-        .ok()
-        .filter(|n| match node_refusal(&kind, n, &settings) {
-            None => true,
-            Some(why) => {
-                eprintln!("exchange: {profile_id}: HNS not read or sent this step: {why}");
-                false
-            }
-        });
     let now = now_secs();
+    // A node the rule refuses, or light mode that is not ready (spec
+    // 2026-12-08 R2), is not used: the step runs without an HNS node. In
+    // light mode the meeting point waits too: a take or an answer read now
+    // would keep terms whose lock address is not watched (R3).
+    let mut relay = relay;
+    let node = match crate::noncustodial::rpc::NodeRpcClient::for_profile(&conn, profile_id) {
+        Ok(n) => match step_node(&kind, &n, &settings, profile_id, network, now).await {
+            Ok(()) => Some(n),
+            Err(why) => {
+                eprintln!("exchange: {profile_id}: HNS not read or sent this step: {why}");
+                if crate::noncustodial::node_rpc::NodeRpc::light_wallet(&n) {
+                    relay = None;
+                }
+                None
+            }
+        },
+        Err(_) => None,
+    };
     let ctx = crate::exchange_io::job::Ctx {
         conn: &conn,
         profile_id,

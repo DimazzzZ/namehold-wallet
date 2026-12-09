@@ -131,7 +131,7 @@ pub fn effective_value(key: &str, stored: &HashMap<String, String>) -> String {
     match key {
         "chain_source" => "local_node",
         "node_mode" => "full",
-        "allow_remote_broadcast" => "false",
+        "allow_remote_broadcast" | "exchange_light_mode" => "false",
         _ => "",
     }
     .to_string()
@@ -151,7 +151,7 @@ pub fn validate_value(key: &str, raw: &str) -> Result<String, AppError> {
         }
         "node_rpc_api_key" | "hsd_api_key" => Ok(value.to_string()),
         "chain_source" => one_of(key, value, &["local_node", "remote_node", "explorer"]),
-        "allow_remote_broadcast" => one_of(key, value, &["true", "false"]),
+        "allow_remote_broadcast" | "exchange_light_mode" => one_of(key, value, &["true", "false"]),
         "hsd_path" => validate_hsd_path(value),
         "hsd_prefix" => validate_hsd_prefix(value),
         "signer_session_timeout_seconds" => {
@@ -445,6 +445,7 @@ fn label(key: &str) -> String {
         "explorer_api_url" => "Explorer URL",
         "explorer_fallback_url" => "Explorer fallback URL",
         "signer_session_timeout_seconds" => "Signer session timeout",
+        "exchange_light_mode" => "Exchange in light mode (experimental)",
         other => other,
     }
     .to_string()
@@ -472,6 +473,8 @@ fn shown(key: &str, value: &str) -> String {
         ("chain_source", "explorer") => Some("explorer (read-only)"),
         ("allow_remote_broadcast", "true") => Some("allowed"),
         ("allow_remote_broadcast", "false") => Some("not allowed"),
+        ("exchange_light_mode", "true") => Some("on"),
+        ("exchange_light_mode", "false") => Some("off"),
         (k, "full") if k == "node_mode" || k.starts_with("node_mode.") => Some("full node"),
         (k, "spv") if k == "node_mode" || k.starts_with("node_mode.") => Some("SPV (headers only)"),
         _ => None,

@@ -37,6 +37,23 @@ pub const LIGHT_FILTER_SETTLE: Duration = Duration::from_secs(1);
 /// wallet plugin selected its own wallet meanwhile.
 const ANOTHER_WALLET: &str = "the answer was about another wallet of this node";
 
+/// The setting that records a profile's light-mode wallet was rescanned from
+/// genesis, written only once hsd took the rescan.
+pub fn light_rescanned_key(profile_id: &str) -> String {
+    format!("light_wallet_rescanned.{profile_id}")
+}
+
+/// Whether `settings` record that hsd took the first reread of the profile's
+/// light wallet ([`light_rescanned_key`]).
+pub fn light_rescanned(
+    settings: &std::collections::HashMap<String, String>,
+    profile_id: &str,
+) -> bool {
+    settings
+        .get(&light_rescanned_key(profile_id))
+        .is_some_and(|v| v == "1")
+}
+
 /// hsd's refusal of an address the wallet already follows (`wallet/wallet.js`
 /// `_importAddress`).
 const ADDRESS_EXISTS: &str = "Address already exists.";
@@ -339,6 +356,33 @@ impl SpvWallet {
             .pointer("/1/result/ismine")
             .and_then(serde_json::Value::as_bool)
             .ok_or_else(|| no_answer("its reply is not hsd's".into()))
+    }
+
+    /// The height the plugin's wallets have read the chain to (`getwalletinfo`
+    /// `height`: the wallet database's own, the same whichever wallet the RPC
+    /// has selected). Below the node's tip while the node rereads the chain or
+    /// the wallets catch up with new blocks.
+    pub async fn height(&self) -> Result<i64, AppError> {
+        let reply = self
+            .send_json(
+                reqwest::Method::POST,
+                "/",
+                serde_json::json!({ "method": "getwalletinfo", "params": [] }),
+            )
+            .await?;
+        if !reply.get("error").is_some_and(serde_json::Value::is_null) {
+            return Err(AppError::Rpc(format!(
+                "the light-mode wallet did not say its height: {reply}"
+            )));
+        }
+        reply
+            .pointer("/result/height")
+            .and_then(serde_json::Value::as_i64)
+            .ok_or_else(|| {
+                AppError::Rpc(format!(
+                    "the light-mode wallet's height is not hsd's: {reply}"
+                ))
+            })
     }
 
     /// Every unspent coin of the wallet, mempool ones included.

@@ -47,11 +47,31 @@ pub struct StepReport {
 
 /// Send one HNS transaction; `Ok(true)` when the node took it. Refused by
 /// the gates before anything reaches the node.
+///
+/// Light mode (spec 2026-12-08 R10): an SPV node cannot say whether its
+/// peers took a transaction, and its wallet learns one only once it is mined.
+/// A transaction the light wallet has in a block is not sent again; any other
+/// is sent, and `Ok(true)` then means the node took it to relay, whatever
+/// its peers do. The engine asks for it again on every step until it is
+/// mined, since in light mode a transaction in no block is no lock or spend.
 pub async fn send_hns(io: &HnsIo<'_>, tx_hex: &str) -> Result<bool, AppError> {
     rpc::broadcast_gates(io.node, io.settings, Some(io.network.as_str())).await?;
     let node = io.node;
     let raw = hex::decode(tx_hex).map_err(|_| AppError::InvalidInput("tx is not hex".into()))?;
     let txid = crate::noncustodial::tx::Transaction::decode(&raw)?.txid();
+    if node.light_wallet() {
+        // Any answer but the wallet's own transaction in a block (none, an
+        // error, a reply without a block hash) sends it again: a resend
+        // costs nothing, and only a mined one may stop them.
+        let mined = node
+            .get_raw_transaction(&txid)
+            .await
+            .is_ok_and(|t| t.get("blockhash").is_some_and(|b| b.is_string()));
+        if !mined {
+            node.send_raw_transaction(tx_hex).await?;
+        }
+        return Ok(true);
+    }
     // Already known (mempool or chain): nothing to send.
     if node.get_raw_transaction(&txid).await.is_ok() {
         return Ok(true);
@@ -101,7 +121,16 @@ pub async fn run_step(
         )
         .await
         {
-            Ok(v) => Some(v),
+            Ok(mut v) => {
+                // Light mode: a Buyer's lock counts only with the explorer's
+                // agreement (spec 2026-12-08 R7).
+                if !crate::exchange_io::light::lock_may_count(io.node, h) {
+                    if let Some(l) = v.lock.as_mut() {
+                        l.confirmations = 0;
+                    }
+                }
+                Some(v)
+            }
             Err(e) => {
                 errors.push(format!("HNS: {e}"));
                 None

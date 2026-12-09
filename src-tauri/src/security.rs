@@ -82,6 +82,7 @@ pub const PROTECTED_SETTING_KEYS: &[&str] = &[
     "explorer_api_url",
     "explorer_fallback_url",
     "signer_session_timeout_seconds",
+    "exchange_light_mode",
 ];
 
 /// Returns `true` if `key` is a sensitive setting that must be redacted.
