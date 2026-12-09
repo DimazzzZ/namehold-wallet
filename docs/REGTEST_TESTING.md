@@ -327,7 +327,7 @@ hsd finds a transaction by txid only in its mempool and its transaction index, s
 ```bash
 hsd --network=regtest --index-address --no-wallet --listen=false \
     --http-host=127.0.0.1 --http-port=24037 --port=24038 \
-    --ns-port=25449 --rs-port=25450 --api-key=test --prefix=<a fresh dir> --daemon
+    --no-dns --api-key=test --prefix=<a fresh dir> --daemon
 HNS_IT_NOINDEX_NODE_URL=http://127.0.0.1:24037 HNS_IT_NOINDEX_NODE_API_KEY=test \
   cargo test --manifest-path src-tauri/Cargo.toml live_noindex -- --test-threads=1
 ```
