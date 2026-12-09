@@ -1,3 +1,4 @@
+import { cn } from "../../lib/utils";
 import { Input } from "./Input";
 import { Button } from "./Button";
 import { ConnectionCheckStatus } from "./ConnectionCheckStatus";
@@ -38,10 +39,12 @@ export interface RemoteNodeFieldsProps {
   apiKeyTestId?: string;
   /**
    * How the Test button and its status line sit together: side by side
-   * ("row", Settings) or stacked in the parent's own vertical rhythm
-   * ("stack", onboarding).
+   * ("row", the default) or stacked in the parent's own vertical rhythm
+   * ("stack", for a narrow column).
    */
   actionsLayout?: "row" | "stack";
+  /** Extra classes for the Test button's row, e.g. a grid span in the parent's layout. */
+  actionsClassName?: string;
 }
 
 /**
@@ -69,6 +72,7 @@ export function RemoteNodeFields({
   urlTestId = "node-rpc-url-input",
   apiKeyTestId = "node-rpc-api-key-input",
   actionsLayout = "row",
+  actionsClassName,
 }: RemoteNodeFieldsProps) {
   return (
     <>
@@ -93,7 +97,12 @@ export function RemoteNodeFields({
         placeholder={apiKeyPlaceholder}
         data-testid={apiKeyTestId}
       />
-      <div className={actionsLayout === "row" ? "flex items-center gap-2" : "space-y-2"}>
+      <div
+        className={cn(
+          actionsLayout === "row" ? "flex items-center gap-2" : "space-y-2",
+          actionsClassName,
+        )}
+      >
         <Button
           size="sm"
           variant="secondary"
