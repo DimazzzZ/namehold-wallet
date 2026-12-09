@@ -86,11 +86,43 @@ pub struct MockNodeRpc {
     /// When set, answers `sendrawtransaction` per raw hex instead of
     /// `send_raw_transaction`.
     send_raw_transaction_by_hex: Option<ResponseFn1<String, String>>,
+    /// When set, answers `getrawtransaction` per txid instead of
+    /// `raw_transaction`.
+    raw_transaction_by_txid: Option<ResponseFn1<String, serde_json::Value>>,
     estimate_smart_fee: ResponseFn<u64>,
     /// Ordered log of every trait-method call this mock has seen, with the
     /// caller's arguments captured. Interior mutability so the log can be
     /// updated through `&self` (the trait methods all take `&self`).
     calls: Mutex<Vec<RpcCall>>,
+    /// Light mode's wallet, when this mock stands for a light-mode client.
+    pub light: Option<std::sync::Arc<LightWalletMock>>,
+}
+
+/// A light wallet on an SPV node: the addresses it follows, the rereads it
+/// was asked for and its height (`None`: it does not answer).
+#[derive(Default)]
+pub struct LightWalletMock {
+    pub watched: Mutex<Vec<String>>,
+    pub rereads: Mutex<Vec<u32>>,
+    pub height: Mutex<Option<i64>>,
+    /// Every import fails, as a node that does not answer.
+    pub refuse_watch: std::sync::atomic::AtomicBool,
+    /// Every reread fails.
+    pub refuse_reread: std::sync::atomic::AtomicBool,
+}
+
+impl LightWalletMock {
+    pub fn watching(addresses: &[&str]) -> std::sync::Arc<Self> {
+        let m = Self::default();
+        *m.watched.lock().unwrap() = addresses.iter().map(|a| a.to_string()).collect();
+        std::sync::Arc::new(m)
+    }
+    pub fn rereads(&self) -> Vec<u32> {
+        self.rereads.lock().unwrap().clone()
+    }
+    pub fn watched(&self) -> Vec<String> {
+        self.watched.lock().unwrap().clone()
+    }
 }
 
 /// hsd's `GET /` reply in its real shape (`lib/node/http.js`), trimmed to
@@ -169,9 +201,18 @@ impl MockNodeRpc {
             stop: Box::new(|| Ok(())),
             send_raw_transaction: err("not configured"),
             send_raw_transaction_by_hex: None,
+            raw_transaction_by_txid: None,
             estimate_smart_fee: err("not configured"),
             calls: Mutex::new(Vec::new()),
+            light: None,
         }
+    }
+
+    /// A light-mode client (its own SPV node on this machine) over `wallet`.
+    pub fn with_light_wallet(mut self, wallet: std::sync::Arc<LightWalletMock>) -> Self {
+        self.source = ChainSource::SpvNode;
+        self.light = Some(wallet);
+        self
     }
 
     // ----- builder helpers for the common overrides ----------------------
@@ -377,6 +418,15 @@ impl MockNodeRpc {
         self
     }
 
+    /// `getrawtransaction` answered per txid by `f`.
+    pub fn with_raw_transaction_by_txid(
+        mut self,
+        f: impl Fn(String) -> Result<serde_json::Value, AppError> + Send + Sync + 'static,
+    ) -> Self {
+        self.raw_transaction_by_txid = Some(Box::new(f));
+        self
+    }
+
     pub fn with_raw_transaction(mut self, v: serde_json::Value) -> Self {
         self.raw_transaction = Box::new(move || Ok(v.clone()));
         self
@@ -505,6 +555,54 @@ impl NodeRpc for MockNodeRpc {
         self.source
     }
 
+    fn light_wallet(&self) -> bool {
+        self.light.is_some()
+    }
+
+    async fn light_wallet_exists(&self) -> Result<bool, AppError> {
+        Ok(self.light.is_some())
+    }
+
+    async fn light_watch(&self, address: &str) -> Result<bool, AppError> {
+        let w = self.light.as_ref().ok_or(AppError::InvalidInput(
+            crate::noncustodial::node_rpc::NOT_LIGHT.into(),
+        ))?;
+        if w.refuse_watch.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(AppError::Rpc(
+                "the light-mode wallet does not answer".into(),
+            ));
+        }
+        let mut list = w.watched.lock().unwrap();
+        if list.iter().any(|a| a == address) {
+            return Ok(false);
+        }
+        list.push(address.to_string());
+        Ok(true)
+    }
+
+    async fn light_reread(&self, height: u32) -> Result<(), AppError> {
+        let w = self.light.as_ref().ok_or(AppError::InvalidInput(
+            crate::noncustodial::node_rpc::NOT_LIGHT.into(),
+        ))?;
+        if w.refuse_reread.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(AppError::Rpc(
+                "the light-mode wallet refused the rescan".into(),
+            ));
+        }
+        w.rereads.lock().unwrap().push(height);
+        Ok(())
+    }
+
+    async fn light_wallet_height(&self) -> Result<i64, AppError> {
+        let w = self.light.as_ref().ok_or(AppError::InvalidInput(
+            crate::noncustodial::node_rpc::NOT_LIGHT.into(),
+        ))?;
+        w.height
+            .lock()
+            .unwrap()
+            .ok_or_else(|| AppError::Rpc("the light-mode wallet does not answer".into()))
+    }
+
     fn node_url(&self) -> &str {
         &self.node_url
     }
@@ -565,6 +663,9 @@ impl NodeRpc for MockNodeRpc {
 
     async fn get_raw_transaction(&self, txid: &str) -> Result<serde_json::Value, AppError> {
         self.record(RpcCall::RawTransaction(txid.to_string()));
+        if let Some(f) = &self.raw_transaction_by_txid {
+            return f(txid.to_string());
+        }
         (self.raw_transaction)()
     }
 

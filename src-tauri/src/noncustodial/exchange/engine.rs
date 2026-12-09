@@ -190,6 +190,10 @@ pub enum Attention {
     HnsRefundedAfterReveal,
     /// Our record is missing what this step needs (a corrupted trade).
     MissingPresigned,
+    /// Light mode (spec 2026-12-08 R9): the explorer shows a mined spend of
+    /// the Seller's HNS lock that the Seller's node has not received, even
+    /// after a reread. Its peers may be keeping the Buyer's reveal from it.
+    SpendNotShown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

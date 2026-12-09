@@ -19,6 +19,7 @@
 
 use crate::db::queries;
 use crate::noncustodial::rpc::NodeRpcClient;
+use crate::noncustodial::spv_wallet::LIGHT_FILTER_SETTLE;
 use crate::providers::explorer_client_from_settings;
 
 use super::sync::open_conn;
@@ -113,10 +114,6 @@ pub async fn sync_spv_step(db_path: &str, profile_id: &str) -> bool {
     true
 }
 
-/// How long a new light-mode wallet's filter takes to reach the SPV node's
-/// peers, with room to spare over hsd's 100 ms.
-const LIGHT_FILTER_SETTLE: std::time::Duration = std::time::Duration::from_secs(1);
-
 /// What the light-mode wallet step found (spec 2026-12-07 R3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LightWallet {
@@ -144,9 +141,10 @@ pub async fn ensure_light_wallet(
             .ok_or_else(|| {
                 crate::error::AppError::InvalidInput(format!("unknown network {}", profile.network))
             })?;
-        let rescanned = queries::get_settings(&conn)?
-            .get(&light_rescanned_key(profile_id))
-            .is_some_and(|v| v == "1");
+        let rescanned = crate::noncustodial::spv_wallet::light_rescanned(
+            &queries::get_settings(&conn)?,
+            profile_id,
+        );
         (client, (network, profile.account_xpub), rescanned)
     };
     let Some(wallet) = client.spv_wallet() else {
@@ -181,8 +179,4 @@ pub async fn ensure_light_wallet(
     Ok(Some(LightWallet::Created))
 }
 
-/// The setting that records a profile's light-mode wallet was rescanned from
-/// genesis, written only once hsd took the rescan.
-pub fn light_rescanned_key(profile_id: &str) -> String {
-    format!("light_wallet_rescanned.{profile_id}")
-}
+pub use crate::noncustodial::spv_wallet::light_rescanned_key;

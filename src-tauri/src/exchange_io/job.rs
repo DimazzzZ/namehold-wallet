@@ -43,6 +43,11 @@ pub const MEETING_BUDGET_SECS: u64 = 90;
 /// At most this many trades of one offer may be negotiating or awaiting the
 /// Buyer's Commit at once.
 pub const MAX_OPEN_PER_OFFER: usize = 3;
+/// Why a maker in light mode declines a take whose lock address its light
+/// wallet did not take.
+pub const LIGHT_CANNOT_WATCH: &str =
+    "the maker's light-mode node cannot follow this trade's HNS lock right now";
+
 /// A trade is followed this long after it ended.
 pub const FOLLOW_AFTER_END_SECS: u64 = 24 * 3600;
 
@@ -74,6 +79,13 @@ pub enum Event {
     },
     NeedsAttention {
         trade_id: String,
+    },
+    /// Light mode's spend alarm (spec 2026-12-08 R9): the explorer shows a
+    /// spend of the Seller's HNS lock its node has not received; the BTC
+    /// claim must be mined before `claim_by`.
+    SpendNotShown {
+        trade_id: String,
+        claim_by: u64,
     },
     /// The Buyer revealed: the Seller's BTC claim must be mined before
     /// `claim_by` (spec §3.4).
@@ -107,6 +119,13 @@ pub fn event_text(e: &Event) -> (String, String) {
             "Exchange: a trade needs you".into(),
             "Open the Exchange page to see what happened.".into(),
         ),
+        Event::SpendNotShown { claim_by, .. } => (
+            "Exchange: your node missed the buyer's claim".into(),
+            format!(
+                "The explorer shows a spend of your HNS lock that your light-mode node has not received. Check your node's connection and Sync: the BTC must be claimed before {}.",
+                when(*claim_by)
+            ),
+        ),
     }
 }
 
@@ -119,20 +138,28 @@ pub struct TickReport {
 /// One tick for one profile. Best effort: an error on one offer, message or
 /// trade is reported and the rest go on.
 pub async fn tick(ctx: &Ctx<'_>) -> TickReport {
+    tick_with(ctx, None).await
+}
+
+/// [`tick`] with the explorer light mode asks (spec 2026-12-08 R7, R8).
+pub async fn tick_with(
+    ctx: &Ctx<'_>,
+    explorer: Option<&dyn crate::exchange_io::light::LockExplorer>,
+) -> TickReport {
     let mut report = TickReport::default();
     let Ok(Some(account)) = store::account(ctx.conn, ctx.profile_id) else {
         return report; // the exchange is not enabled for this profile
     };
     // The chains first: a claim or a refund never waits on the meeting
     // point, which may be a public relay that holds the connection.
-    step(ctx, &mut report).await;
+    step(ctx, explorer, &mut report).await;
     if let Some(relay) = ctx.relay {
         let until =
             tokio::time::Instant::now() + std::time::Duration::from_secs(MEETING_BUDGET_SECS);
         match read_inboxes(ctx, relay, &account, until).await {
             // What arrived (terms, a lock's announcement) moves its trade
             // in this tick, not the next.
-            Ok(handed) if handed > 0 => step(ctx, &mut report).await,
+            Ok(handed) if handed > 0 => step(ctx, explorer, &mut report).await,
             Ok(_) => {}
             Err(e) => report.errors.push(e.to_string()),
         }
@@ -151,8 +178,12 @@ pub async fn tick(ctx: &Ctx<'_>) -> TickReport {
     report
 }
 
-async fn step(ctx: &Ctx<'_>, report: &mut TickReport) {
-    match step_trades(ctx).await {
+async fn step(
+    ctx: &Ctx<'_>,
+    explorer: Option<&dyn crate::exchange_io::light::LockExplorer>,
+    report: &mut TickReport,
+) {
+    match step_trades(ctx, explorer).await {
         Ok(ev) => report.events.extend(ev),
         Err(e) => report.errors.push(e.to_string()),
     }
@@ -345,7 +376,7 @@ async fn handle(
     let m = &e.message;
     match &m.body {
         Body::Take(req) => on_take(ctx, relay, account, m, req).await,
-        Body::Accept { terms } => on_accept(ctx, m, terms),
+        Body::Accept { terms } => on_accept(ctx, m, terms).await,
         Body::BtcLocked(a) => on_btc_locked(ctx, m, a),
         Body::HnsLocked(a) => on_hns_locked(ctx, m, a),
         Body::Decline { reason } => on_decline(ctx, m, reason),
@@ -505,6 +536,21 @@ async fn on_take(
         relay.send(&decline(&e.to_string())?, &o.relay_key).await?;
         return Ok(());
     }
+    // Light mode: the lock address is watched before the terms are kept
+    // (spec 2026-12-08 R3), or there is no trade.
+    let light = ctx.node.filter(|n| n.light_wallet());
+    if let Some(n) = light {
+        if let Err(e) = crate::exchange_io::light::ensure_watched(n, &terms).await {
+            eprintln!(
+                "exchange: take {}: lock address not watched: {e}",
+                m.trade_id
+            );
+            relay
+                .send(&decline(LIGHT_CANNOT_WATCH)?, &o.relay_key)
+                .await?;
+            return Ok(());
+        }
+    }
     let mut t = Trade {
         profile_id: ctx.profile_id.to_owned(),
         trade_id: m.trade_id.clone(),
@@ -535,6 +581,9 @@ async fn on_take(
     };
     store::insert_trade(ctx.conn, &t)?;
     store::update_trade(ctx.conn, &mut t, ctx.now)?;
+    if light.is_some() {
+        store::mark_light_watched(ctx.conn, ctx.profile_id, &t.trade_id, ctx.now)?;
+    }
     let accept = reply(
         ctx,
         &o.relay_key,
@@ -567,8 +616,9 @@ pub fn uncommitted(role: Role, terms: &Terms) -> Holdings {
 }
 
 /// The maker's answer to our take: keep it only if it is exactly what we
-/// asked for, under the offer we took and the policy.
-fn on_accept(ctx: &Ctx<'_>, m: &Message, terms: &Terms) -> Result<(), AppError> {
+/// asked for, under the offer we took and the policy, and in light mode only
+/// once its lock address is watched (spec 2026-12-08 R3).
+async fn on_accept(ctx: &Ctx<'_>, m: &Message, terms: &Terms) -> Result<(), AppError> {
     let Some(mut t) = store::trade(ctx.conn, ctx.profile_id, &m.trade_id)? else {
         return Err(AppError::InvalidInput(
             "an answer to a trade we do not have".into(),
@@ -621,11 +671,18 @@ fn on_accept(ctx: &Ctx<'_>, m: &Message, terms: &Terms) -> Result<(), AppError> 
         ..offer_view(&t.offer)
     };
     terms.check(&ctx.policy, &view, ctx.now)?;
+    let light = ctx.node.filter(|n| n.light_wallet());
+    if let Some(n) = light {
+        crate::exchange_io::light::ensure_watched(n, terms).await?;
+    }
     t.counterparty_key = Some(m.from.clone());
     t.btc_sats = terms.btc_amount;
     t.holdings = Some(uncommitted(t.role, terms));
     t.terms = Some(terms.clone());
-    store::update_trade(ctx.conn, &mut t, ctx.now).map(|_| ())
+    if store::update_trade(ctx.conn, &mut t, ctx.now)? && light.is_some() {
+        store::mark_light_watched(ctx.conn, ctx.profile_id, &t.trade_id, ctx.now)?;
+    }
+    Ok(())
 }
 
 fn counterparty_trade(ctx: &Ctx<'_>, m: &Message, terms_id: &str) -> Result<Trade, AppError> {
@@ -674,6 +731,13 @@ fn on_btc_locked(ctx: &Ctx<'_>, m: &Message, a: &LockAnnouncement) -> Result<(),
 /// lock by its address on its own node.
 fn on_hns_locked(ctx: &Ctx<'_>, m: &Message, a: &LockAnnouncement) -> Result<(), AppError> {
     let mut t = counterparty_trade(ctx, m, &a.terms_id)?;
+    // The counterparty's word goes into requests (the explorer's path, R8):
+    // a transaction id and nothing else.
+    if a.txid.len() != 64 || !a.txid.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(AppError::InvalidInput(
+            "an HNS lock announced with a malformed transaction id".into(),
+        ));
+    }
     if t.role == Role::Buyer && t.hns_lock.is_none() {
         t.hns_lock = Some((a.txid.clone(), a.vout));
         // Preferred, never trusted: the Buyer's observer takes this coin
@@ -727,11 +791,43 @@ pub fn settled_status(before: Option<&Status>, now: Status, read_failed: bool) -
     }
 }
 
-async fn step_trades(ctx: &Ctx<'_>) -> Result<Vec<Event>, AppError> {
+async fn step_trades(
+    ctx: &Ctx<'_>,
+    explorer: Option<&dyn crate::exchange_io::light::LockExplorer>,
+) -> Result<Vec<Event>, AppError> {
     let mut events = Vec::new();
     // The send gates read the remote-node opt-in from the settings.
     let settings = crate::db::queries::get_settings(ctx.conn)?;
-    let hns_io = ctx.node.map(|n| runner::HnsIo {
+    // Light mode: every open trade's lock address watched first (spec
+    // 2026-12-08 R4). A node that was asked to reread shows less than the
+    // chain until it is done: this step then reads nothing of HNS.
+    let mut node = ctx.node;
+    if let Some(n) = ctx.node.filter(|n| n.light_wallet()) {
+        match crate::exchange_io::light::prepare_step(
+            ctx.conn,
+            ctx.profile_id,
+            ctx.network,
+            n,
+            explorer,
+            ctx.now,
+        )
+        .await
+        {
+            Ok(p) => {
+                for e in p.errors {
+                    eprintln!("exchange: {}: {e}", ctx.profile_id);
+                }
+                if p.reread {
+                    node = None;
+                }
+            }
+            Err(e) => {
+                eprintln!("exchange: {}: light mode: {e}", ctx.profile_id);
+                node = None;
+            }
+        }
+    }
+    let hns_io = node.map(|n| runner::HnsIo {
         node: n,
         settings: &settings,
         network: ctx.network,
@@ -751,9 +847,29 @@ async fn step_trades(ctx: &Ctx<'_>) -> Result<Vec<Event>, AppError> {
             continue;
         };
         let stored = t.clone();
-        let rep =
-            runner::run_step(hns_io.as_ref(), ctx.sources, &mut h, ctx.now, &ctx.policy).await;
+        let rep = runner::run_step_with(
+            hns_io.as_ref(),
+            explorer,
+            ctx.sources,
+            &mut h,
+            ctx.now,
+            &ctx.policy,
+        )
+        .await;
         let mut step = rep.step;
+        let mut alarm_told = false;
+        // Light mode: the Seller's spend alarm (spec 2026-12-08 R9), asked
+        // after the step's own sends, so it stops nothing.
+        if let (Some(n), Some(terms)) = (node.filter(|n| n.light_wallet()), t.terms.as_ref()) {
+            if t.role == Role::Seller && h.committed {
+                if let Some((s, tell)) =
+                    seller_alarm(ctx, n, explorer, &t.trade_id, terms, &step.status).await
+                {
+                    step.status = s;
+                    alarm_told = tell;
+                }
+            }
+        }
         let before = t.status.clone();
         step.status = settled_status(before.as_ref(), step.status, rep.read_failed);
         let mut new_events = Vec::new();
@@ -782,11 +898,28 @@ async fn step_trades(ctx: &Ctx<'_>) -> Result<Vec<Event>, AppError> {
                 (Status::Refunded { .. }, _) => new_events.push(Event::Refunded {
                     trade_id: t.trade_id.clone(),
                 }),
+                (
+                    Status::NeedsAttention {
+                        reason: crate::noncustodial::exchange::engine::Attention::SpendNotShown,
+                        ..
+                    },
+                    _,
+                ) => {
+                    // Told once per alarm, whatever the status did between
+                    // two syncs (`alarm_told`).
+                }
                 (Status::NeedsAttention { .. }, _) => new_events.push(Event::NeedsAttention {
                     trade_id: t.trade_id.clone(),
                 }),
                 _ => {}
             }
+        }
+        if alarm_told {
+            new_events.push(Event::SpendNotShown {
+                trade_id: t.trade_id.clone(),
+                // A trade with no terms has no alarm; 0 reads as "now".
+                claim_by: t.terms.as_ref().map(|x| x.btc_refund_time).unwrap_or(0),
+            });
         }
         if step.status.is_terminal() {
             let at = *t.terminal_at.get_or_insert(ctx.now);
@@ -816,6 +949,142 @@ async fn step_trades(ctx: &Ctx<'_>) -> Result<Vec<Event>, AppError> {
         // and the daemon do not both notify.
         if store::update_trade(ctx.conn, &mut t, ctx.now)? {
             events.extend(new_events);
+        }
+    }
+    Ok(events)
+}
+
+/// The Seller's spend alarm for one trade (spec 2026-12-08 R9): the status
+/// that replaces `status` when it is raised, and whether the Seller is to be
+/// told now (the first time only), or `None`. Judged while the lock waits for
+/// its spend (confirmed, the reveal or the refund ahead) and, once a reread
+/// was asked for it, whatever a rolled-back node shows meanwhile: a reread
+/// resets the node's chain, so a node kept from the Buyer's claim shows the
+/// lock unconfirmed again, which is no end of the alarm. A claim seen or a
+/// refund ends it. It replaces only a status that waits; another reason for
+/// attention keeps its own.
+async fn seller_alarm(
+    ctx: &Ctx<'_>,
+    node: &dyn NodeRpc,
+    explorer: Option<&dyn crate::exchange_io::light::LockExplorer>,
+    trade_id: &str,
+    terms: &Terms,
+    status: &Status,
+) -> Option<(Status, bool)> {
+    use crate::exchange_io::light;
+    use crate::noncustodial::exchange::engine::{Attention, Chain};
+    let ended = matches!(
+        status,
+        Status::Claiming { .. }
+            | Status::Completed
+            | Status::Refunding { .. }
+            | Status::Refunded { .. }
+            | Status::Expired
+    );
+    let lock_confirmed = matches!(
+        status,
+        Status::AwaitingReveal { .. }
+            | Status::AwaitingRefund {
+                chain: Chain::Hns,
+                ..
+            }
+    );
+    let waiting = lock_confirmed
+        || matches!(
+            status,
+            Status::AwaitingHnsLock { .. }
+                | Status::CannotCheck { chain: Chain::Hns }
+                | Status::NeedsAttention {
+                    reason: Attention::SpendNotShown,
+                    ..
+                }
+        );
+    let active = store::light_marks(ctx.conn, ctx.profile_id, trade_id)
+        .map(|m| m.alarm_reread_at.is_some())
+        // A record that cannot be read: judged as on a first sighting.
+        .unwrap_or(false);
+    if ended {
+        if let Err(e) = light::clear_spend_alarm(ctx.conn, ctx.profile_id, trade_id) {
+            eprintln!("exchange: {trade_id}: spend alarm: {e}");
+        }
+        return None;
+    }
+    if !waiting || (!lock_confirmed && !active) {
+        return None;
+    }
+    match light::spend_alarm(
+        ctx.conn,
+        ctx.profile_id,
+        ctx.network,
+        node,
+        explorer,
+        trade_id,
+        terms,
+        ctx.now,
+    )
+    .await
+    {
+        Ok(light::SpendAlarm::Raised) => {
+            let tell = store::mark_light_alarm_told(ctx.conn, ctx.profile_id, trade_id, ctx.now)
+                // Not recorded: told now, and maybe once more.
+                .unwrap_or(true);
+            Some((
+                Status::NeedsAttention {
+                    reason: Attention::SpendNotShown,
+                    chain: Chain::Hns,
+                },
+                tell,
+            ))
+        }
+        Ok(_) => None,
+        Err(e) => {
+            eprintln!("exchange: {trade_id}: spend alarm: {e}");
+            None
+        }
+    }
+}
+
+/// The spend alarm alone, for a light-mode profile whose node is not ready
+/// for a step (it rereads, or is behind): the step does not run, but a
+/// Seller whose node is kept from the Buyer's claim must still hear of it.
+/// Only trades whose alarm already asked for a reread are judged; nothing is
+/// read from the node but whether its wallet has the explorer's
+/// transactions, and nothing is sent. Returns the events to tell.
+pub async fn alarm_pass(
+    ctx: &Ctx<'_>,
+    explorer: Option<&dyn crate::exchange_io::light::LockExplorer>,
+) -> Result<Vec<Event>, AppError> {
+    let Some(node) = ctx.node.filter(|n| n.light_wallet()) else {
+        return Ok(Vec::new());
+    };
+    let mut events = Vec::new();
+    for mut t in store::trades(ctx.conn, ctx.profile_id)? {
+        if t.finished || t.role != Role::Seller || t.network != ctx.network.as_str() {
+            continue;
+        }
+        let (Some(terms), Some(status)) = (t.terms.clone(), t.status.clone()) else {
+            continue;
+        };
+        if store::light_marks(ctx.conn, ctx.profile_id, &t.trade_id)?
+            .alarm_reread_at
+            .is_none()
+        {
+            continue;
+        }
+        let Some((raised, tell)) =
+            seller_alarm(ctx, node, explorer, &t.trade_id, &terms, &status).await
+        else {
+            continue;
+        };
+        if t.status.as_ref() != Some(&raised) {
+            t.status = Some(raised);
+            store::update_trade(ctx.conn, &mut t, ctx.now)?;
+        }
+        if tell {
+            events.push(Event::SpendNotShown {
+                trade_id: t.trade_id.clone(),
+                claim_by: terms.btc_refund_time,
+            });
         }
     }
     Ok(events)
@@ -869,6 +1138,10 @@ async fn reannounce(
                     | Some(Status::AwaitingHnsLock { .. })
                     | Some(Status::AwaitingReveal { .. })
                     | Some(Status::CannotCheck { .. })
+                    | Some(Status::NeedsAttention {
+                        reason: crate::noncustodial::exchange::engine::Attention::SpendNotShown,
+                        ..
+                    })
             )
         };
         if !waiting(&t.status) {

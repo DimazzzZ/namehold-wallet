@@ -40,7 +40,10 @@ use crate::AppState;
 const MNEMONIC: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon \
                         abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon \
                         abandon abandon art";
-pub(crate) const PROFILE: &str = "regit1";
+/// Shaped as the app makes a profile id (16 random bytes in hex): anything
+/// derived from it, such as the light wallet's name on the node, then has the
+/// length it has for a real wallet.
+pub(crate) const PROFILE: &str = "7e61b1d2c3a4f5968778695a4b3c2d1e";
 const NET: Network = Network::Regtest;
 
 /// `Some((url, api_key))` when integration tests are enabled, else `None` (skip).
@@ -3869,7 +3872,7 @@ async fn live_signer_profile_mismatch_refused() {
     fund(&cl, &addr, 101).await;
     sync_wallet_state(app.state(), None).await.expect("sync");
 
-    // Build a draft under the seeded profile ("regit1").
+    // Build a draft under the seeded profile (`PROFILE`).
     let d = build_send_hns_draft(app.state(), addr.clone(), 100_000, Some(1), None)
         .await
         .expect("build");
@@ -9922,7 +9925,7 @@ async fn shakedex_purchase_at_a_same_price_step_not_valid_is_not_sent() {
 // ```sh
 // hsd --network=regtest --index-address --no-wallet --listen=false \
 //     --http-host=127.0.0.1 --http-port=24037 --port=24038 \
-//     --ns-port=25449 --rs-port=25450 --api-key=test --prefix=<dir> --daemon
+//     --no-dns --api-key=test --prefix=<dir> --daemon
 // HNS_IT_NOINDEX_NODE_URL=http://127.0.0.1:24037 HNS_IT_NOINDEX_NODE_API_KEY=test \
 //   cargo test --manifest-path src-tauri/Cargo.toml live_noindex -- --test-threads=1
 // ```

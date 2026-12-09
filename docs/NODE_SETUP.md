@@ -42,7 +42,7 @@ While the node is down you can still view balance/names (explorer); the app show
 
 Instead of running hsd locally, you can point the wallet at an existing hsd RPC:
 
-- **On first run:** the "How do you want to connect?" step offers "Remote node" as a choice.
+- **On first run:** the "How do you want to connect?" step offers "Remote Node" as a choice; picking it opens the form under the cards.
   Enter the RPC URL (e.g., `https://node.example.com:12037`) and optional API key, then
   click "Test connection" to validate it before committing.
 - **In Settings:** go to Connections → Chain source → select "Remote node", enter the URL
@@ -189,7 +189,7 @@ For users who want to start quickly without downloading a full node:
 - **Light mode** runs hsd with `--spv` (no `--index-address --index-tx`), downloading only block headers: about 150 MB vs about 125 GB, and an hour or two to sync on mainnet.
 - **It sends.** hsd's wallet plugin on the node (RPC port + 2: 12039 on mainnet) holds a watch-only wallet per Namehold wallet, following its account public key. Coins and history come from that wallet, in blocks the node checked against their headers; name state comes from proofs at the node's safe root and can trail the chain by a few hours. Keys and signing stay in the app.
 - **First sync.** The first Sync after choosing light mode makes the node's wallet and has the node reread the chain for it, which takes about half an hour on mainnet. The progress line says so; Sync again when it is done. Until then sending says "Light mode is not set up for this wallet yet: Sync once so your SPV node starts following its addresses."
-- **Not available in light mode:** Shakedex selling and buying, the HNS⇄BTC exchange and Speed up. Use a full node for them.
+- **Not available in light mode:** Shakedex selling and buying, and Speed up. Use a full node for them. The HNS⇄BTC exchange works in light mode once **Exchange in light mode (experimental)** is turned on in Settings › Advanced; see the user manual.
 - **Privacy:** the bloom filter the node sends to its peers tells them which addresses are yours.
 - **Only on this device.** An SPV node on another machine (a node URL that is not `127.0.0.1`, `localhost` or `[::1]`) stays read-only and reads balance and name data from the explorer.
 - **Explorer failover** — set a fallback URL in Settings for when the primary explorer is unreachable; reads fall back to the explorer while the node is not synced.

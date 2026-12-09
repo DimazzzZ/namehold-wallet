@@ -42,6 +42,12 @@ export type ExchangeOverview = {
   /** What one trade may be worth on this network, in sats (the policy). */
   tradeMinSats: number;
   tradeMaxSats: number;
+  /**
+   * Light mode: why no trade may start (a take, an offer, a buyer's Commit)
+   * while the explorer is missing or silent; null otherwise. A trade under way
+   * does not wait for it.
+   */
+  startRefusal: string | null;
 };
 
 export type BtcBalance = {
@@ -121,7 +127,8 @@ export type NeedsAttentionReason =
   | "buyerLockedWrongAmount"
   | "btcRefundedAfterReveal"
   | "hnsRefundedAfterReveal"
-  | "missingPresigned";
+  | "missingPresigned"
+  | "spendNotShown";
 
 export type TradeStatus =
   | { kind: "awaitingBuyerCommit"; deadline: number }

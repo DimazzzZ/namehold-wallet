@@ -645,3 +645,108 @@ pub fn set_inbox_cursor(
     .map_err(db)?;
     Ok(())
 }
+
+/// What light mode recorded about a trade (spec 2026-12-08 R3, R4).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LightMarks {
+    /// When the lock address was first known to be in the light wallet.
+    pub watched_at: Option<u64>,
+    /// When the node was asked to reread the chain for this trade.
+    pub reread_at: Option<u64>,
+    /// When the node was asked to reread for a spend only the explorer
+    /// showed (R9); `None` while node and explorer agree.
+    pub alarm_reread_at: Option<u64>,
+    /// When the Seller was told of the alarm (once per alarm).
+    pub alarm_notified_at: Option<u64>,
+}
+
+pub fn light_marks(
+    conn: &Connection,
+    profile_id: &str,
+    trade_id: &str,
+) -> Result<LightMarks, AppError> {
+    Ok(conn
+        .query_row(
+            "SELECT watched_at, reread_at, alarm_reread_at, alarm_notified_at FROM exchange_light_trades WHERE profile_id = ?1 AND trade_id = ?2",
+            params![profile_id, trade_id],
+            |r| {
+                Ok(LightMarks {
+                    watched_at: r.get::<_, Option<i64>>(0)?.map(|v| v as u64),
+                    reread_at: r.get::<_, Option<i64>>(1)?.map(|v| v as u64),
+                    alarm_reread_at: r.get::<_, Option<i64>>(2)?.map(|v| v as u64),
+                    alarm_notified_at: r.get::<_, Option<i64>>(3)?.map(|v| v as u64),
+                })
+            },
+        )
+        .optional()
+        .map_err(db)?
+        .unwrap_or_default())
+}
+
+/// Record that the trade's lock address is watched, the first time only.
+pub fn mark_light_watched(
+    conn: &Connection,
+    profile_id: &str,
+    trade_id: &str,
+    at: u64,
+) -> Result<(), AppError> {
+    conn.execute(
+        "INSERT INTO exchange_light_trades (profile_id, trade_id, watched_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (profile_id, trade_id) DO UPDATE SET watched_at = COALESCE(watched_at, excluded.watched_at)",
+        params![profile_id, trade_id, at as i64],
+    )
+    .map_err(db)?;
+    Ok(())
+}
+
+/// Record the reread made for this trade.
+pub fn mark_light_reread(
+    conn: &Connection,
+    profile_id: &str,
+    trade_id: &str,
+    at: u64,
+) -> Result<(), AppError> {
+    conn.execute(
+        "INSERT INTO exchange_light_trades (profile_id, trade_id, reread_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (profile_id, trade_id) DO UPDATE SET reread_at = excluded.reread_at",
+        params![profile_id, trade_id, at as i64],
+    )
+    .map_err(db)?;
+    Ok(())
+}
+
+/// Record the spend alarm's reread (`Some`), or clear the alarm (`None`,
+/// which forgets that it was told too).
+pub fn set_light_alarm(
+    conn: &Connection,
+    profile_id: &str,
+    trade_id: &str,
+    at: Option<u64>,
+) -> Result<(), AppError> {
+    conn.execute(
+        "INSERT INTO exchange_light_trades (profile_id, trade_id, alarm_reread_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (profile_id, trade_id) DO UPDATE SET alarm_reread_at = excluded.alarm_reread_at,
+             alarm_notified_at = CASE WHEN excluded.alarm_reread_at IS NULL THEN NULL ELSE alarm_notified_at END",
+        params![profile_id, trade_id, at.map(|v| v as i64)],
+    )
+    .map_err(db)?;
+    Ok(())
+}
+
+/// Record that the Seller was told of the trade's spend alarm; `false` when
+/// it already was (one notification per alarm, not one per sync).
+pub fn mark_light_alarm_told(
+    conn: &Connection,
+    profile_id: &str,
+    trade_id: &str,
+    at: u64,
+) -> Result<bool, AppError> {
+    let n = conn
+        .execute(
+            "UPDATE exchange_light_trades SET alarm_notified_at = ?3
+             WHERE profile_id = ?1 AND trade_id = ?2 AND alarm_notified_at IS NULL",
+            params![profile_id, trade_id, at as i64],
+        )
+        .map_err(db)?;
+    Ok(n > 0)
+}

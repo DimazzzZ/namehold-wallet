@@ -33,9 +33,11 @@ const profile = {
 type NodeOver = Partial<{
   network: string | null;
   binary_found: boolean;
+  own_node_supported: boolean;
   process_alive: boolean;
   ownership: "own" | "outside" | "none";
   starting: boolean;
+  busy: boolean;
   connected: boolean;
   height: number | null;
   verification_progress: number | null;
@@ -303,6 +305,32 @@ describe("Node status (truthful, RPC-based)", () => {
     expect(await screen.findByRole("button", { name: /Start mainnet node/i })).toBeDisabled();
   });
 
+  it("where Namehold cannot start a node it says so, asks for no install, and Start is off", async () => {
+    // A path is set, which alone would turn Start on.
+    loadSettings({ hsd_path: "C:\\tools\\hsd.cmd" });
+    invokeMock.mockImplementation(
+      route(nodeStatus({ binary_found: false, own_node_supported: false })),
+    );
+    render(<Settings />, { wrapper: settingsWrapper("node") });
+    expect(await screen.findByTestId("node-own-unsupported")).toHaveTextContent(
+      "Namehold cannot start a node on this system yet",
+    );
+    expect(screen.getByTestId("node-own-unsupported")).toHaveTextContent(
+      "API key under Connections",
+    );
+    expect(screen.queryByText(/npm i -g hsd/)).toBeNull();
+    expect(screen.getByRole("button", { name: /Start mainnet node/i })).toBeDisabled();
+  });
+
+  it("a system that can start a node shows no such notice", async () => {
+    invokeMock.mockImplementation(
+      route(nodeStatus({ binary_found: false, own_node_supported: true })),
+    );
+    render(<Settings />, { wrapper: settingsWrapper("node") });
+    expect(await screen.findByText(/hsd binary not found/)).toBeInTheDocument();
+    expect(screen.queryByTestId("node-own-unsupported")).toBeNull();
+  });
+
   it("surfaces the hsd start error (not a silent Starting…) when the RPC is down", async () => {
     invokeMock.mockImplementation(
       route(
@@ -364,6 +392,28 @@ describe("Node status (truthful, RPC-based)", () => {
     render(<Settings />, { wrapper: settingsWrapper("node") });
     expect(await screen.findByRole("button", { name: /Stop mainnet node/i })).toBeDisabled();
     expect(screen.queryByRole("button", { name: /Start mainnet node/i })).toBeNull();
+  });
+
+  it("Settings calls an own node that stopped answering for a moment busy, not stopped", async () => {
+    // A node an earlier session left: no child of this session, so only
+    // `busy` says it runs.
+    invokeMock.mockImplementation(
+      route(
+        nodeStatus({
+          connected: false,
+          process_alive: false,
+          ownership: "own",
+          starting: false,
+          busy: true,
+        }),
+      ),
+    );
+    render(<Settings />, { wrapper: settingsWrapper("node") });
+    expect(
+      await screen.findByText("Mainnet node busy, not answering right now"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Stopped")).toBeNull();
+    expect(screen.getByTestId("node-stop-button")).toBeInTheDocument();
   });
 
   it("Settings shows Starting… when the process is alive but RPC isn't up yet", async () => {

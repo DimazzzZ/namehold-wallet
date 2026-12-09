@@ -47,11 +47,28 @@ pub struct StepReport {
 
 /// Send one HNS transaction; `Ok(true)` when the node took it. Refused by
 /// the gates before anything reaches the node.
+///
+/// Light mode (spec 2026-12-08 R10): an SPV node cannot say whether its
+/// peers took a transaction, and its wallet learns one only once it is mined.
+/// A transaction the light wallet has in a block is not sent again; any other
+/// is sent, and `Ok(true)` then means the node took it to relay, whatever
+/// its peers do. The engine asks for it again on every step until it is
+/// mined, since in light mode a transaction in no block is no lock or spend.
 pub async fn send_hns(io: &HnsIo<'_>, tx_hex: &str) -> Result<bool, AppError> {
     rpc::broadcast_gates(io.node, io.settings, Some(io.network.as_str())).await?;
     let node = io.node;
     let raw = hex::decode(tx_hex).map_err(|_| AppError::InvalidInput("tx is not hex".into()))?;
     let txid = crate::noncustodial::tx::Transaction::decode(&raw)?.txid();
+    if node.light_wallet() {
+        // Any answer but the wallet's own transaction in a block (none, an
+        // error, a reply without a block hash) sends it again: a resend
+        // costs nothing, and only a mined one may stop them.
+        let mined = crate::exchange_io::light::mined_here(node, &txid).await;
+        if !mined {
+            node.send_raw_transaction(tx_hex).await?;
+        }
+        return Ok(true);
+    }
     // Already known (mempool or chain): nothing to send.
     if node.get_raw_transaction(&txid).await.is_ok() {
         return Ok(true);
@@ -90,6 +107,19 @@ pub async fn run_step(
     now: u64,
     p: &Policy,
 ) -> StepReport {
+    run_step_with(hns_io, None, sources, h, now, p).await
+}
+
+/// [`run_step`] with the explorer a light-mode Buyer's step asks (spec
+/// 2026-12-08 R7). A full node's step asks it nothing.
+pub async fn run_step_with(
+    hns_io: Option<&HnsIo<'_>>,
+    explorer: Option<&dyn crate::exchange_io::light::LockExplorer>,
+    sources: &[Box<dyn BtcSource>],
+    h: &mut Holdings,
+    now: u64,
+    p: &Policy,
+) -> StepReport {
     let mut errors = Vec::new();
     let mut sent = Vec::new();
     let hns = match hns_io {
@@ -101,7 +131,29 @@ pub async fn run_step(
         )
         .await
         {
-            Ok(v) => Some(v),
+            Ok(mut v) => {
+                // Light mode: a Buyer's lock counts as confirmed only with
+                // the explorer's agreement (spec 2026-12-08 R7); without it
+                // the step waits, and refunds after the reveal deadline as
+                // any trade whose lock was never confirmed.
+                if crate::exchange_io::light::needs_agreement(io.node, h) {
+                    if let Some(l) = v.lock.as_mut() {
+                        if l.spend.is_none()
+                            && l.confirmations >= h.terms.hns_confirmations
+                            && !crate::exchange_io::light::explorer_agreement(
+                                io.node,
+                                explorer,
+                                &l.outpoint.txid,
+                            )
+                            .await
+                        {
+                            l.confirmations = 0;
+                            errors.push(crate::exchange_io::env::EXPLORER_NOT_CONFIRMING.into());
+                        }
+                    }
+                }
+                Some(v)
+            }
             Err(e) => {
                 errors.push(format!("HNS: {e}"));
                 None

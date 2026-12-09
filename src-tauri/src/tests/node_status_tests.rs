@@ -996,8 +996,48 @@ async fn node_status_no_metadata_assumes_synced() {
     assert_eq!(v["height"], serde_json::json!(42));
 }
 
-/// SPV mode: even a fully-synced node reads via the explorer (no address index),
-/// and node_synced is true purely because RPC answered.
+/// An SPV node holds headers only, so its blocks equal its headers from the
+/// first one on. Seen on mainnet 2026-12-08: a light-mode node rereading the
+/// chain for a new wallet reported 35,924 of 35,924 at 9.8 % and was shown as
+/// synced for 48 minutes. The progress decides, as for a full node.
+#[tokio::test]
+async fn an_spv_node_still_reading_headers_is_not_called_synced() {
+    for (info, synced) in [
+        (
+            r#"{"blocks":35924,"headers":35924,"verificationprogress":0.0979}"#,
+            false,
+        ),
+        (
+            r#"{"blocks":359236,"headers":359236,"verificationprogress":1.0}"#,
+            true,
+        ),
+    ] {
+        let mut server = mockito::Server::new_async().await;
+        let _m = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::Regex("getblockchaininfo".into()))
+            .with_body(format!(r#"{{"result":{info},"error":null,"id":1}}"#))
+            .expect_at_least(1)
+            .create_async()
+            .await;
+        let _peers = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::Regex("getpeerinfo".into()))
+            .with_body(r#"{"result":[],"error":null,"id":1}"#)
+            .create_async()
+            .await;
+        let conn = blank_conn();
+        db::queries::set_setting(&conn, "node_rpc_url", &server.url()).unwrap();
+        db::queries::set_setting(&conn, "node_mode", "spv").unwrap();
+        let app = app_with(conn);
+        let v = node_status(app.state()).await.expect("node_status ok");
+        assert_eq!(v["connected"], true, "{info}");
+        assert_eq!(v["synced"], synced, "{info}");
+        assert_eq!(v["read_source"], "explorer", "{info}");
+    }
+}
+
+/// SPV mode: even a fully-synced node reads via the explorer (no address index).
 #[tokio::test]
 async fn node_status_spv_mode_always_explorer() {
     let mut server = mockito::Server::new_async().await;
@@ -1974,6 +2014,66 @@ fn app_with_left_regtest_node(
         .set_modified(std::time::SystemTime::now() - started_ago)
         .unwrap();
     (app_with(conn), left, dir)
+}
+
+/// What hsd writes when one of its own RPC calls fails: an `[error]` line and
+/// a stack, the shape `node_start_error` reads as a failed start.
+const A_FAILED_RPC_CALL_IN_THE_LOG: &str = "[info] (wallet) Rolling back 359232 WalletDB blocks to height 0.\n\
+[error] (node-rpc) Assertion failed.\n    at ChainDB.getAncestor (hsd/lib/blockchain/chaindb.js:577:7)\n\
+[error] (node-rpc) RPC internal error.\n";
+
+/// Seen 2026-12-08: a light-mode node rolling its chain back failed its own
+/// `getblockchaininfo` for two minutes, and Settings said "hsd failed to
+/// start" over a stack while the node ran. A running own node has not failed
+/// to start, whatever its log holds: it is starting, or busy if it answered
+/// before. The same log under no running node is a failed start.
+#[tokio::test]
+#[serial_test::serial(hsd_home)]
+async fn a_running_own_node_has_not_failed_to_start_whatever_its_log_holds() {
+    let base = crate::tests::command_helpers::TempDir::new();
+    let (app, mut left, dir) =
+        app_with_left_regtest_node(&base, std::time::Duration::from_secs(120));
+    std::fs::write(dir.join("namehold-hsd.log"), A_FAILED_RPC_CALL_IN_THE_LOG).unwrap();
+    // A refused start is kept per network for the whole process, and an
+    // earlier test (node_lifecycle_tests) leaves regtest's behind; it would
+    // be shown instead of the log once the node is gone.
+    crate::commands::local_node::note_start_result(
+        crate::noncustodial::network::Network::Regtest,
+        None,
+    );
+
+    // It never answered this app: still starting.
+    let v = node_status(app.state()).await.unwrap();
+    assert_eq!(v["ownership"], "own");
+    assert_eq!(v["connected"], false);
+    assert_eq!(v["last_error"], serde_json::Value::Null, "{v}");
+    assert_eq!(v["starting"], true, "{v}");
+    assert_eq!(v["busy"], false, "{v}");
+
+    // It answered half a minute ago and does not now: busy, not starting.
+    crate::commands::local_node::note_answer(
+        &dir,
+        left.id(),
+        std::time::SystemTime::now() - std::time::Duration::from_secs(30),
+    );
+    let v = node_status(app.state()).await.unwrap();
+    assert_eq!(v["last_error"], serde_json::Value::Null, "{v}");
+    assert_eq!(v["busy"], true, "{v}");
+    assert_eq!(v["starting"], false, "{v}");
+    assert_eq!(v["not_answering"], false, "{v}");
+
+    // The node is gone: now the log is what is left to say why.
+    left.kill().unwrap();
+    left.wait().unwrap();
+    let v = node_status(app.state()).await.unwrap();
+    assert_eq!(v["ownership"], "none");
+    assert_eq!(v["busy"], false, "{v}");
+    assert!(
+        v["last_error"].as_str().is_some_and(
+            |e| e.starts_with("hsd failed to start:") && e.contains("Assertion failed")
+        ),
+        "{v}"
+    );
 }
 
 /// A node that started days ago and answered a minute ago is not stuck: one

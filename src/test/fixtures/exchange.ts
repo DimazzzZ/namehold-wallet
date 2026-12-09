@@ -33,6 +33,7 @@ export function makeOverview(over: Partial<ExchangeOverview> = {}): ExchangeOver
     // The regtest policy (policy.rs).
     tradeMinSats: 1_000,
     tradeMaxSats: 1_000_000_000,
+    startRefusal: null,
     ...over,
   };
 }
@@ -141,4 +142,5 @@ export const EVERY_STATUS: TradeStatus[] = [
   { kind: "needsAttention", reason: "hnsRefundedAfterReveal", chain: "hns" },
   { kind: "needsAttention", reason: "missingPresigned", chain: "hns" },
   { kind: "needsAttention", reason: "missingPresigned", chain: "btc" },
+  { kind: "needsAttention", reason: "spendNotShown", chain: "hns" },
 ];

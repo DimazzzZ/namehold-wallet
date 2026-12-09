@@ -319,6 +319,17 @@ pub async fn node_status(state: State<'_, AppState>) -> Result<serde_json::Value
         && active_profile_network_opt(&state).is_some_and(|network| {
             !crate::commands::local_node::own_node_may_still_be_starting(&state, network)
         });
+    // An own node that answered before and is silent now, within the grace:
+    // busy, not starting. Light mode's node is, for a minute or two, when it
+    // rolls its chain back to reread it for a new wallet (hsd then fails its
+    // own `getblockchaininfo`).
+    let busy = own
+        && probe.is_none()
+        && !not_answering
+        && active_profile_network_opt(&state).is_some_and(|network| {
+            crate::commands::local_node::own_node_silence_and_answered(&state, network)
+                .is_some_and(|(_, answered)| answered)
+        });
     let ownership = if own {
         "own"
     } else if probe.is_some() {
@@ -345,42 +356,37 @@ pub async fn node_status(state: State<'_, AppState>) -> Result<serde_json::Value
     let err = match (&probe, &binary) {
         (Some(_), _) => None,
         (None, Err(refused)) => Some((refused.to_string(), false)),
+        // An own node that runs has not failed to start, whatever error
+        // lines its log holds (a node that fails one RPC call logs a stack):
+        // the only thing to say about it is that it has stopped answering.
+        (None, Ok(_)) if own => not_answering.then(|| (not_answering_sentence(&state), false)),
         // A refused start comes before hsd writes a log, and is newer than it.
         (None, Ok(_)) => active_profile_network_opt(&state)
             .and_then(crate::commands::local_node::start_failure)
             .map(|msg| (msg, false))
-            .or_else(|| node_start_error(&data_dir))
-            .or_else(|| not_answering.then(|| (not_answering_sentence(&state), false))),
+            .or_else(|| node_start_error(&data_dir)),
     };
     let (last_error, index_mismatch) = match err {
         Some((msg, mismatch)) => (Some(msg), mismatch),
         None => (None, false),
     };
-    // Determine the current read source: "local" when the node is connected and
-    // synced, "explorer" otherwise. The frontend uses this to show which data
-    // source is active. In SPV mode, always use explorer (SPV nodes don't have
-    // full-chain indexes).
-    let node_synced = if node_mode.is_spv() {
-        // SPV node: "connected" is the best signal we have — an SPV node has no
-        // full-chain tip to compare against, so the shared `chain_synced` tip
-        // rule doesn't apply here. Header sync is fast, so connected == synced.
-        probe.is_some()
-    } else {
-        // Full/remote node: use the shared tip rule. With no sync metadata at
-        // all, assume synced (regtest with a single miner) — same convention as
-        // the read/write spend gates.
-        probe
-            .as_ref()
-            .map(|p| {
-                crate::noncustodial::rpc::chain_synced(
-                    p.height,
-                    p.headers,
-                    p.verification_progress,
-                    /* assume_when_unknown */ true,
-                )
-            })
-            .unwrap_or(false)
-    };
+    // The one verdict the read and write gates use, for a full node and an
+    // SPV node alike. An SPV node holds headers only, so its blocks always
+    // equal its headers; what tells a node at the tip from one that is still
+    // fetching headers, or rereading them for a new light wallet (about half
+    // an hour on mainnet), is the progress. With no sync metadata at all,
+    // assume synced (regtest with a single miner), as the gates do.
+    let node_synced = probe
+        .as_ref()
+        .map(|p| {
+            crate::noncustodial::rpc::chain_synced(
+                p.height,
+                p.headers,
+                p.verification_progress,
+                /* assume_when_unknown */ true,
+            )
+        })
+        .unwrap_or(false);
     // The total to show next to the height while the node syncs: hsd's
     // `headers` is its own height, so ask its peers how high the chain is.
     let network_height = match &probe {
@@ -407,13 +413,19 @@ pub async fn node_status(state: State<'_, AppState>) -> Result<serde_json::Value
         // The program that runs, or the refused configured path.
         "binary": binary.as_deref().ok().or(configured.as_deref()).unwrap_or_default(),
         "binary_found": version.is_some(),
+        // Whether this system is one Namehold can run a node on at all: the
+        // first-run screen turns the node choices off where it is not.
+        "own_node_supported": crate::commands::local_node::own_node_supported(),
         "version": version,
         "data_dir": data_dir,
         // No active wallet, no network: the UI then names none (R8).
         "network": active_profile_network_opt(&state).map(Network::as_str),
         "process_alive": process_alive,
         "ownership": ownership,
-        "starting": own && probe.is_none() && !not_answering,
+        "starting": own && probe.is_none() && !not_answering && !busy,
+        // An own node that answered before and does not right now, within the
+        // grace: running and busy, neither starting nor stuck.
+        "busy": busy,
         // An own node whose process lives on long after its start without
         // answering (spec 2026-10-24 R11): Stop, then Start.
         "not_answering": not_answering,
@@ -424,8 +436,7 @@ pub async fn node_status(state: State<'_, AppState>) -> Result<serde_json::Value
         // The highest height the node's peers report, while it syncs and only
         // when above its own: the sync total.
         "network_height": network_height,
-        // The shared `chain_synced` verdict (and, in SPV mode, the
-        // connected-means-synced convention). Reported so the UI reads the one
+        // The shared `chain_synced` verdict. Reported so the UI reads the one
         // rule the read/write gates use rather than re-deriving it from
         // height/headers/progress and drifting from what reads actually do.
         "synced": node_synced,

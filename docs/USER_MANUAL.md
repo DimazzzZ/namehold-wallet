@@ -63,7 +63,7 @@ entered and displayed only inside a small **Rust-owned secure window**.
 
 ### First launch — Onboarding
 
-On first launch **How do you want to connect?** opens: pick a **Network**, then Local Full Node, Remote Node or **Light mode (new, quick start)** (see [Light mode](#light-mode)). The **Welcome to Namehold** screen follows. Pick one of four flows, enter a **Wallet Name**, check the **Network**, and click the button:
+On first launch **How do you want to connect?** opens: pick a **Network**, then one of four cards: **Local Full Node**, **Light mode (new, quick start)** (see [Light mode](#light-mode)), **Remote Node**, which opens the node's address, API key and **Test connection** under the cards, or **Without a node (read-only)**. Where Namehold cannot start a node of its own (Windows, for now), the first two are marked "(not available here)" and cannot be picked. The **Welcome to Namehold** screen follows. Pick one of four flows, enter a **Wallet Name**, check the **Network**, and click the button:
 
 | Flow | Button | What it does |
 |------|--------|--------------|
@@ -522,7 +522,7 @@ The Exchange page (sidebar, hotkey `4`) is an order book where people who want t
 **What you need:**
 
 - A wallet whose recovery phrase is on this computer. A Ledger or watch-only wallet cannot sign a trade.
-- A node on this computer (Namehold's own local node, or your hsd with `--index-address --index-tx`). A remote node or an explorer cannot be trusted with a trade.
+- A node on this computer (Namehold's own local node, or your hsd with `--index-address --index-tx`), or light mode with **Exchange in light mode (experimental)** turned on (see [Exchange in light mode](#exchange-in-light-mode)). A remote node or an explorer cannot be trusted with a trade.
 - **Enable exchange** (the wallet unlocked; no transaction is made). This creates a Bitcoin account from the same recovery phrase (BIP 84: any Bitcoin wallet such as Sparrow or Electrum restores it from the same phrase).
 - **Exchange settings** (the page's **Settings** button; saving asks for confirmation in the secure window): where offers and trade messages go, an optional watchtower URL, and Bitcoin sources. Offers and messages go through public **Nostr relays** that other people run; six are set by default on mainnet and testnet, and you can list your own (`wss://…`, one per line). Trade messages are encrypted to the other side, but who talks to whom and when is public, and each relay sees your IP address. **Your own relay** is optional: if someone you trust runs `namehold-relay`, enter its URL and it is used instead of Nostr. For Bitcoin, two public servers are the default on mainnet and testnet, which need at least two; a local Bitcoin Core with `-txindex` can be one of them, as `bitcoind+http://127.0.0.1:8332` with its login. Namehold does not trust the Bitcoin sources: it checks every lock by proof of work and needs every source to agree.
 
@@ -555,6 +555,18 @@ The Exchange page (sidebar, hotkey `4`) is an order book where people who want t
 - **Withdraw…** opens Withdraw BTC, which sends BTC to any Bitcoin address after the secure window.
 
 Specs: [docs/specs/2026-11-07-hns-btc-exchange.md](specs/2026-11-07-hns-btc-exchange.md) and [docs/specs/2026-11-12-exchange-nostr-transport.md](specs/2026-11-12-exchange-nostr-transport.md). Running your own relay or watchtower: [docs/RELAY.md](RELAY.md).
+
+### Exchange in light mode
+
+Light mode can trade too, as an experiment: turn on **Exchange in light mode (experimental)** in Settings › Advanced and confirm it in the secure window. It is off by default, and while it is off every exchange button says so.
+
+What it rests on: your light-mode node proves that a trade's HNS lock is in a block, but it takes its blocks from a few peers and does not check transactions. So the explorer stands beside it:
+
+- **As the buyer**, Namehold reveals your secret only when the explorer names the same block for the seller's lock as your node. Until then the trade says "the explorer does not confirm the seller's lock yet"; without that by the reveal deadline, the trade ends in refunds.
+- **As the seller**, you are warned when the explorer shows a spend of your HNS lock that your node has not received: the node reads the chain again, and if the spend is still missing the trade shows **Your node missed the buyer's claim** with the time you have left, and you get one notification. Check your connection, Sync, or switch to a full node before that time.
+- While the explorer cannot be reached, no new trade starts (taking, making an offer, a buyer's Commit); a trade under way goes on. While your node is not synced or is still reading the chain (after the first Sync, about half an hour), the exchange waits altogether: trades under way are stepped again once it is back, and a seller's spend alarm is still judged meanwhile.
+- The explorer learns which lock you watch, as the Bitcoin sources do for the BTC side.
+- The Commit window has a **Light mode** row that says the same for your side.
 
 ## 10d. Bridge HNS
 
@@ -641,10 +653,11 @@ The **Chain source** selector (Settings → Connections) offers light mode besid
 
 When light mode is active:
 - The readiness pill's panel reads "Light mode: coins from your SPV node, other reads from the explorer".
-- **The first Sync takes about half an hour** on mainnet: the node rereads the chain for this wallet, and the progress line reads "Light mode: your SPV node is reading this wallet's history from the chain. The first time takes about half an hour; Sync again when it is done." Sync again when it is done to see your balance.
+- **The first Sync takes about half an hour** on mainnet (longer on a slow disk or connection): the node rereads the chain for this wallet. For the first minute or two its status reads "busy, not answering right now", then "Syncing" with a percentage, and the Wallet page says "Light mode: your SPV node is reading the chain". In the Sync that started it the progress line reads "Light mode: your SPV node is reading this wallet's history from the chain. The first time takes about half an hour; Sync again when it is done." Sync again when it is done to see your balance.
 - Until that first Sync has run, sending says "Light mode is not set up for this wallet yet: Sync once so your SPV node starts following its addresses."
 - **Sending and name actions** (bid, reveal, transfer and the rest) work. A send shows as sent until it is mined: the app cannot tell in light mode whether peers refused it.
-- **Not available:** Shakedex selling and buying, the HNS⇄BTC exchange and Speed up. The Market cannot check listings.
+- **Not available:** Shakedex selling and buying, and Speed up. The Market cannot check listings.
+- **The HNS⇄BTC exchange** is off in light mode unless you turn on **Exchange in light mode (experimental)** in Settings › Advanced (see [Exchange in light mode](#exchange-in-light-mode)).
 - **Privacy:** the node's peers can tell which addresses are yours.
 - **Explorer failover** is available — set a fallback URL in Settings; reads come from the explorer while the node is not synced.
 - An SPV node on another machine stays read-only and reads from the explorer.
@@ -662,7 +675,7 @@ When light mode is active:
 
 ### Start, stop, status
 
-In **Settings › Node & tray**, a panel shows a live status dot (Connected · Starting · Stopped · Syncing %, or red "Mainnet node not answering" for a node Namehold started that has not answered for over ten minutes, since its start or its last answer; with **Start the mainnet node automatically** on, Namehold restarts it, otherwise stop it and start it again), the read source (**Local node cache** or **Explorer**), the data directory and hsd version. Buttons:
+In **Settings › Node & tray**, a panel shows a live status dot (Connected · Starting · Stopped · Syncing %, "Mainnet node busy, not answering right now" for a node that answered before and is silent for a moment, or red "Mainnet node not answering" for a node Namehold started that has not answered for over ten minutes, since its start or its last answer; with **Start the mainnet node automatically** on, Namehold restarts it, otherwise stop it and start it again), the read source (**Local node cache** or **Explorer**), the data directory and hsd version. Buttons:
 
 - **Start mainnet node** (named for the active wallet's network; on Windows, set a Node RPC API key first) — spawns that network's hsd with the required flags (`--index-address --index-tx`), listening on 127.0.0.1 only: an `http-host` setting in `hsd.conf` does not apply to a node the app starts. If a node already answers on that network's port, it uses it instead. If something else holds the port, Start refuses and says which port: stop what holds it, or, if it is your own hsd, set its key in Settings. Another network's node keeps running: each network has its own.
 - **Stop mainnet node** — stops the active wallet's network's node, if Namehold started it. A node you started yourself is never stopped by Namehold; the button is disabled and says so.

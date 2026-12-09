@@ -168,6 +168,108 @@ pub(crate) fn take_test_requests() -> Vec<SecurePromptRequest> {
     TEST_REQUESTS.with(|r| std::mem::take(&mut *r.borrow_mut()))
 }
 
+// The secure window's layout (`STYLE` in src/secure/render.ts), in logical
+// pixels: what `window_size` adds up. The character widths are on the wide
+// side, so a line that fits by this count fits on screen.
+const WRAP_PADDING: f64 = 20.0;
+const GAP: f64 = 14.0;
+const TITLE_HEIGHT: f64 = 22.0;
+const MESSAGE_LINE: f64 = 18.5;
+const PROSE_CHAR: f64 = 6.6;
+const INPUT_HEIGHT: f64 = 42.0;
+const ERROR_LINE: f64 = 14.0;
+const BUTTONS_HEIGHT: f64 = 40.0;
+const ROW_PADDING: f64 = 17.0;
+const ROW_LINE: f64 = 17.5;
+const ROW_SIDES: f64 = 26.0;
+const LABEL_CHAR: f64 = 7.0;
+const VALUE_CHAR: f64 = 8.0;
+/// Room past the sum, for a font that runs larger than these numbers.
+const SLACK: f64 = 14.0;
+const SHORTEST_WINDOW: f64 = 200.0;
+
+/// Lines `text` takes at `per_line` characters a line: each line of its own
+/// at least one.
+fn wrapped_lines(text: &str, per_line: f64) -> f64 {
+    let per_line = per_line.floor().max(1.0);
+    text.split('\n')
+        .map(|line| (line.chars().count() as f64 / per_line).ceil().max(1.0))
+        .sum()
+}
+
+/// Height of the box of rows a confirmation shows, `body` wide.
+fn details_height(body: f64, details: Option<&serde_json::Value>) -> f64 {
+    let inner = body - ROW_SIDES;
+    let rows = details
+        .and_then(|d| d.get("rows"))
+        .and_then(|r| r.as_array())
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let text = |row: &serde_json::Value, key: &str| -> String {
+        row.get(key)
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let rows: f64 = rows
+        .iter()
+        .map(|row| {
+            let label = text(row, "label");
+            let value = text(row, "value");
+            // The label column: 80 px at least, 40 % of the row at most.
+            let natural = label.chars().count() as f64 * LABEL_CHAR;
+            let label_width = natural.clamp(80.0, inner * 0.4);
+            let label_lines = wrapped_lines(&label, label_width / LABEL_CHAR);
+            let value_width = inner - label_width - 10.0;
+            let value_lines = wrapped_lines(&value, value_width / VALUE_CHAR);
+            ROW_PADDING + label_lines.max(value_lines) * ROW_LINE
+        })
+        .sum();
+    rows + 2.0
+}
+
+/// The inner size of the secure window for `request`: as tall as what it
+/// shows, up to the height these windows always had. A confirmation lists
+/// every row of what is signed (a batch names each name): it gets the room to
+/// show them and scrolls past that, and one with a single row is a small
+/// window, not a tall one with an empty box. The windows that show or take a
+/// recovery phrase keep their full size.
+pub(crate) fn window_size(request: &SecurePromptRequest) -> (f64, f64) {
+    let (width, tallest) = if request.mode == "confirm" {
+        (560.0, 620.0)
+    } else {
+        (480.0, 440.0)
+    };
+    let body = width - 2.0 * WRAP_PADDING;
+    // What stands under the title and the message, top to bottom.
+    let parts: Vec<f64> = match request.mode.as_str() {
+        "passphrase" => vec![INPUT_HEIGHT, ERROR_LINE, BUTTONS_HEIGHT],
+        "passphrase_new" => vec![INPUT_HEIGHT, INPUT_HEIGHT, ERROR_LINE, BUTTONS_HEIGHT],
+        "confirm" => {
+            let details = request.details.as_ref();
+            let mut parts = vec![details_height(body, details)];
+            // The word to type before the confirmation is taken.
+            let typed = details
+                .and_then(|d| d.get("confirmText"))
+                .is_some_and(|t| t.as_str().is_some_and(|t| !t.is_empty()));
+            if typed {
+                parts.push(INPUT_HEIGHT);
+            }
+            parts.push(BUTTONS_HEIGHT);
+            parts
+        }
+        _ => return (width, tallest),
+    };
+    let message = wrapped_lines(&request.message, body / PROSE_CHAR) * MESSAGE_LINE;
+    let content = 2.0 * WRAP_PADDING
+        + TITLE_HEIGHT
+        + GAP
+        + message
+        + parts.iter().map(|part| GAP + part).sum::<f64>()
+        + SLACK;
+    (width, content.ceil().clamp(SHORTEST_WINDOW, tallest))
+}
+
 /// Open a secure window for `request` and block until the user answers (or
 /// closes the window, which resolves to a non-confirmed result).
 ///
@@ -192,7 +294,7 @@ pub async fn prompt_secure<R: Runtime>(
         }
     }
     let id = random_id();
-    let mode_is_confirm = request.mode == "confirm";
+    let (width, height) = window_size(&request);
     let (tx, rx) = oneshot::channel();
 
     {
@@ -213,13 +315,6 @@ pub async fn prompt_secure<R: Runtime>(
     }
 
     let label = format!("secure-prompt-{id}");
-    // A confirmation lists every row of what is signed (a batch names each
-    // name); it gets the room to show them, and scrolls past that.
-    let (width, height) = if mode_is_confirm {
-        (560.0, 620.0)
-    } else {
-        (480.0, 440.0)
-    };
     let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("secure.html".into()))
         .title("Namehold — Secure")
         .inner_size(width, height)

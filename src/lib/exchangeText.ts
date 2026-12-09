@@ -73,6 +73,15 @@ export function offerActionRefusal(overview: ExchangeOverview | null | undefined
   return exchangeActionRefusal(overview) ?? (hasRelay(overview) ? null : NO_RELAY);
 }
 
+/**
+ * Why an action that starts a trade (a take, a new offer) may not run, or
+ * null: the offer gate, else light mode's explorer refusal (`startRefusal`).
+ * Withdrawing an offer does not start a trade and does not wait for it.
+ */
+export function startActionRefusal(overview: ExchangeOverview | null | undefined): string | null {
+  return offerActionRefusal(overview) ?? overview?.startRefusal ?? null;
+}
+
 export const SOURCES_HINT =
   "Bitcoin sources are not trusted: Namehold checks every lock by proof of work and needs every source to agree.";
 export const SETTINGS_SAVED_TOAST = "Exchange settings saved";
@@ -119,7 +128,7 @@ export function takeRefusal(
   overview: ExchangeOverview | null | undefined,
   offer: OfferRow,
 ): string | null {
-  return offerActionRefusal(overview) ?? (offer.own ? OWN_OFFER : null);
+  return startActionRefusal(overview) ?? (offer.own ? OWN_OFFER : null);
 }
 
 export const TAKE_BELOW_MIN = (min: string) => `This offer takes at least ${min} HNS`;
@@ -204,3 +213,11 @@ export const WITHDRAW_NO_ADDRESS = "Enter a Bitcoin address";
 export const WITHDRAW_ABOVE_BALANCE = (balance: string) =>
   `That is more than your confirmed balance of ${balance}`;
 export const BTC_SENT_TOAST = "BTC sent";
+
+// --- The exchange in light mode (spec 2026-12-08 R12) ---
+
+/** The Settings › Advanced switch. Its name is the backend's refusal's name for it. */
+export const LIGHT_MODE_SWITCH = "Exchange in light mode (experimental)";
+/** The one line under it. */
+export const LIGHT_MODE_SWITCH_HELP =
+  "In light mode your node proves that a trade's HNS lock is in a block; the explorer must agree before Namehold reveals your secret, and as a seller you are warned when it shows a spend your node has not received. While the explorer cannot be reached, no new trade starts.";

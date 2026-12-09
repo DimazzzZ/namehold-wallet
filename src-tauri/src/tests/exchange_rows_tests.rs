@@ -241,3 +241,22 @@ fn a_committed_trades_row_names_both_locks() {
     assert_eq!(row["btcLock"]["vout"], btc.vout);
     assert_eq!(row["negotiating"], false);
 }
+
+/// R12: the Commit window of a light-mode trade says what the explorer is
+/// for, for this party; a full node's Commit has no such row.
+#[test]
+fn a_light_mode_commit_says_what_the_explorer_is_for() {
+    use crate::noncustodial::exchange::review::{
+        with_light_mode_row, LIGHT_MODE_BUYER, LIGHT_MODE_LABEL, LIGHT_MODE_SELLER,
+    };
+    let rows = || serde_json::json!({ "rows": [{ "label": "Trade", "value": "t" }] });
+    let last = |v: serde_json::Value| v["rows"].as_array().unwrap().last().unwrap().clone();
+    let buyer = last(with_light_mode_row(rows(), Role::Buyer, true));
+    assert_eq!(buyer["label"], LIGHT_MODE_LABEL);
+    assert_eq!(buyer["value"], LIGHT_MODE_BUYER);
+    assert!(LIGHT_MODE_BUYER.contains("explorer") && LIGHT_MODE_BUYER.contains("same block"));
+    let seller = last(with_light_mode_row(rows(), Role::Seller, true));
+    assert_eq!(seller["value"], LIGHT_MODE_SELLER);
+    assert!(LIGHT_MODE_SELLER.contains("has not received"));
+    assert_eq!(with_light_mode_row(rows(), Role::Buyer, false), rows());
+}

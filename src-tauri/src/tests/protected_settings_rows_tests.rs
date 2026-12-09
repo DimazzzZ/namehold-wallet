@@ -187,3 +187,44 @@ fn without_a_stored_node_url_the_key_warning_starts_from_this_machine() {
     );
     assert_eq!(v["rows"].as_array().unwrap().len(), 1, "{v}");
 }
+
+/// The exchange in light mode is a trust-root setting (spec 2026-12-08 R1):
+/// off unless set, on or off and nothing else, and named in the window.
+#[test]
+fn the_exchange_in_light_mode_is_a_protected_switch_that_is_off_by_default() {
+    use crate::protected_settings::{effective_value, plan_changes, SettingChange};
+    assert!(crate::security::is_protected_setting("exchange_light_mode"));
+    assert!(!crate::security::is_renderer_writable(
+        "exchange_light_mode"
+    ));
+    assert_eq!(
+        effective_value("exchange_light_mode", &HashMap::new()),
+        "false"
+    );
+    assert!(validate_value("exchange_light_mode", "yes").is_err());
+    let on = plan_changes(
+        &[SettingChange {
+            key: "exchange_light_mode".into(),
+            value: "true".into(),
+        }],
+        &HashMap::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        rows(&on),
+        vec![(
+            "Exchange in light mode (experimental)".to_owned(),
+            "off → on".to_owned()
+        )]
+    );
+    // Off is the default: asking for it changes nothing.
+    let off = plan_changes(
+        &[SettingChange {
+            key: "exchange_light_mode".into(),
+            value: "false".into(),
+        }],
+        &HashMap::new(),
+    )
+    .unwrap();
+    assert!(off.is_empty());
+}

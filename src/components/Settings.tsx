@@ -32,12 +32,14 @@ import {
 } from "../lib/connectionMode";
 import { boolToSetting, hasStoredSecret, settingToBool } from "../lib/settingsBool";
 import { isProtectedSettingKey, sessionTimeoutError } from "../lib/protectedSettings";
+import { LIGHT_MODE_SWITCH, LIGHT_MODE_SWITCH_HELP } from "../lib/exchangeText";
 import { useUiStore } from "../stores/ui";
 import { Tooltip } from "./ui/Tooltip";
 import {
   networkDisplayName,
   networkNodeSettingKey,
   nodeActionLabel,
+  nodeBusyLabel,
   nodeNotAnsweringLabel,
   OUTSIDE_NODE_NOT_STOPPED,
   confirmResync,
@@ -151,6 +153,7 @@ export function Settings() {
         launch_at_login: settings.launch_at_login,
         fee_rate_doos_per_kvb: settings.fee_rate_doos_per_kvb,
         shakedex_experimental: settings.shakedex_experimental,
+        exchange_light_mode: settings.exchange_light_mode,
       });
     }
   }, [settings]);
@@ -861,6 +864,24 @@ export function Settings() {
               </div>
 
               <div className="bg-white rounded p-4 border border-gray-200 space-y-3">
+                <h3 className="text-sm font-semibold text-gray-700">Exchange</h3>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={settingToBool(form.exchange_light_mode)}
+                    onChange={(e) =>
+                      updateField("exchange_light_mode", boolToSetting(e.target.checked))
+                    }
+                    data-testid="exchange-light-mode-checkbox"
+                  />
+                  {LIGHT_MODE_SWITCH}
+                </label>
+                <p className="text-xs text-gray-500" data-testid="exchange-light-mode-help">
+                  {LIGHT_MODE_SWITCH_HELP}
+                </p>
+              </div>
+
+              <div className="bg-white rounded p-4 border border-gray-200 space-y-3">
                 <h3 className="text-sm font-semibold text-gray-700">Shakedex</h3>
                 <label className="flex items-center gap-2 text-sm">
                   <input
@@ -1125,6 +1146,9 @@ function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConf
   const network = status?.network ?? null;
   const outside = status?.ownership === "outside";
   const own = status?.ownership === "own";
+  // Where Namehold cannot start a node at all (Windows, for now), neither
+  // Start nor "install hsd" is the way on: a node the user runs is.
+  const ownNodeUnsupported = status?.own_node_supported === false;
   const height = status?.height ?? null;
   const headers = status?.headers ?? null;
   const progress = status?.verification_progress ?? null;
@@ -1159,7 +1183,7 @@ function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConf
     ? "bg-green-500"
     : stuck
       ? "bg-red-500"
-      : processAlive
+      : processAlive || status?.busy
         ? "bg-amber-500"
         : "bg-gray-300";
   const label = connected
@@ -1168,9 +1192,11 @@ function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConf
       : `Syncing · ${pct}%${etaSuffix}`
     : stuck
       ? nodeNotAnsweringLabel(network)
-      : (status?.starting ?? processAlive)
-        ? nodeActionLabel("Starting", network)
-        : "Stopped";
+      : status?.busy
+        ? nodeBusyLabel(network)
+        : (status?.starting ?? processAlive)
+          ? nodeActionLabel("Starting", network)
+          : "Stopped";
 
   const onStart = async () => {
     try {
@@ -1225,7 +1251,12 @@ function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConf
           <Button
             size="sm"
             onClick={onStart}
-            disabled={start.isPending || connected || (!status?.binary_found && !hsdPathConfigured)}
+            disabled={
+              start.isPending ||
+              connected ||
+              ownNodeUnsupported ||
+              (!status?.binary_found && !hsdPathConfigured)
+            }
           >
             {start.isPending ? "Starting…" : nodeActionLabel("Start", network)}
           </Button>
@@ -1266,7 +1297,12 @@ function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConf
           Data dir: <code>{status?.data_dir ?? "…"}</code>
         </div>
         <div>
-          {status?.binary_found ? (
+          {ownNodeUnsupported ? (
+            <span className="text-amber-800" data-testid="node-own-unsupported">
+              Namehold cannot start a node on this system yet. It uses an hsd you start yourself:
+              set that node&apos;s API key under Connections.
+            </span>
+          ) : status?.binary_found ? (
             <>
               hsd {status.version}
               {status.network ? ` · ${networkDisplayName(status.network)}` : ""}

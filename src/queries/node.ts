@@ -6,6 +6,11 @@ import type { NodeMode } from "../types";
 export interface NodeStatus {
   binary: string;
   binary_found: boolean;
+  /**
+   * Whether Namehold can start and manage a node on this system (it cannot on
+   * Windows yet). Optional: older backends never send it.
+   */
+  own_node_supported?: boolean;
   version: string | null;
   data_dir: string;
   /** The active wallet's network as hsd names it (`main`, `testnet`, …); `null` with no active wallet. */
@@ -22,6 +27,13 @@ export interface NodeStatus {
    * older backends never send it.
    */
   not_answering?: boolean;
+  /**
+   * An own node that answered before and does not right now, within the
+   * grace: running and busy, neither starting nor stuck. Light mode's node
+   * is, for a minute or two, when it starts rereading the chain for a new
+   * wallet. Optional: older backends never send it.
+   */
+  busy?: boolean;
   /** The node's RPC actually answered — the truthful "node is up" signal. */
   connected: boolean;
   /** Chain height from the RPC probe, when connected. */

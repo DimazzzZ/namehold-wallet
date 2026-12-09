@@ -401,6 +401,111 @@ impl HnsFansClient {
         Ok((hashes, total))
     }
 
+    /// The block hash and height the explorer names for transaction `hash`
+    /// (`/txs/:hash`), or `None` when it does not know the transaction
+    /// (hsd's 404) or has it in no block (`block: null`, `height: -1`). A
+    /// reply with a height and no block, or without both fields, is not the
+    /// explorer's: an error, never a verdict.
+    pub async fn tx_block(&self, hash: &str) -> Result<Option<(String, i64)>, AppError> {
+        let path = format!("/txs/{}", txid_hex(hash)?);
+        let resp = self.get_with_fallback(&path).await?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !resp.status().is_success() {
+            return Err(AppError::Other(format!(
+                "the explorer refused {path} (status {})",
+                resp.status()
+            )));
+        }
+        let body = read_explorer_json(resp).await?;
+        if body.get("hash").and_then(serde_json::Value::as_str) != Some(txid_hex(hash)?) {
+            return Err(AppError::ExplorerFormat(format!(
+                "HNSFans answered for another transaction than {hash}: {body}"
+            )));
+        }
+        let height = body.get("height").and_then(serde_json::Value::as_i64);
+        match (height, body.get("block")) {
+            (Some(h), Some(serde_json::Value::Null)) if h < 0 => Ok(None),
+            (Some(h), Some(serde_json::Value::String(b))) if h >= 0 => Ok(Some((b.clone(), h))),
+            _ => Err(AppError::ExplorerFormat(format!(
+                "HNSFans returned an unrecognized tx payload for {hash}: {body}"
+            ))),
+        }
+    }
+
+    /// The newest transactions on `address`, at most `limit`, each with its
+    /// height and confirmations (-1 and 0 when the explorer has it in no
+    /// block: `height` -1 or null), from `/txs?address=`. A reply without a
+    /// `result` list, or an entry without a hash, is an error.
+    pub async fn address_txs(
+        &self,
+        address: &str,
+        limit: u32,
+    ) -> Result<Vec<(String, i64, u64)>, AppError> {
+        let path = format!("/txs?address={}&limit={limit}&offset=0", address.trim());
+        let resp = self.get_with_fallback(&path).await?;
+        if !resp.status().is_success() {
+            return Err(AppError::Other(format!(
+                "the explorer refused {path} (status {})",
+                resp.status()
+            )));
+        }
+        let body = read_explorer_json(resp).await?;
+        let Some(list) = body.get("result").and_then(|r| r.as_array()) else {
+            return Err(AppError::ExplorerFormat(format!(
+                "HNSFans returned an unrecognized txs payload for address {address}: {body}"
+            )));
+        };
+        list.iter()
+            .map(|t| {
+                let Some(hash) = t.get("hash").and_then(|h| h.as_str()) else {
+                    return Err(AppError::ExplorerFormat(format!(
+                        "HNSFans listed a transaction without its hash for {address}: {t}"
+                    )));
+                };
+                // A height that is not a number (null for a transaction in
+                // no block) is no height: such a transaction counts for
+                // nothing here.
+                let height = t
+                    .get("height")
+                    .and_then(serde_json::Value::as_i64)
+                    .unwrap_or(-1);
+                let confirmations = if height < 0 {
+                    0
+                } else {
+                    // A mined entry without its count reads as one block
+                    // deep, the least a mined transaction is.
+                    t.get("confirmations")
+                        .and_then(serde_json::Value::as_u64)
+                        .unwrap_or(1)
+                };
+                Ok((hash.to_owned(), height, confirmations))
+            })
+            .collect()
+    }
+
+    /// The addresses transaction `hash` pays (`/txs/:hash` `outputs[].address`);
+    /// empty when the explorer does not know it. A reply without an `outputs`
+    /// list is an error.
+    pub async fn tx_output_addresses(&self, hash: &str) -> Result<Vec<String>, AppError> {
+        let path = format!("/txs/{}", txid_hex(hash)?);
+        let resp = self.get_with_fallback(&path).await?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(Vec::new());
+        }
+        let body = read_explorer_json(resp).await?;
+        let Some(outputs) = body.get("outputs").and_then(|o| o.as_array()) else {
+            return Err(AppError::ExplorerFormat(format!(
+                "HNSFans returned an unrecognized tx payload for {hash}: {body}"
+            )));
+        };
+        Ok(outputs
+            .iter()
+            .filter_map(|o| o.get("address").and_then(|a| a.as_str()).map(str::to_owned))
+            .collect())
+    }
+
     /// The name-bearing outputs of a single tx. Each carries the covenant
     /// `action`, the resolved `name`, the owning `address`, and its output
     /// `index` (position in the full output list).
@@ -555,6 +660,19 @@ fn looks_like_empty_payload(body: &serde_json::Value) -> bool {
 
 /// `true` when `body` has `key` set to a JSON array (possibly empty) — the
 /// normal, recognized wrapper shape for a list endpoint.
+/// `hash` as a transaction id goes into a request path: 64 hex characters,
+/// nothing else (a counterparty names the HNS lock's transaction).
+fn txid_hex(hash: &str) -> Result<&str, AppError> {
+    let h = hash.trim();
+    if h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()) {
+        Ok(h)
+    } else {
+        Err(AppError::InvalidInput(format!(
+            "'{h}' is not a transaction id"
+        )))
+    }
+}
+
 fn has_array_field(body: &serde_json::Value, key: &str) -> bool {
     body.get(key).map(|v| v.is_array()).unwrap_or(false)
 }

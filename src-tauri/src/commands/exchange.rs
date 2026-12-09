@@ -78,6 +78,107 @@ fn trading_ctx(state: &State<'_, AppState>) -> Result<Ctx, AppError> {
     Ok(ctx)
 }
 
+/// [`trading_ctx`], and light mode ready for the exchange (spec 2026-12-08
+/// R2): every command that may trade asks this.
+async fn ready_trading_ctx(state: &State<'_, AppState>) -> Result<Ctx, AppError> {
+    let ctx = trading_ctx(state)?;
+    env::step_node(
+        &ctx.profile_kind,
+        &ctx.node,
+        &ctx.settings,
+        &ctx.profile_id,
+        ctx.network,
+        now(),
+    )
+    .await
+    .map_err(|r| AppError::InvalidInput(r.into()))?;
+    Ok(ctx)
+}
+
+/// [`ready_trading_ctx`] for a command that starts a trade (a take, an
+/// offer): in light mode the network's explorer must also answer (spec
+/// 2026-12-08 R2). A trade under way, a BTC withdrawal or a Seller's Commit
+/// does not wait for it.
+async fn ready_to_start_ctx(state: &State<'_, AppState>) -> Result<Ctx, AppError> {
+    let ctx = ready_trading_ctx(state).await?;
+    if let Some(r) = light_explorer_refusal(&ctx.node, &ctx.settings, ctx.network).await {
+        return Err(AppError::InvalidInput(r.into()));
+    }
+    Ok(ctx)
+}
+
+/// The explorer light mode asks for `ctx`'s network.
+fn light_explorer(ctx: &Ctx) -> Option<crate::providers::hnsfans::HnsFansClient> {
+    crate::exchange_io::light::explorer(&ctx.settings, ctx.network)
+}
+
+/// In light mode, why no trade can start for want of an explorer (spec
+/// 2026-12-08 R2); `None` for any other node, which asks it nothing.
+async fn light_explorer_refusal(
+    node: &crate::noncustodial::rpc::NodeRpcClient,
+    settings: &std::collections::HashMap<String, String>,
+    network: Network,
+) -> Option<&'static str> {
+    if !crate::noncustodial::node_rpc::NodeRpc::light_wallet(node) {
+        return None;
+    }
+    let explorer = crate::exchange_io::light::explorer(settings, network);
+    crate::exchange_io::light::explorer_refusal(
+        explorer
+            .as_ref()
+            .map(|e| e as &dyn crate::exchange_io::light::LockExplorer),
+    )
+    .await
+}
+
+/// Why light mode cannot serve the exchange now
+/// ([`crate::exchange_io::light::ready`]), or
+/// `None`; `None` for any other node, which is asked nothing.
+async fn light_readiness(
+    node: &crate::noncustodial::rpc::NodeRpcClient,
+    settings: &std::collections::HashMap<String, String>,
+    profile_id: &str,
+    network: Network,
+) -> LightReadiness {
+    let node_refusal =
+        crate::exchange_io::light::ready(node, settings, profile_id, network, now()).await;
+    // The explorer is asked only when its answer is shown: a node that is not
+    // ready refuses everything already.
+    let start = match node_refusal {
+        Some(_) => None,
+        None => light_explorer_refusal(node, settings, network).await,
+    };
+    LightReadiness {
+        node: node_refusal,
+        start,
+    }
+}
+
+/// Light mode's two refusals for the overview: the node's (everything
+/// waits) and the explorer's (only starting a trade waits).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct LightReadiness {
+    pub node: Option<&'static str>,
+    pub start: Option<&'static str>,
+}
+
+/// `o` with light mode's readiness: an exchange the node rule allows is
+/// refused, with light mode's sentence, while light mode is not ready; while
+/// it is, a missing or silent explorer refuses starting a trade only.
+pub(crate) fn with_light_readiness(
+    mut o: ExchangeOverview,
+    light: LightReadiness,
+) -> ExchangeOverview {
+    if let (true, Some(r)) = (o.available, light.node) {
+        o.available = false;
+        o.refusal = Some(r.to_owned());
+    }
+    if o.available {
+        o.start_refusal = light.start.map(str::to_owned);
+    }
+    o
+}
+
 fn account_of(conn: &rusqlite::Connection, ctx: &Ctx) -> Result<store::Account, AppError> {
     store::account(conn, &ctx.profile_id)?
         .ok_or_else(|| AppError::InvalidInput("enable the exchange first".into()))
@@ -108,6 +209,12 @@ pub struct ExchangeOverview {
     /// the form says what fits before anything is sent.
     pub trade_min_sats: u64,
     pub trade_max_sats: u64,
+    /// Light mode only (spec 2026-12-08 R2): why no trade may start now (a
+    /// take, an offer, a Buyer's Commit) although the exchange is available,
+    /// because the network's explorer is missing or silent; `None` otherwise.
+    /// What a trade under way needs (a Seller's Commit, a refresh, a BTC
+    /// withdrawal) does not wait for it.
+    pub start_refusal: Option<String>,
 }
 
 /// What the page needs to know about a profile before any key is involved:
@@ -176,6 +283,7 @@ pub(crate) fn overview_of(
         bitcoind_auth_set: cfg.bitcoind_auth.is_some(),
         trade_min_sats: env::policy(v.network).min_btc_sats,
         trade_max_sats: env::policy(v.network).max_btc_sats,
+        start_refusal: None,
     })
 }
 
@@ -230,8 +338,13 @@ pub(crate) fn check_trade_worth(
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[tauri::command]
 pub async fn exchange_overview(state: State<'_, AppState>) -> Result<ExchangeOverview, AppError> {
+    let view = {
+        let conn = lock(&state)?;
+        View::load(&conn)?
+    };
+    let light = light_readiness(&view.node, &view.settings, &view.profile_id, view.network).await;
     let conn = lock(&state)?;
-    overview_of(&conn, &View::load(&conn)?)
+    Ok(with_light_readiness(overview_of(&conn, &view)?, light))
 }
 
 /// Store the BTC account's and the swap branch's public keys (needs the
@@ -239,7 +352,7 @@ pub async fn exchange_overview(state: State<'_, AppState>) -> Result<ExchangeOve
 #[cfg_attr(coverage_nightly, coverage(off))]
 #[tauri::command]
 pub async fn exchange_enable(state: State<'_, AppState>) -> Result<ExchangeOverview, AppError> {
-    let ctx = trading_ctx(&state)?;
+    let ctx = ready_trading_ctx(&state).await?;
     let (btc_xpub, swap_xpub) = with_signer(&state, &ctx, |s| {
         let m = s.master()?;
         Ok((
@@ -262,6 +375,7 @@ pub async fn exchange_enable(state: State<'_, AppState>) -> Result<ExchangeOverv
         },
         now(),
     )?;
+    // `ready_trading_ctx` found light mode ready a moment ago.
     overview_from(&conn, &ctx)
 }
 
@@ -292,8 +406,9 @@ pub async fn exchange_update_settings(
     let old = env::config(&ctx.settings, ctx.network);
     let rows = settings_rows(&old, &new);
     if rows.is_empty() {
+        let light = light_readiness(&ctx.node, &ctx.settings, &ctx.profile_id, ctx.network).await;
         let conn = lock(&state)?;
-        return overview_from(&conn, &ctx);
+        return Ok(with_light_readiness(overview_from(&conn, &ctx)?, light));
     }
     crate::commands::secure_confirm::confirm_rows(
         &app,
@@ -323,8 +438,9 @@ pub async fn exchange_update_settings(
         }
     }
     let ctx = draft_ctx::load_ctx(&state)?;
+    let light = light_readiness(&ctx.node, &ctx.settings, &ctx.profile_id, ctx.network).await;
     let conn = lock(&state)?;
-    overview_from(&conn, &ctx)
+    Ok(with_light_readiness(overview_from(&conn, &ctx)?, light))
 }
 
 /// One row per changed setting; the bitcoind login only as set/changed/cleared.
@@ -571,7 +687,7 @@ pub async fn exchange_btc_withdraw(
     to_address: String,
     amount_sats: Option<u64>,
 ) -> Result<Sent, AppError> {
-    let ctx = trading_ctx(&state)?;
+    let ctx = ready_trading_ctx(&state).await?;
     // Unlocked before the secure window opens, not after it.
     with_signer(&state, &ctx, |_| Ok(()))?;
     let to = btc_htlc::parse_address(ctx.network, &to_address)?;
@@ -772,7 +888,7 @@ pub async fn exchange_create_offer(
     max_hns: String,
     total_hns: Option<String>,
 ) -> Result<OfferRow, AppError> {
-    let ctx = trading_ctx(&state)?;
+    let ctx = ready_to_start_ctx(&state).await?;
     // Unlocked before the secure window opens, not after it.
     if side == Side::Buy {
         with_signer(&state, &ctx, |_| Ok(()))?;
@@ -1076,7 +1192,7 @@ pub async fn exchange_take_offer(
     offer_id: String,
     hns_amount: String,
 ) -> Result<TradeRow, AppError> {
-    let ctx = trading_ctx(&state)?;
+    let ctx = ready_to_start_ctx(&state).await?;
     let amount = parse_hns(&hns_amount)?;
     let cfg = env::config(&ctx.settings, ctx.network);
     let relay = env::relay(&cfg, ctx.network)?
@@ -1257,7 +1373,7 @@ pub async fn exchange_commit(
     state: State<'_, AppState>,
     trade_id: String,
 ) -> Result<TradeRow, AppError> {
-    let ctx = trading_ctx(&state)?;
+    let ctx = ready_trading_ctx(&state).await?;
     let (t, acct) = {
         let conn = lock(&state)?;
         let t = store::trade(&conn, &ctx.profile_id, &trade_id)?
@@ -1273,6 +1389,19 @@ pub async fn exchange_commit(
         return Err(AppError::InvalidInput(
             "you already confirmed this trade".into(),
         ));
+    }
+    let explorer = light_explorer(&ctx);
+    if let Some(r) = crate::exchange_io::light::ready_to_commit(
+        &ctx.node,
+        explorer
+            .as_ref()
+            .map(|e| e as &dyn crate::exchange_io::light::LockExplorer),
+        t.role,
+        &terms,
+    )
+    .await
+    {
+        return Err(AppError::InvalidInput(r.into()));
     }
     let p = env::policy(ctx.network);
     let srcs = built_sources(&ctx)?;
@@ -1344,7 +1473,11 @@ async fn buyer_commit<R: tauri::Runtime>(
         app,
         review::BUYER_TITLE,
         review::BUYER_MESSAGE,
-        with_rate_note(review::buyer_rows(&shown, &terms, &lock_addr)?, picked),
+        review::with_light_mode_row(
+            with_rate_note(review::buyer_rows(&shown, &terms, &lock_addr)?, picked),
+            Role::Buyer,
+            crate::noncustodial::node_rpc::NodeRpc::light_wallet(&ctx.node),
+        ),
     )
     .await?;
     let c = with_signer(state, ctx, build)?;
@@ -1517,9 +1650,13 @@ async fn seller_commit<R: tauri::Runtime>(
         app,
         review::SELLER_TITLE,
         review::SELLER_MESSAGE,
-        with_rate_note(
-            review::seller_rows(&shown, &terms, funding_fee, &lock_addr)?,
-            picked,
+        review::with_light_mode_row(
+            with_rate_note(
+                review::seller_rows(&shown, &terms, funding_fee, &lock_addr)?,
+                picked,
+            ),
+            Role::Seller,
+            crate::noncustodial::node_rpc::NodeRpc::light_wallet(&ctx.node),
         ),
     )
     .await?;
@@ -1550,6 +1687,19 @@ async fn seller_commit<R: tauri::Runtime>(
             return Err(AppError::InvalidInput(
                 "nothing was sent: this trade was confirmed already, or changed while the window was open; look again".into(),
             ));
+        }
+    }
+    // Light mode: the lock address is in the light wallet before the lock
+    // leaves (spec 2026-12-08 R3; the terms were kept only once it was, and
+    // this makes sure the wallet was not made again since).
+    if crate::noncustodial::node_rpc::NodeRpc::light_wallet(&ctx.node) {
+        if let Err(e) = crate::exchange_io::light::ensure_watched(&ctx.node, &terms).await {
+            t.last_error = Some(format!(
+                "HNS: the lock was not sent yet: light mode could not watch its address ({e}); it is sent again on every sync"
+            ));
+            let conn = lock(state)?;
+            store::update_trade(&conn, &mut t, n)?;
+            return Ok(trade_row(&t));
         }
     }
     let hns_io = runner::HnsIo {

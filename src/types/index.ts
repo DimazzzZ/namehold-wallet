@@ -436,6 +436,12 @@ export interface Settings {
    */
   shakedex_experimental: string;
   /**
+   * "true" | "false" — the HNS ⇄ BTC exchange in light mode (experimental).
+   * Default "false". A protected setting, saved through the secure window;
+   * the backend refuses the exchange in light mode while it is off.
+   */
+  exchange_light_mode: "true" | "false";
+  /**
    * "true" | "false" — OS notifications when a new app version is available
    * (I2). Opt-in; default off. When enabled, the Rust background loop checks
    * for updates every ~4 hours and fires an OS notification if one is found,

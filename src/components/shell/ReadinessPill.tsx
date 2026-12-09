@@ -7,6 +7,7 @@ import {
   confirmResync,
   networkDisplayName,
   nodeActionLabel,
+  nodeBusyLabel,
   nodeNotAnsweringLabel,
   OUTSIDE_NODE_NOT_STOPPED,
 } from "../../lib/nodeNetwork";
@@ -30,7 +31,8 @@ import { Popover } from "../ui/Popover";
 import { Tooltip } from "../ui/Tooltip";
 
 /** `stuck`: an own node that runs but has not answered long after its start. */
-export type NodeView = "connected" | "outside" | "syncing" | "starting" | "stuck" | "offline";
+export type NodeView =
+  "connected" | "outside" | "syncing" | "starting" | "busy" | "stuck" | "offline";
 export type ReadinessKind = "none" | "watch" | "ledger" | "hot";
 export type ReadinessTone = "ok" | "warn" | "info" | "off";
 
@@ -63,9 +65,11 @@ export function readiness(input: {
       : "syncing"
     : node?.not_answering
       ? "stuck"
-      : (node?.starting ?? node?.process_alive)
-        ? "starting"
-        : "offline";
+      : node?.busy
+        ? "busy"
+        : (node?.starting ?? node?.process_alive)
+          ? "starting"
+          : "offline";
   const syncPct =
     node?.verification_progress != null ? Math.floor(node.verification_progress * 100) : null;
   // A Ledger signs on the device: no signer session, nothing to unlock.
@@ -150,6 +154,16 @@ export function readiness(input: {
         "node starting",
         "Can't send yet",
         `The ${node} is starting. Sending becomes available once it has synced.`,
+      );
+    }
+    if (nodeView === "busy") {
+      const node = profile?.network ? `${networkDisplayName(profile.network)} node` : "node";
+      return r(
+        "warn",
+        "Can't send",
+        "node busy",
+        "Can't send yet",
+        `The ${node} is running but does not answer right now. Sending becomes available once it answers and has synced.`,
       );
     }
     if (nodeView === "syncing") {
@@ -293,6 +307,8 @@ export function ReadinessPill() {
       }
       case "starting":
         return nodeActionLabel("Starting", nodeNetwork);
+      case "busy":
+        return nodeBusyLabel(nodeNetwork);
       case "stuck":
         return nodeNotAnsweringLabel(nodeNetwork);
       default:
@@ -451,7 +467,7 @@ export function ReadinessPill() {
                   >
                     {nodeActionLabel("Stop", nodeNetwork)}
                   </Button>
-                ) : r.nodeView === "starting" ? (
+                ) : r.nodeView === "starting" || r.nodeView === "busy" ? (
                   <Button
                     size="sm"
                     variant="ghost"

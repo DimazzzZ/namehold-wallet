@@ -408,6 +408,91 @@ describe("WalletView (non-custodial)", () => {
     });
   });
 
+  // The callout says what the node is doing: only a node that is not there
+  // is offered to be started. Seen 2026-12-08: "Start your node" with a Start
+  // button for the 48 minutes a light-mode node, running, reread the chain.
+  describe("needs-node-sync callout by what the node is doing", () => {
+    const withNode = (node: Record<string, unknown>) =>
+      invokeMock.mockImplementation((cmd: string) =>
+        cmd === "node_status"
+          ? Promise.resolve(node)
+          : routeInvoke({
+              unlocked: true,
+              canWrite: true,
+              spendableDoos: 0,
+              confirmedDoos: 1_400_000,
+            })(cmd),
+      );
+    const text = () => screen.findByTestId("needs-node-sync-text");
+
+    it("a light-mode node reading the chain: says so with its progress, no Start", async () => {
+      withNode({
+        connected: true,
+        synced: false,
+        node_mode: "spv",
+        verification_progress: 0.0979,
+        process_alive: true,
+        ownership: "own",
+      });
+      render(<WalletView />, { wrapper: wrapper() });
+      await waitFor(async () =>
+        expect(await text()).toHaveTextContent(
+          "Light mode: your SPV node is reading the chain (9.7%)",
+        ),
+      );
+      expect(await text()).toHaveTextContent("about half an hour");
+      expect(screen.queryByTestId("needs-node-sync-start")).toBeNull();
+      expect(screen.queryByTestId("needs-node-sync-sync")).toBeNull();
+    });
+
+    it("a full node still syncing: says so, no Start", async () => {
+      withNode({ connected: true, synced: false, node_mode: "full", verification_progress: 0.5 });
+      render(<WalletView />, { wrapper: wrapper() });
+      await waitFor(async () =>
+        expect(await text()).toHaveTextContent("Your node is still syncing (50%)"),
+      );
+      expect(await text()).not.toHaveTextContent("Light mode");
+      expect(screen.queryByTestId("needs-node-sync-start")).toBeNull();
+    });
+
+    it("a running node that does not answer (starting or busy): says so, no Start", async () => {
+      for (const node of [
+        { connected: false, starting: true, ownership: "own" },
+        { connected: false, starting: false, busy: true, ownership: "own" },
+      ]) {
+        withNode(node);
+        const view = render(<WalletView />, { wrapper: wrapper() });
+        await waitFor(async () =>
+          expect(await text()).toHaveTextContent("running but does not answer yet"),
+        );
+        expect(screen.queryByTestId("needs-node-sync-start")).toBeNull();
+        view.unmount();
+      }
+    });
+
+    it("a synced node whose coins are not read yet: offers Sync, which starts a sync", async () => {
+      withNode({ connected: true, synced: true, node_mode: "spv", verification_progress: 1 });
+      render(<WalletView />, { wrapper: wrapper() });
+      await waitFor(async () => expect(await text()).toHaveTextContent("Your node is synced"));
+      expect(screen.queryByTestId("needs-node-sync-start")).toBeNull();
+      fireEvent.click(screen.getByTestId("needs-node-sync-sync"));
+      await waitFor(() =>
+        expect(invokeMock.mock.calls.map((c) => c[0])).toContain("start_full_sync"),
+      );
+      expect(invokeMock.mock.calls.map((c) => c[0])).not.toContain("start_hsd");
+    });
+
+    it("no node at all: the Start node offer stays", async () => {
+      withNode({ connected: false, starting: false, process_alive: false, ownership: "none" });
+      render(<WalletView />, { wrapper: wrapper() });
+      await waitFor(async () =>
+        expect(await text()).toHaveTextContent("Start your node to load your spendable coins"),
+      );
+      expect(screen.getByTestId("needs-node-sync-start")).toBeInTheDocument();
+      expect(screen.queryByTestId("needs-node-sync-sync")).toBeNull();
+    });
+  });
+
   it("needs-node-sync callout shows Open Settings link when start_hsd fails", async () => {
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "start_hsd") return Promise.reject(new Error("binary not found"));

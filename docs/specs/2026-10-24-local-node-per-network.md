@@ -73,7 +73,7 @@ Every requirement names the code that will enforce it and the test that will pin
 
 ### 3.5 What the user sees
 
-**R11 — The node is shown starting.** Between the spawn and the first RPC answer of an own node, `node_status` reports `starting`, and the status strip and Settings read "Starting <network> node…" instead of "Offline" / "Stopped". The other states (syncing, network mismatch, unreachable) are unchanged.
+**R11 — The node is shown starting.** Between the spawn and the first RPC answer of an own node, `node_status` reports `starting`, and the status strip and Settings read "Starting <network> node…" instead of "Offline" / "Stopped". The other states (syncing, network mismatch, unreachable) are unchanged. An own node that answered before and does not right now is `busy`, not `starting` ([Light mode](./2026-12-07-light-mode.md) R10).
 *Enforced:* `commands/node.rs::node_status` (`starting`, `ownership`), `src/components/ui/StatusStrip.tsx`, `src/components/Settings.tsx`.
 *Pinned:* `node_status_tests::an_own_node_not_answering_yet_is_starting`, `node-status.test.tsx`, `settings-network-nodes.test.tsx`.
 
