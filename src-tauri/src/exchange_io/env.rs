@@ -72,14 +72,17 @@ pub const NEEDS_LIGHT_WALLET_BEHIND: &str =
     "Light mode is still reading the chain: the exchange opens once the node and this wallet have caught up.";
 pub const NEEDS_LIGHT_NODE_SYNCED: &str =
     "The exchange waits until the light-mode node answers and is synced.";
-/// Why a maker in light mode declines a take that would make it the Buyer
-/// (R5, until the explorer agreement is built).
-pub const LIGHT_MAKER_CANNOT_BUY: &str =
-    "the maker is in light mode, where this version cannot buy HNS";
-/// R5 until the explorer agreement (R7) is built: a Buyer in light mode would
-/// reveal on its SPV node's word alone (ADR-0007), so it does not commit.
-pub const NEEDS_LIGHT_BUYER_EXPLORER: &str =
-    "In light mode this version can sell HNS but not buy it: buying needs the explorer to confirm the seller's lock, which is not built yet.";
+/// R2, R5, R7: the explorer stands beside the light-mode node (ADR-0007).
+pub const NEEDS_LIGHT_NO_EXPLORER: &str =
+    "The exchange in light mode needs an explorer to confirm the seller's lock, and this network has none.";
+pub const NEEDS_LIGHT_EXPLORER_SILENT: &str =
+    "The exchange in light mode waits until the explorer answers: it confirms the seller's lock before a reveal.";
+pub const NEEDS_LIGHT_LOCK_NOT_WATCHED: &str =
+    "Light mode could not add this trade's lock to the wallet's watch list yet: try again in a moment.";
+/// The line a light-mode Buyer's step shows while the explorer does not
+/// name the node's block for the Seller's lock (R7).
+pub const EXPLORER_NOT_CONFIRMING: &str =
+    "HNS: the explorer does not confirm the seller's lock yet; it is asked again on every sync";
 
 /// Why the exchange is refused for this profile and node, or `None`.
 /// `source` is the effective one (`rpc::send_source`): a "local" source
@@ -500,7 +503,16 @@ pub async fn sync_step(db_path: &str, profile_id: &str) {
             .map(|r| r as &dyn crate::exchange_io::meeting::Watchtower),
         now,
     };
-    let report = crate::exchange_io::job::tick(&ctx).await;
+    // Light mode's explorer (spec 2026-12-08 R7, R8); a full node's step
+    // asks it nothing.
+    let explorer = crate::exchange_io::light::explorer(&settings, network);
+    let report = crate::exchange_io::job::tick_with(
+        &ctx,
+        explorer
+            .as_ref()
+            .map(|e| e as &dyn crate::exchange_io::light::LockExplorer),
+    )
+    .await;
     for e in &report.errors {
         eprintln!("exchange: {profile_id}: {e}");
     }

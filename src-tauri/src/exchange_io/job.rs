@@ -124,20 +124,28 @@ pub struct TickReport {
 /// One tick for one profile. Best effort: an error on one offer, message or
 /// trade is reported and the rest go on.
 pub async fn tick(ctx: &Ctx<'_>) -> TickReport {
+    tick_with(ctx, None).await
+}
+
+/// [`tick`] with the explorer light mode asks (spec 2026-12-08 R7, R8).
+pub async fn tick_with(
+    ctx: &Ctx<'_>,
+    explorer: Option<&dyn crate::exchange_io::light::LockExplorer>,
+) -> TickReport {
     let mut report = TickReport::default();
     let Ok(Some(account)) = store::account(ctx.conn, ctx.profile_id) else {
         return report; // the exchange is not enabled for this profile
     };
     // The chains first: a claim or a refund never waits on the meeting
     // point, which may be a public relay that holds the connection.
-    step(ctx, &mut report).await;
+    step(ctx, explorer, &mut report).await;
     if let Some(relay) = ctx.relay {
         let until =
             tokio::time::Instant::now() + std::time::Duration::from_secs(MEETING_BUDGET_SECS);
         match read_inboxes(ctx, relay, &account, until).await {
             // What arrived (terms, a lock's announcement) moves its trade
             // in this tick, not the next.
-            Ok(handed) if handed > 0 => step(ctx, &mut report).await,
+            Ok(handed) if handed > 0 => step(ctx, explorer, &mut report).await,
             Ok(_) => {}
             Err(e) => report.errors.push(e.to_string()),
         }
@@ -156,8 +164,12 @@ pub async fn tick(ctx: &Ctx<'_>) -> TickReport {
     report
 }
 
-async fn step(ctx: &Ctx<'_>, report: &mut TickReport) {
-    match step_trades(ctx).await {
+async fn step(
+    ctx: &Ctx<'_>,
+    explorer: Option<&dyn crate::exchange_io::light::LockExplorer>,
+    report: &mut TickReport,
+) {
+    match step_trades(ctx, explorer).await {
         Ok(ev) => report.events.extend(ev),
         Err(e) => report.errors.push(e.to_string()),
     }
@@ -418,14 +430,6 @@ async fn on_take(
         Side::Sell => Role::Seller,
         Side::Buy => Role::Buyer,
     };
-    // Light mode cannot finish a Buyer's side yet (spec 2026-12-08 R5).
-    if let Some(n) = ctx.node.filter(|n| n.light_wallet()) {
-        if crate::exchange_io::light::ready_to_commit(n, role).is_some() {
-            let reason = crate::exchange_io::env::LIGHT_MAKER_CANNOT_BUY;
-            relay.send(&decline(reason)?, &o.relay_key).await?;
-            return Ok(());
-        }
-    }
     let parse_pk = |s: &str| -> Result<[u8; 33], AppError> {
         let mut b = [0u8; 33];
         hex::decode_to_slice(s, &mut b)
@@ -713,6 +717,13 @@ fn on_btc_locked(ctx: &Ctx<'_>, m: &Message, a: &LockAnnouncement) -> Result<(),
 /// lock by its address on its own node.
 fn on_hns_locked(ctx: &Ctx<'_>, m: &Message, a: &LockAnnouncement) -> Result<(), AppError> {
     let mut t = counterparty_trade(ctx, m, &a.terms_id)?;
+    // The counterparty's word goes into requests (the explorer's path, R8):
+    // a transaction id and nothing else.
+    if a.txid.len() != 64 || !a.txid.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(AppError::InvalidInput(
+            "an HNS lock announced with a malformed transaction id".into(),
+        ));
+    }
     if t.role == Role::Buyer && t.hns_lock.is_none() {
         t.hns_lock = Some((a.txid.clone(), a.vout));
         // Preferred, never trusted: the Buyer's observer takes this coin
@@ -766,7 +777,10 @@ pub fn settled_status(before: Option<&Status>, now: Status, read_failed: bool) -
     }
 }
 
-async fn step_trades(ctx: &Ctx<'_>) -> Result<Vec<Event>, AppError> {
+async fn step_trades(
+    ctx: &Ctx<'_>,
+    explorer: Option<&dyn crate::exchange_io::light::LockExplorer>,
+) -> Result<Vec<Event>, AppError> {
     let mut events = Vec::new();
     // The send gates read the remote-node opt-in from the settings.
     let settings = crate::db::queries::get_settings(ctx.conn)?;
@@ -780,6 +794,7 @@ async fn step_trades(ctx: &Ctx<'_>) -> Result<Vec<Event>, AppError> {
             ctx.profile_id,
             ctx.network,
             n,
+            explorer,
             ctx.now,
         )
         .await
@@ -818,8 +833,15 @@ async fn step_trades(ctx: &Ctx<'_>) -> Result<Vec<Event>, AppError> {
             continue;
         };
         let stored = t.clone();
-        let rep =
-            runner::run_step(hns_io.as_ref(), ctx.sources, &mut h, ctx.now, &ctx.policy).await;
+        let rep = runner::run_step_with(
+            hns_io.as_ref(),
+            explorer,
+            ctx.sources,
+            &mut h,
+            ctx.now,
+            &ctx.policy,
+        )
+        .await;
         let mut step = rep.step;
         let before = t.status.clone();
         step.status = settled_status(before.as_ref(), step.status, rep.read_failed);

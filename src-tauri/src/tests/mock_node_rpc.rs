@@ -86,6 +86,9 @@ pub struct MockNodeRpc {
     /// When set, answers `sendrawtransaction` per raw hex instead of
     /// `send_raw_transaction`.
     send_raw_transaction_by_hex: Option<ResponseFn1<String, String>>,
+    /// When set, answers `getrawtransaction` per txid instead of
+    /// `raw_transaction`.
+    raw_transaction_by_txid: Option<ResponseFn1<String, serde_json::Value>>,
     estimate_smart_fee: ResponseFn<u64>,
     /// Ordered log of every trait-method call this mock has seen, with the
     /// caller's arguments captured. Interior mutability so the log can be
@@ -198,6 +201,7 @@ impl MockNodeRpc {
             stop: Box::new(|| Ok(())),
             send_raw_transaction: err("not configured"),
             send_raw_transaction_by_hex: None,
+            raw_transaction_by_txid: None,
             estimate_smart_fee: err("not configured"),
             calls: Mutex::new(Vec::new()),
             light: None,
@@ -411,6 +415,15 @@ impl MockNodeRpc {
 
     pub fn with_txs_by_address_err(mut self, msg: &'static str) -> Self {
         self.txs_by_address = Box::new(move |_| Err(AppError::Rpc(msg.to_string())));
+        self
+    }
+
+    /// `getrawtransaction` answered per txid by `f`.
+    pub fn with_raw_transaction_by_txid(
+        mut self,
+        f: impl Fn(String) -> Result<serde_json::Value, AppError> + Send + Sync + 'static,
+    ) -> Self {
+        self.raw_transaction_by_txid = Some(Box::new(f));
         self
     }
 
@@ -650,6 +663,9 @@ impl NodeRpc for MockNodeRpc {
 
     async fn get_raw_transaction(&self, txid: &str) -> Result<serde_json::Value, AppError> {
         self.record(RpcCall::RawTransaction(txid.to_string()));
+        if let Some(f) = &self.raw_transaction_by_txid {
+            return f(txid.to_string());
+        }
         (self.raw_transaction)()
     }
 
