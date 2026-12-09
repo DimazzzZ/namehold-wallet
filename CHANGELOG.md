@@ -29,6 +29,7 @@
 - **Only one Namehold runs at a time.** After a restart macOS could open Namehold twice: once to reopen its windows and once more for **Launch at login**. Both copies used the same database and ran every background job twice. Opening Namehold while it is already running now brings the open window to the front instead.
 
 ### CI / tooling
+- **The regtest stand's nodes start whatever holds hsd's DNS ports.** `scripts/regtest.sh` started every node with fixed DNS ports the tests never use; when another program held one (macOS's `syslogd` held UDP 55349, the light pair's), the node exited on startup and the script only said it did not answer. The nodes now run with `--no-dns`, and a node that does not come up has the last lines of its log printed.
 - **serde 1.0.230.** serde, serde_core and serde_derive 1.0.229 were yanked from crates.io, and the dependency audit (`cargo audit --deny warnings`) failed on `main` and every pull request.
 - The release smoke test reads the Windows window. It used to pass when the app stayed running and created its database, which every one of those Windows builds did with an empty window; it now also reads the window the way a screen reader does and fails when the page in it holds nothing (`scripts/check-webview-window.ps1`, which can be run by hand against any running copy). Run against v0.9.0 it fails, as it should.
 - **Rust tests run on two runners**, each with half the tests (`nextest --partition hash:N/2`); the required check "Rust tests" is a job that passes only when both halves did.

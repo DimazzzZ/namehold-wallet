@@ -80,6 +80,17 @@ LIGHT_SPV_URL="http://$RPC_HOST:$LIGHT_SPV_PORT"
 log()  { printf '[regtest] %s\n' "$*" >&2; }
 die()  { printf '[regtest] error: %s\n' "$*" >&2; exit 1; }
 
+# The last lines of the debug log of the node whose data dir is $1, for an
+# error about a node that did not come up. hsd --daemon prints nothing when
+# the node exits on startup, and some of those errors never reach the log.
+node_log_tail() {
+  local f="$1/$NETWORK/debug.log"
+  [ -f "$f" ] || return 0
+  printf '[regtest] last lines of %s:\n' "$f" >&2
+  grep -v '^\[D' "$f" | tail -8 >&2 || true
+  log "an error hsd hits while it starts (a port in use, for one) goes to stderr, which --daemon drops: run the same hsd command without --daemon to see it"
+}
+
 # True if pid $1 is a live hsd process. hsd renames its process to "hsd";
 # a pid file left behind by a node that exited may name any process since.
 is_hsd_pid() {
@@ -135,7 +146,10 @@ cmd_start() {
   # --index-address --index-tx are REQUIRED and must be set from a fresh chain;
   # hsd cannot add an index to an existing chain (run reset if the dir was ever
   # created without them).
-  hsd --network="$NETWORK" \
+  # --no-dns: the stand needs no DNS server, and hsd's fixed DNS ports clash
+  # with whatever else on this machine holds them (syslogd once held one of
+  # the light pair's), which ends the node on startup.
+  hsd --network="$NETWORK" --no-dns \
       --index-address --index-tx \
       --http-host="$RPC_HOST" --api-key="$API_KEY" \
       --prefix="$REGTEST_DIR" \
@@ -147,7 +161,7 @@ cmd_start() {
   local tries=0
   until rpc_alive; do
     tries=$((tries + 1))
-    [ "$tries" -ge 30 ] && die "node did not answer RPC within ~15s"
+    if [ "$tries" -ge 30 ]; then node_log_tail "$REGTEST_DIR"; die "node did not answer RPC within ~15s"; fi
     sleep 0.5
   done
   log "node up on $RPC_URL (api-key=$API_KEY)"
@@ -197,7 +211,7 @@ cmd_start_noaddrindex() {
   # GET /tx/address with an empty list, never an error.
   hsd --network="$NETWORK" --no-wallet --listen=false \
       --http-host="$RPC_HOST" --http-port="$NOADDR_PORT" --port=34038 \
-      --ns-port=35449 --rs-port=35450 --api-key="$API_KEY" \
+      --no-dns --api-key="$API_KEY" \
       --prefix="$NOADDR_DIR" \
       --daemon
   pgrep -f "hsd .*--prefix=$NOADDR_DIR" | head -1 > "$NOADDR_PID_FILE" 2>/dev/null || true
@@ -205,7 +219,7 @@ cmd_start_noaddrindex() {
   local tries=0
   until noaddr_alive; do
     tries=$((tries + 1))
-    [ "$tries" -ge 30 ] && die "index-less node did not answer RPC within ~15s"
+    if [ "$tries" -ge 30 ]; then node_log_tail "$NOADDR_DIR"; die "index-less node did not answer RPC within ~15s"; fi
     sleep 0.5
   done
   log "index-less node up on $NOADDR_URL (api-key=$API_KEY)"
@@ -252,7 +266,7 @@ cmd_start_cpfp() {
       --index-address --index-tx \
       --max-weight="$CPFP_MAX_WEIGHT" \
       --http-host="$RPC_HOST" --http-port="$CPFP_PORT" --port=44038 \
-      --ns-port=45449 --rs-port=45450 --api-key="$API_KEY" \
+      --no-dns --api-key="$API_KEY" \
       --prefix="$CPFP_DIR" \
       --daemon > "$CPFP_PID_FILE"
   # `--daemon` prints the node's pid; hsd renames its process to "hsd", so
@@ -262,7 +276,7 @@ cmd_start_cpfp() {
   local tries=0
   until cpfp_alive; do
     tries=$((tries + 1))
-    [ "$tries" -ge 30 ] && die "Speed up node did not answer RPC within ~15s"
+    if [ "$tries" -ge 30 ]; then node_log_tail "$CPFP_DIR"; die "Speed up node did not answer RPC within ~15s"; fi
     sleep 0.5
   done
   log "Speed up node up on $CPFP_URL (api-key=$API_KEY)"
@@ -315,7 +329,7 @@ cmd_start_light() {
         --index-address --index-tx \
         --http-host="$RPC_HOST" --http-port="$LIGHT_FULL_PORT" \
         --listen --host="$RPC_HOST" --port="$LIGHT_FULL_P2P" --brontide-port=54048 \
-        --ns-port=55349 --rs-port=55350 --api-key="$API_KEY" \
+        --no-dns --api-key="$API_KEY" \
         --prefix="$LIGHT_FULL_DIR" --daemon
   fi
   if ! light_spv_cli getblockchaininfo >/dev/null 2>&1; then
@@ -324,13 +338,17 @@ cmd_start_light() {
         --only="$RPC_HOST:$LIGHT_FULL_P2P" \
         --http-host="$RPC_HOST" --http-port="$LIGHT_SPV_PORT" --port=64038 \
         --wallet-http-host="$RPC_HOST" --wallet-http-port=64039 \
-        --ns-port=65349 --rs-port=65350 --api-key="$API_KEY" \
+        --no-dns --api-key="$API_KEY" \
         --prefix="$LIGHT_SPV_DIR" --daemon
   fi
   local tries=0
   until light_full_cli getblockchaininfo >/dev/null 2>&1 && light_spv_cli getblockchaininfo >/dev/null 2>&1; do
     tries=$((tries + 1))
-    [ "$tries" -ge 40 ] && die "light mode's nodes did not answer RPC within ~20s"
+    if [ "$tries" -ge 40 ]; then
+      node_log_tail "$LIGHT_FULL_DIR"
+      node_log_tail "$LIGHT_SPV_DIR"
+      die "light mode's nodes did not answer RPC within ~20s"
+    fi
     sleep 0.5
   done
   log "light mode's full node: $LIGHT_FULL_URL, SPV node: $LIGHT_SPV_URL (api-key=$API_KEY)"
