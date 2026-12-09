@@ -33,6 +33,7 @@ const profile = {
 type NodeOver = Partial<{
   network: string | null;
   binary_found: boolean;
+  own_node_supported: boolean;
   process_alive: boolean;
   ownership: "own" | "outside" | "none";
   starting: boolean;
@@ -301,6 +302,32 @@ describe("Node status (truthful, RPC-based)", () => {
     invokeMock.mockImplementation(route(nodeStatus({ binary_found: false })));
     render(<Settings />, { wrapper: settingsWrapper("node") });
     expect(await screen.findByRole("button", { name: /Start mainnet node/i })).toBeDisabled();
+  });
+
+  it("where Namehold cannot start a node it says so, asks for no install, and Start is off", async () => {
+    // A path is set, which alone would turn Start on.
+    loadSettings({ hsd_path: "C:\\tools\\hsd.cmd" });
+    invokeMock.mockImplementation(
+      route(nodeStatus({ binary_found: false, own_node_supported: false })),
+    );
+    render(<Settings />, { wrapper: settingsWrapper("node") });
+    expect(await screen.findByTestId("node-own-unsupported")).toHaveTextContent(
+      "Namehold cannot start a node on this system yet",
+    );
+    expect(screen.getByTestId("node-own-unsupported")).toHaveTextContent(
+      "API key under Connections",
+    );
+    expect(screen.queryByText(/npm i -g hsd/)).toBeNull();
+    expect(screen.getByRole("button", { name: /Start mainnet node/i })).toBeDisabled();
+  });
+
+  it("a system that can start a node shows no such notice", async () => {
+    invokeMock.mockImplementation(
+      route(nodeStatus({ binary_found: false, own_node_supported: true })),
+    );
+    render(<Settings />, { wrapper: settingsWrapper("node") });
+    expect(await screen.findByText(/hsd binary not found/)).toBeInTheDocument();
+    expect(screen.queryByTestId("node-own-unsupported")).toBeNull();
   });
 
   it("surfaces the hsd start error (not a silent Starting…) when the RPC is down", async () => {

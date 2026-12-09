@@ -407,6 +407,9 @@ pub async fn node_status(state: State<'_, AppState>) -> Result<serde_json::Value
         // The program that runs, or the refused configured path.
         "binary": binary.as_deref().ok().or(configured.as_deref()).unwrap_or_default(),
         "binary_found": version.is_some(),
+        // Whether this system is one Namehold can run a node on at all: the
+        // first-run screen turns the node choices off where it is not.
+        "own_node_supported": crate::commands::local_node::own_node_supported(),
         "version": version,
         "data_dir": data_dir,
         // No active wallet, no network: the UI then names none (R8).

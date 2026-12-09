@@ -377,3 +377,103 @@ fn secret_fields_of_a_prompt_are_wiped_on_drop() {
     wiped_on_drop(&answer.value);
     wiped_on_drop(&secure_prompt::SecurePromptRequest::default().payload);
 }
+
+// --- window_size: the secure window is as tall as what it shows ---
+
+fn confirm_with(message: &str, details: serde_json::Value) -> secure_prompt::SecurePromptRequest {
+    secure_prompt::SecurePromptRequest {
+        mode: "confirm".into(),
+        title: "Change connection settings".into(),
+        message: message.into(),
+        details: Some(details),
+        ..Default::default()
+    }
+}
+
+fn rows_of(n: usize, value: &str) -> serde_json::Value {
+    let rows: Vec<_> = (0..n)
+        .map(|i| serde_json::json!({ "label": format!("Row {i}"), "value": value }))
+        .collect();
+    serde_json::json!({ "rows": rows })
+}
+
+/// The settings confirmation of one changed setting, as the app sends it.
+const SETTINGS_MESSAGE: &str = "Confirm only if you made these changes yourself in Settings. These settings decide which program Namehold runs as hsd, which node and explorer it trusts, where your node API key is sent, and how long an unlocked wallet stays unlocked.";
+
+#[test]
+fn a_confirmation_of_one_row_is_a_small_window() {
+    let one = confirm_with(
+        SETTINGS_MESSAGE,
+        serde_json::json!({
+            "rows": [{ "label": "Chain source", "value": "local node \u{2192} explorer (read-only)" }],
+            "confirmLabel": "Save settings",
+        }),
+    );
+    let (width, height) = secure_prompt::window_size(&one);
+    assert_eq!(width, 560.0);
+    // Title, four lines of message at the most, one row, the buttons.
+    assert!((230.0..=270.0).contains(&height), "{height}");
+}
+
+#[test]
+fn every_row_adds_its_height_until_the_window_is_as_tall_as_it_gets() {
+    let height = |n| secure_prompt::window_size(&confirm_with("Review.", rows_of(n, "1 HNS"))).1;
+    // A row of one line is 34.5 px; the window's height is a whole number.
+    assert!((34.0..=35.0).contains(&(height(2) - height(1))));
+    assert_eq!(height(7) - height(1), 207.0);
+    // A batch of forty names does not fit: the window stops at its old
+    // height and the rows scroll.
+    assert_eq!(height(40), 620.0);
+    // No rows at all still leaves the title, the message and the buttons.
+    assert_eq!(height(0), 200.0);
+}
+
+#[test]
+fn a_value_or_a_message_that_wraps_makes_the_window_taller() {
+    let short = secure_prompt::window_size(&confirm_with("Review.", rows_of(1, "hs1q"))).1;
+    let long_value =
+        secure_prompt::window_size(&confirm_with("Review.", rows_of(1, &"a".repeat(201)))).1;
+    // 201 characters at 50 a line are five lines: four more than one.
+    assert_eq!(long_value - short, 70.0);
+    let two_lines =
+        secure_prompt::window_size(&confirm_with("Review.\nTwice.", rows_of(1, "hs1q"))).1;
+    assert!(two_lines > short);
+    let long_message =
+        secure_prompt::window_size(&confirm_with(&"word ".repeat(60), rows_of(1, "hs1q"))).1;
+    // 300 characters at 78 a line are four lines: three more than one.
+    assert_eq!(long_message - short, (3.0 * 18.5_f64).ceil());
+}
+
+#[test]
+fn a_word_to_type_adds_the_room_for_its_field() {
+    let plain = confirm_with("Review.", rows_of(3, "1 HNS"));
+    let mut typed = confirm_with("Review.", rows_of(3, "1 HNS"));
+    typed.details.as_mut().unwrap()["confirmText"] = "alice".into();
+    let grown = secure_prompt::window_size(&typed).1 - secure_prompt::window_size(&plain).1;
+    assert_eq!(grown, 56.0);
+    // An empty word is no field.
+    typed.details.as_mut().unwrap()["confirmText"] = "".into();
+    assert_eq!(
+        secure_prompt::window_size(&typed),
+        secure_prompt::window_size(&plain)
+    );
+}
+
+#[test]
+fn a_passphrase_window_fits_its_fields_and_a_phrase_window_keeps_its_size() {
+    let of = |mode: &str| {
+        secure_prompt::window_size(&secure_prompt::SecurePromptRequest {
+            mode: mode.into(),
+            title: "Unlock wallet".into(),
+            message: "Enter your passphrase.".into(),
+            ..Default::default()
+        })
+    };
+    let (width, unlock) = of("passphrase");
+    assert_eq!(width, 480.0);
+    assert!((240.0..=260.0).contains(&unlock), "{unlock}");
+    // A second field to repeat the new passphrase in.
+    assert_eq!(of("passphrase_new").1 - unlock, 56.0);
+    assert_eq!(of("reveal"), (480.0, 440.0));
+    assert_eq!(of("import"), (480.0, 440.0));
+}

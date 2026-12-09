@@ -110,6 +110,13 @@ describe("secure render — confirm mode with typed confirmation", () => {
     expect(STYLE).toMatch(/\.details \.dvalue \{[^}]*white-space: pre-wrap/);
   });
 
+  it("the box of rows is as tall as its rows, not stretched over the window", () => {
+    // The window is sized to what it shows (window_size in secure_prompt.rs);
+    // a box that grew into any room left would bring the empty frame back.
+    expect(STYLE).toMatch(/\.details \{[^}]*flex: 0 1 auto/);
+    expect(STYLE).toMatch(/\.details \{[^}]*overflow-y: auto/);
+  });
+
   it("asks for nothing to be typed when no confirmText is set", () => {
     const root = mount();
     render(root, confirmReq, () => {});
@@ -174,6 +181,30 @@ describe("secure render — confirm mode", () => {
     expect(root.querySelector("script")).toBeNull();
     const dvalue = root.querySelector(".details .dvalue");
     expect(dvalue?.textContent).toBe(malicious);
+  });
+});
+
+describe("secure render — confirm mode in a window sized to its rows", () => {
+  // The window has room for the rows, not for the rows and the hint: while
+  // the hint shows, the box of rows is squeezed and its rows overflow.
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(40);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
+      const hint = this.parentElement?.querySelector<HTMLElement>(".hint");
+      return hint && !hint.hidden ? 12 : 40;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("measures the rows without the hint, so rows that fit ask for no scrolling", () => {
+    const root = mount();
+    const submit = vi.fn<(r: PromptResult) => void>();
+    render(root, confirmReq, submit);
+    const ok = buttonByText(root, "Confirm & Sign");
+    expect((root.querySelector(".hint") as HTMLElement).hidden).toBe(true);
+    expect(ok.disabled).toBe(false);
+    ok.click();
+    expect(submit).toHaveBeenCalledWith({ value: null, confirmed: true });
   });
 });
 
