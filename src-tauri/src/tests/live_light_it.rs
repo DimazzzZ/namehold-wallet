@@ -39,7 +39,7 @@ use crate::noncustodial::tx::Outpoint;
 use crate::noncustodial::tx_evidence::Taken;
 use crate::tests::live_exchange_it::{addr, fund, key, lock_tx, mine, pubkey, send, terms_for};
 use crate::tests::live_node_it::{
-    account_xpub_at, draft_status, file_backed_app, leaf00_at, unique_acct, unlock, PROFILE,
+    account_xpub_at, draft_status, file_backed_app_as, leaf00_at, unique_acct, unlock_as,
 };
 use crate::AppState;
 
@@ -77,9 +77,9 @@ async fn spv_caught_up(full: &NodeRpcClient, spv: &NodeRpcClient) -> bool {
     }
 }
 
-async fn sync(db_path: &std::path::Path) -> SyncStatus {
+async fn sync(db_path: &std::path::Path, profile: &str) -> SyncStatus {
     let status = std::sync::Arc::new(tokio::sync::Mutex::new(SyncStatus::default()));
-    run_sync_steps(&status, db_path.to_str().unwrap(), PROFILE, SyncCaller::App).await;
+    run_sync_steps(&status, db_path.to_str().unwrap(), profile, SyncCaller::App).await;
     let s = status.lock().await.clone();
     s
 }
@@ -94,7 +94,10 @@ async fn live_light_mode_syncs_sends_and_confirms_through_the_spv_node() {
     let spv = NodeRpcClient::new(&spv_url, &key, ChainSource::SpvNode);
     let acct = unique_acct();
     let (addr, _, _) = leaf00_at(acct);
-    let (db_path, app) = file_backed_app(&spv_url, &key, acct);
+    // A profile of this run's own: the SPV node keeps the light wallet it
+    // makes for a profile, and one an earlier run made follows another key.
+    let profile = crate::commands::secure_prompt::random_id();
+    let (db_path, app) = file_backed_app_as(&spv_url, &key, acct, &profile);
     {
         let state = app.state::<AppState>();
         let conn = state.db.lock().unwrap();
@@ -108,7 +111,7 @@ async fn live_light_mode_syncs_sends_and_confirms_through_the_spv_node() {
     .await;
 
     // First sync: the watch-only wallet is made and the node rescans.
-    let first = sync(&db_path).await;
+    let first = sync(&db_path, &profile).await;
     // The rescan resets the SPV chain, so the node is behind for the rest of
     // this run and regtest has no explorer to stand in: only those errors.
     assert!(
@@ -116,7 +119,7 @@ async fn live_light_mode_syncs_sends_and_confirms_through_the_spv_node() {
         "first sync: {:?}",
         first.errors
     );
-    let wallet = SpvWallet::new(&wallet_url_for_node(&spv_url).unwrap(), &key, PROFILE);
+    let wallet = SpvWallet::new(&wallet_url_for_node(&spv_url).unwrap(), &key, &profile);
     assert!(
         wallet.exists().await.unwrap(),
         "the first sync makes the wallet"
@@ -138,9 +141,9 @@ async fn live_light_mode_syncs_sends_and_confirms_through_the_spv_node() {
     .await;
 
     // Second sync: the coins come from the wallet, and the app may send.
-    let second = sync(&db_path).await;
+    let second = sync(&db_path, &profile).await;
     assert!(second.errors.is_empty(), "second sync: {:?}", second.errors);
-    unlock(&app);
+    unlock_as(&app, &profile);
     let cap = get_write_capability(app.state()).await.expect("cap");
     assert!(cap.can_write, "light mode sends: {:?}", cap.reason);
 

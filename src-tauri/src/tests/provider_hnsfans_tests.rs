@@ -996,13 +996,18 @@ async fn tx_block_names_the_block_and_height_of_a_mined_transaction() {
 #[tokio::test]
 async fn tx_block_is_none_for_an_unknown_or_unmined_transaction() {
     let mut server = Server::new_async().await;
-    // As api.hnsfans.com answers a hash it does not know.
+    // As api.hnsfans.com answers a hash it does not know, and (seen on
+    // 2026-12-09 for six transactions its `/mempool` listed) one that is
+    // still in its mempool.
     server
         .mock("GET", format!("/txs/{}", "aa".repeat(32)).as_str())
         .with_status(404)
         .with_body(r#"{"error":"Not found"}"#)
         .create_async()
         .await;
+    // hsd's own shape for a transaction in no block. api.hnsfans.com was not
+    // seen to give it (it answers 404 for its mempool), so this one is not
+    // recorded.
     server
         .mock("GET", format!("/txs/{}", "bb".repeat(32)).as_str())
         .with_body(format!(
