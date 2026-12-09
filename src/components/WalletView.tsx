@@ -23,7 +23,7 @@ import {
   useCancelFullSync,
   useNodeCoinsNotSyncedReason,
 } from "../queries/sync";
-import { useStartHsd } from "../queries/node";
+import { useNodeStatus, useStartHsd } from "../queries/node";
 import { useSyncTriggerStore } from "../stores/syncTrigger";
 import { displayName } from "../lib/idn";
 import { useOpenName } from "../hooks/useOpenName";
@@ -76,6 +76,7 @@ export function WalletView() {
 
   const startSync = useStartFullSync();
   const startHsd = useStartHsd();
+  const { data: node } = useNodeStatus();
   const cancelSync = useCancelFullSync();
   const syncStatus = useSyncStatus();
   const manualSync = useSyncTriggerStore((s) => s.manualSync);
@@ -153,6 +154,19 @@ export function WalletView() {
   const immatureInBlocks = balances?.immatureInBlocks ?? null;
   const explorerBalance = readBalance?.confirmed ?? 0;
   const needsNodeSync = explorerBalance > 0 && spendable === 0;
+  // What stands between the wallet and its spendable coins, by what the node
+  // is doing: only a node that is not there is one to start.
+  const coinsWait: "offline" | "not-answering" | "syncing" | "synced" = node?.connected
+    ? node.synced
+      ? "synced"
+      : "syncing"
+    : node?.starting || node?.busy || node?.process_alive
+      ? "not-answering"
+      : "offline";
+  const coinsWaitPct =
+    node?.verification_progress != null
+      ? `${Math.floor(node.verification_progress * 1000) / 10}%`
+      : null;
   const sendBlockedReason =
     writeCap?.reason ??
     (needsNodeSync
@@ -590,20 +604,41 @@ export function WalletView() {
             className="mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 space-y-2"
             data-testid="needs-node-sync"
           >
-            <div>
-              Your balance is read from the explorer, but spending requires a synced node. Start
-              your node to load your spendable coins.
+            <div data-testid="needs-node-sync-text">
+              {coinsWait === "offline" &&
+                "Your balance is read from the explorer, but spending requires a synced node. Start your node to load your spendable coins."}
+              {coinsWait === "not-answering" &&
+                "Your balance is read from the explorer. Your node is running but does not answer yet; your spendable coins load once it has synced."}
+              {coinsWait === "syncing" &&
+                (node?.node_mode === "spv"
+                  ? `Your balance is read from the explorer. Light mode: your SPV node is reading the chain${coinsWaitPct ? ` (${coinsWaitPct})` : ""}; the first time for a wallet takes about half an hour. Sync again when it is done to load your spendable coins.`
+                  : `Your balance is read from the explorer. Your node is still syncing${coinsWaitPct ? ` (${coinsWaitPct})` : ""}; your spendable coins load once it has caught up.`)}
+              {coinsWait === "synced" &&
+                "Your balance is read from the explorer. Your node is synced: Sync to load your spendable coins from it."}
             </div>
             <div className="flex items-center gap-3">
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => void handleStartNodeAndSync()}
-                disabled={startHsd.isPending || startSync.isPending}
-                data-testid="needs-node-sync-start"
-              >
-                {startHsd.isPending ? "Starting…" : "Start node"}
-              </Button>
+              {coinsWait === "offline" && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void handleStartNodeAndSync()}
+                  disabled={startHsd.isPending || startSync.isPending}
+                  data-testid="needs-node-sync-start"
+                >
+                  {startHsd.isPending ? "Starting…" : "Start node"}
+                </Button>
+              )}
+              {coinsWait === "synced" && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void handleSync()}
+                  disabled={startSync.isPending || isRunning}
+                  data-testid="needs-node-sync-sync"
+                >
+                  Sync
+                </Button>
+              )}
               {startNodeFailed && (
                 <button
                   type="button"

@@ -73,6 +73,17 @@ describe("readiness()", () => {
       "node starting",
     ],
     [
+      // Answered before, silent now: neither starting nor offline.
+      "5b busy",
+      {
+        profile: hot,
+        writeCap: cap({ canWrite: false, broadcasterAvailable: false }),
+        node: { starting: false, busy: true, process_alive: false, ownership: "own" },
+      },
+      "Can't send",
+      "node busy",
+    ],
+    [
       "6 syncing",
       {
         profile: hot,
@@ -221,6 +232,20 @@ describe("ReadinessPill popover", () => {
     render(<ReadinessPill />, { wrapper: wrapper() });
     await openPopover();
     expect(await screen.findByTestId("readiness-node-start")).toHaveTextContent(/^Start node$/);
+  });
+
+  it("says a node that stopped answering for a moment is busy, not offline", async () => {
+    invokeMock.mockImplementation(
+      route(node({ process_alive: false, ownership: "own", starting: false, busy: true })),
+    );
+    render(<ReadinessPill />, { wrapper: wrapper() });
+    await openPopover();
+    expect(
+      await screen.findByText("Mainnet node busy, not answering right now"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Node offline")).toBeNull();
+    // Its own node: it can be stopped, and nothing offers to start another.
+    expect(screen.getByTestId("readiness-node-cancel")).toBeInTheDocument();
   });
 
   it("says the node is starting and offers Cancel start", async () => {

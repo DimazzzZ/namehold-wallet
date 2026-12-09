@@ -37,6 +37,7 @@ type NodeOver = Partial<{
   process_alive: boolean;
   ownership: "own" | "outside" | "none";
   starting: boolean;
+  busy: boolean;
   connected: boolean;
   height: number | null;
   verification_progress: number | null;
@@ -391,6 +392,28 @@ describe("Node status (truthful, RPC-based)", () => {
     render(<Settings />, { wrapper: settingsWrapper("node") });
     expect(await screen.findByRole("button", { name: /Stop mainnet node/i })).toBeDisabled();
     expect(screen.queryByRole("button", { name: /Start mainnet node/i })).toBeNull();
+  });
+
+  it("Settings calls an own node that stopped answering for a moment busy, not stopped", async () => {
+    // A node an earlier session left: no child of this session, so only
+    // `busy` says it runs.
+    invokeMock.mockImplementation(
+      route(
+        nodeStatus({
+          connected: false,
+          process_alive: false,
+          ownership: "own",
+          starting: false,
+          busy: true,
+        }),
+      ),
+    );
+    render(<Settings />, { wrapper: settingsWrapper("node") });
+    expect(
+      await screen.findByText("Mainnet node busy, not answering right now"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Stopped")).toBeNull();
+    expect(screen.getByTestId("node-stop-button")).toBeInTheDocument();
   });
 
   it("Settings shows Starting… when the process is alive but RPC isn't up yet", async () => {
