@@ -491,3 +491,51 @@ fn a_passphrase_window_fits_its_fields_and_a_phrase_window_keeps_its_size() {
     assert_eq!(of("reveal"), (480.0, 440.0));
     assert_eq!(of("import"), (480.0, 440.0));
 }
+
+// --- fitted_height: the page says how much room it lacks ---
+
+#[test]
+fn a_window_short_of_room_grows_by_what_its_page_lacks() {
+    // macOS 27 lays the title bar over the page: a window asked 313 tall
+    // shows 281 of it, and its page asks for the 32 it lacks.
+    assert_eq!(
+        secure_prompt::fitted_height(313.0, 32.0, 620.0),
+        Some(345.0)
+    );
+    // A fraction of a pixel rounds up, so the last row is not cut.
+    assert_eq!(
+        secure_prompt::fitted_height(313.0, 31.2, 620.0),
+        Some(345.0)
+    );
+}
+
+#[test]
+fn a_window_grows_no_taller_than_these_windows_always_were() {
+    assert_eq!(
+        secure_prompt::fitted_height(600.0, 500.0, 620.0),
+        Some(620.0)
+    );
+    assert_eq!(secure_prompt::fitted_height(620.0, 40.0, 620.0), None);
+    assert_eq!(
+        secure_prompt::fitted_height(430.0, 40.0, 440.0),
+        Some(440.0)
+    );
+}
+
+#[test]
+fn a_page_that_lacks_nothing_or_says_nonsense_changes_nothing() {
+    for shortfall in [0.0, 0.5, -40.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(
+            secure_prompt::fitted_height(313.0, shortfall, 620.0),
+            None,
+            "{shortfall}"
+        );
+    }
+}
+
+#[test]
+fn the_tallest_window_is_the_old_fixed_size_of_each_kind() {
+    assert_eq!(secure_prompt::tallest_window("confirm"), 620.0);
+    assert_eq!(secure_prompt::tallest_window("passphrase"), 440.0);
+    assert_eq!(secure_prompt::tallest_window("reveal"), 440.0);
+}

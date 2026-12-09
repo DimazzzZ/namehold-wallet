@@ -235,6 +235,48 @@ describe("secure render — confirm mode in a window that gets its size after th
   });
 });
 
+describe("secure render — a window shorter than its page asks for the room it lacks", () => {
+  // The rows' box overflows by `cut` px and the page itself by `over` px.
+  let cut = 0;
+  let over = 0;
+  beforeEach(() => {
+    cut = 0;
+    over = 0;
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) {
+      if (this.classList.contains("details")) return 80 + cut;
+      if (this.classList.contains("wrap")) return 300 + over;
+      return 0;
+    });
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
+      if (this.classList.contains("details")) return 80;
+      if (this.classList.contains("wrap")) return 300;
+      return 0;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("asks for what the rows and the page lack together", () => {
+    cut = 24;
+    over = 8;
+    const fit = vi.fn<(shortfall: number) => void>();
+    render(mount(), confirmReq, vi.fn(), fit);
+    expect(fit).toHaveBeenCalledWith(32);
+  });
+
+  it("asks for what a passphrase page lacks", () => {
+    over = 12;
+    const fit = vi.fn<(shortfall: number) => void>();
+    render(mount(), { mode: "passphrase", title: "Unlock", message: "Enter it." }, vi.fn(), fit);
+    expect(fit).toHaveBeenCalledWith(12);
+  });
+
+  it("asks for nothing when everything fits", () => {
+    const fit = vi.fn<(shortfall: number) => void>();
+    render(mount(), confirmReq, vi.fn(), fit);
+    expect(fit).not.toHaveBeenCalled();
+  });
+});
+
 describe("secure render — the confirmation's layout", () => {
   it("keeps the hint's line whether it shows or not, so showing it squeezes no row", () => {
     expect(STYLE).toMatch(/\.hint\[hidden\]\s*\{[^}]*display:\s*block[^}]*visibility:\s*hidden/);

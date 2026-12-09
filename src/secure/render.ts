@@ -89,6 +89,7 @@ export function render(
   root: HTMLElement,
   req: PromptRequest,
   submit: (result: PromptResult) => void,
+  fit?: (shortfall: number) => void,
 ): void {
   const style = el("style", { textContent: STYLE });
   const wrap = el("div", { className: "wrap" });
@@ -249,4 +250,15 @@ export function render(
 
   root.replaceChildren(style, wrap);
   afterMount?.();
+  // The window is sized to its page by an estimate (window_size in
+  // secure_prompt.rs), and a system can take part of it: macOS 27 lays the
+  // title bar over the page. Ask for what the rows and the page lack; the
+  // window grows, and the resize measures the rows again.
+  if (fit) {
+    const box = wrap.querySelector<HTMLElement>(".details");
+    const rowsCut = box ? box.scrollHeight - box.clientHeight : 0;
+    const pageCut = Math.max(0, wrap.scrollHeight - wrap.clientHeight);
+    const shortfall = rowsCut + pageCut;
+    if (shortfall > 0) fit(shortfall);
+  }
 }
