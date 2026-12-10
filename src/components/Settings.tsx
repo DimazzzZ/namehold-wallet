@@ -37,6 +37,7 @@ import { useUiStore } from "../stores/ui";
 import { Tooltip } from "./ui/Tooltip";
 import {
   networkDisplayName,
+  networkExplorerSettingKey,
   networkNodeSettingKey,
   nodeActionLabel,
   nodeBusyLabel,
@@ -129,11 +130,19 @@ export function Settings() {
       (profileNetwork ? all[networkNodeSettingKey(base, profileNetwork)] : undefined) ?? all[base]
     );
   };
+  // The explorer and its fallback are the active wallet's network's too
+  // (spec 2026-12-10 R2), with no app-wide value behind them.
+  const ofExplorer = (base: "explorer_api_url" | "explorer_fallback_url"): string => {
+    const all = (settings ?? {}) as unknown as Record<string, string | undefined>;
+    return all[networkExplorerSettingKey(base, profileNetwork)] ?? "";
+  };
+  const explorerNetwork = profileNetwork ?? "mainnet";
   // The value the form shows for `key` before any edit: the stored setting,
   // or for the node mode and autostart the active network's own.
   const shownSetting = (key: string): string => {
     const all = (settings ?? {}) as unknown as Record<string, string | undefined>;
     if (key === "node_mode" || key === "autostart_hsd") return ofNetwork(key) ?? all[key] ?? "";
+    if (key === "explorer_api_url" || key === "explorer_fallback_url") return ofExplorer(key);
     return all[key] ?? "";
   };
   useEffect(() => {
@@ -146,8 +155,8 @@ export function Settings() {
         autostart_hsd: ofNetwork("autostart_hsd") ?? settings.autostart_hsd,
         background_sync_enabled: settings.background_sync_enabled,
         node_mode: (ofNetwork("node_mode") ?? settings.node_mode) as NodeMode,
-        explorer_api_url: settings.explorer_api_url,
-        explorer_fallback_url: settings.explorer_fallback_url,
+        explorer_api_url: ofExplorer("explorer_api_url"),
+        explorer_fallback_url: ofExplorer("explorer_fallback_url"),
         chain_source: settings.chain_source,
         allow_remote_broadcast: settings.allow_remote_broadcast,
         address_gap_limit: settings.address_gap_limit,
@@ -168,7 +177,7 @@ export function Settings() {
       });
     }
   }, [settings]);
-  // The wallet's network can arrive after the settings: then only the two
+  // The wallet's network can arrive after the settings: then only the
   // network fields follow it, so nothing the user already edited is reset.
   useEffect(() => {
     if (settings && profileNetwork) {
@@ -177,6 +186,9 @@ export function Settings() {
         for (const base of ["node_mode", "autostart_hsd"] as const) {
           const value = ofNetwork(base);
           if (value !== undefined) next[base] = value;
+        }
+        for (const base of ["explorer_api_url", "explorer_fallback_url"] as const) {
+          next[base] = ofExplorer(base);
         }
         return next;
       });
@@ -319,6 +331,12 @@ export function Settings() {
         delete toSave[key];
       }
     }
+    for (const base of ["explorer_api_url", "explorer_fallback_url"] as const) {
+      if (toSave[base] !== undefined) {
+        toSave[networkExplorerSettingKey(base, profileNetwork)] = toSave[base];
+        delete toSave[base];
+      }
+    }
     if (profileNetwork) {
       for (const base of ["node_mode", "autostart_hsd"] as const) {
         if (toSave[base] !== undefined) {
@@ -394,7 +412,7 @@ export function Settings() {
 
                 <div className="space-y-2">
                   <Input
-                    label="Explorer base URL (reads)"
+                    label={`Explorer base URL for ${explorerNetwork} (reads)`}
                     value={form.explorer_api_url ?? ""}
                     onChange={(e) => updateField("explorer_api_url", e.target.value)}
                     placeholder={explorerPlaceholder(profileNetwork)}
@@ -412,7 +430,7 @@ export function Settings() {
                     </div>
                   )}
                   <Input
-                    label="Explorer fallback URL (optional)"
+                    label={`Explorer fallback URL for ${explorerNetwork} (optional)`}
                     value={form.explorer_fallback_url ?? ""}
                     onChange={(e) => updateField("explorer_fallback_url", e.target.value)}
                     placeholder="https://shakeshift.com"

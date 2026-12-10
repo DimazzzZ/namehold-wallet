@@ -324,7 +324,7 @@ export interface WalletSnapshot {
 
 /**
  * The single non-custodial settings model. Reads come from the explorer
- * (`explorer_api_url`); sending uses one hsd node (`node_rpc_url`). Keys are
+ * (`explorer_api_url.<network>`); sending uses one hsd node (`node_rpc_url`). Keys are
  * local; there is no legacy hsd-wallet / connection-mode config.
  */
 export interface Settings {
@@ -342,7 +342,6 @@ export interface Settings {
    */
   autostart_hsd: string;
   /** HNSFans explorer used for node-free reads (balance + names). */
-  explorer_api_url: string;
   /** Integer string, default "20". */
   address_gap_limit: string;
   /** Integer string seconds, default "900". */
@@ -386,8 +385,6 @@ export interface Settings {
    * Only relevant when chain_source is "local_node" or "remote_node".
    */
   node_mode: NodeMode;
-  /** Fallback explorer URL used when primary explorer_api_url is unreachable. */
-  explorer_fallback_url: string;
   /**
    * "local_node" | "remote_node" | "explorer" — which data source to use.
    * Edited together with node_mode via the Chain source selector (see connectionMode.ts).

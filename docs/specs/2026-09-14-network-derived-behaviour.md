@@ -241,7 +241,8 @@ broken node silent.
 - **The explorer read fallback is network-gated.** ~~Previously a gap.~~
   `providers::explorer_client_from_settings` now takes a `Network` and
   returns `Option<HnsFansClient>`. Resolution order: explicit
-  `explorer_api_url` from settings > `Network::default_explorer_base_url`
+  `explorer_api_url.<network>` from settings (per network since
+  [2026-12-10 The explorer, per network](./2026-12-10-explorer-per-network.md)) > `Network::default_explorer_base_url`
   (mainnet only) > `None`. On testnet/regtest/simnet with no explicit URL the
   factory returns `None`, and every read/sync call site threads that through
   as either a candid "explorer unavailable" error or a degraded empty result

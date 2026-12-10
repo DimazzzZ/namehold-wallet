@@ -38,6 +38,13 @@ pub const EXPLORER_UNAVAILABLE: &str =
      not synced. Set the Explorer base URL in Settings, or wait for the node to \
      finish syncing.";
 
+/// The settings key of a network's explorer setting (spec 2026-12-10 R1):
+/// `explorer_api_url.main`, `explorer_fallback_url.regtest`, spelled as
+/// `Network::as_str` spells the network.
+pub fn explorer_setting_key(base: &str, network: crate::noncustodial::network::Network) -> String {
+    format!("{base}.{}", network.as_str())
+}
+
 /// The ONE place settings turn into an explorer client (Task 11 / S1, G2).
 ///
 /// Before this, `HnsFansClient::new(...)` was constructed at three separate
@@ -74,7 +81,7 @@ pub fn explorer_client_from_settings(
     network: crate::noncustodial::network::Network,
 ) -> Option<hnsfans::HnsFansClient> {
     let explicit = settings
-        .get("explorer_api_url")
+        .get(&explorer_setting_key("explorer_api_url", network))
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
         .filter(|u| {
@@ -86,7 +93,7 @@ pub fn explorer_client_from_settings(
         None => network.default_explorer_base_url()?,
     };
     let fallback = settings
-        .get("explorer_fallback_url")
+        .get(&explorer_setting_key("explorer_fallback_url", network))
         .map(|s| s.trim())
         .filter(|s| !s.is_empty());
     Some(match fallback {

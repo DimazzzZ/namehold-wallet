@@ -143,7 +143,7 @@ pub fn effective_value(key: &str, stored: &HashMap<String, String>) -> String {
 pub fn validate_value(key: &str, raw: &str) -> Result<String, AppError> {
     let value = raw.trim();
     match key {
-        "node_rpc_url" | "explorer_api_url" | "explorer_fallback_url" => {
+        k if k == "node_rpc_url" || is_explorer_key(k) => {
             if !value.is_empty() {
                 validate_http_url(key, value)?;
             }
@@ -380,6 +380,15 @@ pub fn confirmation_rows(
     serde_json::json!({ "rows": rows, "confirmLabel": "Save settings" })
 }
 
+/// Whether `key` is a network's explorer or fallback explorer setting
+/// (spec 2026-12-10).
+fn is_explorer_key(key: &str) -> bool {
+    crate::noncustodial::network::Network::ALL.iter().any(|n| {
+        key == crate::providers::explorer_setting_key("explorer_api_url", *n)
+            || key == crate::providers::explorer_setting_key("explorer_fallback_url", *n)
+    })
+}
+
 /// Explorers that serve this app's reads. Exact hosts: a look-alike or a
 /// subdomain of another site is exactly what the warning is for.
 const KNOWN_EXPLORER_HOSTS: &[&str] = &["api.hnsfans.com", "shakeshift.com"];
@@ -389,7 +398,7 @@ const KNOWN_EXPLORER_HOSTS: &[&str] = &["api.hnsfans.com", "shakeshift.com"];
 fn unknown_explorer_hosts(changes: &[PlannedChange]) -> Vec<String> {
     let mut hosts: Vec<String> = changes
         .iter()
-        .filter(|c| matches!(c.key.as_str(), "explorer_api_url" | "explorer_fallback_url"))
+        .filter(|c| is_explorer_key(&c.key))
         .filter_map(|c| url::Url::parse(c.new.trim()).ok())
         .filter(|u| !crate::http::is_loopback_url(u))
         .filter_map(|u| u.host_str().map(str::to_string))
@@ -429,9 +438,21 @@ fn change_text(c: &PlannedChange) -> String {
 }
 
 fn label(key: &str) -> String {
+    let named = |net: &str| {
+        if net == "main" {
+            "mainnet".to_string()
+        } else {
+            net.to_string()
+        }
+    };
     if let Some(net) = key.strip_prefix("node_mode.") {
-        let net = if net == "main" { "mainnet" } else { net };
-        return format!("Node mode ({net})");
+        return format!("Node mode ({})", named(net));
+    }
+    if let Some(net) = key.strip_prefix("explorer_api_url.") {
+        return format!("Explorer URL ({})", named(net));
+    }
+    if let Some(net) = key.strip_prefix("explorer_fallback_url.") {
+        return format!("Explorer fallback URL ({})", named(net));
     }
     match key {
         "node_rpc_url" => "Node RPC URL",
@@ -442,8 +463,6 @@ fn label(key: &str) -> String {
         "allow_remote_broadcast" => "Sending through a remote node",
         "hsd_path" => "hsd program",
         "hsd_prefix" => "hsd data directory",
-        "explorer_api_url" => "Explorer URL",
-        "explorer_fallback_url" => "Explorer fallback URL",
         "signer_session_timeout_seconds" => "Signer session timeout",
         "exchange_light_mode" => "Exchange in light mode (experimental)",
         other => other,
@@ -459,8 +478,8 @@ fn shown(key: &str, value: &str) -> String {
         return match key {
             "hsd_path" => "auto-detect",
             "hsd_prefix" => "hsd's default (~/.hsd)",
-            "explorer_api_url" => "the network's default explorer",
-            "explorer_fallback_url" => "none",
+            k if k.starts_with("explorer_api_url.") => "the network's default explorer",
+            k if k.starts_with("explorer_fallback_url.") => "none",
             "signer_session_timeout_seconds" => "the default (900 s)",
             "node_rpc_url" => "the default node",
             _ => "(empty)",

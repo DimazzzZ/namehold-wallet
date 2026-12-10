@@ -3021,7 +3021,7 @@ mod address_window_tests {
         queries::set_setting(&conn, "address_gap_limit", &GAP.to_string()).unwrap();
         queries::set_setting(&conn, "node_mode", "spv").unwrap();
         queries::set_setting(&conn, "node_rpc_url", "http://127.0.0.1:1").unwrap();
-        queries::set_setting(&conn, "explorer_api_url", explorer_url).unwrap();
+        queries::set_setting(&conn, "explorer_api_url.main", explorer_url).unwrap();
         drop(conn);
         db_path
     }
