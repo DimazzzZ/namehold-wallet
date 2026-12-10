@@ -2879,7 +2879,8 @@ mod lock_lost_tests {
                 rusqlite::params![PROFILE_A, MYADDR],
             )
             .unwrap();
-            crate::db::queries::set_setting(&conn, "explorer_api_url.main", &explorer.url()).unwrap();
+            crate::db::queries::set_setting(&conn, "explorer_api_url.main", &explorer.url())
+                .unwrap();
         }
         let none = explorer
             .mock("GET", mockito::Matcher::Any)

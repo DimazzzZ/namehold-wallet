@@ -647,7 +647,11 @@ async fn an_explorer_this_app_does_not_know_is_warned_about_and_can_still_be_sav
 
 #[test]
 fn urls_must_be_http_or_https_with_a_host() {
-    for key in ["node_rpc_url", "explorer_api_url.main", "explorer_fallback_url.main"] {
+    for key in [
+        "node_rpc_url",
+        "explorer_api_url.main",
+        "explorer_fallback_url.main",
+    ] {
         for bad in [
             "ftp://node.example",
             "file:///etc/passwd",
