@@ -64,6 +64,21 @@ test("a file the other side's tests read runs that side too", () => {
   assert.deepEqual(classify(["src/lib/other.ts"], reads), { rust: false, frontend: true });
 });
 
+test("documentation the app reads is the frontend's", () => {
+  // The Help page reads docs/guides/*.md and its pictures through
+  // import.meta.glob: a guide's edit can break the build or a test.
+  const reads = {
+    rustReads: new Set(),
+    frontendReads: new Set(["docs/guides/", "docs/assets/guides/"]),
+  };
+  assert.deepEqual(classify(["docs/guides/light-mode.md"], reads), { rust: false, frontend: true });
+  assert.deepEqual(classify(["docs/assets/guides/send.png"], reads), {
+    rust: false,
+    frontend: true,
+  });
+  assert.deepEqual(classify(["docs/specs/x.md"], reads), { rust: false, frontend: false });
+});
+
 test("nothing changed runs everything (an empty diff says nothing about what the run checks)", () => {
   assert.deepEqual(classify([], none), { rust: true, frontend: true });
 });
@@ -76,7 +91,17 @@ test("the repository's own cross reads are found", () => {
   assert.ok(rustReads.has("src/types/index.ts"), [...rustReads].join(", "));
   assert.ok(frontendReads.has("src-tauri/src/security.rs"), [...frontendReads].join(", "));
   assert.ok(frontendReads.has("src-tauri/src/error.rs"), [...frontendReads].join(", "));
+  // Rust tests that read a frontend file through CARGO_MANIFEST_DIR.
+  assert.ok(rustReads.has("src/lib/utils.ts"), [...rustReads].join(", "));
+  assert.ok(rustReads.has("package.json"), [...rustReads].join(", "));
+  // The Help page's guides and pictures, read through import.meta.glob.
+  assert.ok(frontendReads.has("docs/guides/"), [...frontendReads].join(", "));
+  assert.ok(frontendReads.has("docs/assets/guides/"), [...frontendReads].join(", "));
+  // What the real tree's reads make of a guide's edit and of utils.ts.
+  const reads = { rustReads, frontendReads };
+  assert.deepEqual(classify(["docs/guides/x.md"], reads), { rust: false, frontend: true });
+  assert.deepEqual(classify(["src/lib/utils.ts"], reads), { rust: true, frontend: true });
   // Only files outside each side's own tree.
   for (const f of rustReads) assert.ok(!f.startsWith("src-tauri/"), f);
-  for (const f of frontendReads) assert.ok(f.startsWith("src-tauri/"), f);
+  for (const f of frontendReads) assert.ok(!f.startsWith("src/"), f);
 });

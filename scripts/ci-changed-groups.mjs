@@ -7,10 +7,14 @@
 // A file is documentation (*.md anywhere, docs/**, LICENSE), Rust
 // (src-tauri/**, rust-toolchain.toml) or frontend (src/**, the package and
 // Vite/TypeScript configuration, public/**). Any other file runs both sides:
-// only what is known to be safe is skipped. A file one side's tests read from
-// the other side's tree (include_str! in Rust, a `src-tauri/…` import in the
-// frontend) runs that side too; those reads are found in the tree at run
-// time, so a new one needs no edit here. An empty list runs both.
+// only what is known to be safe is skipped. A file one side reads from
+// outside its own tree runs that side too, whatever its kind, documentation
+// included: the frontend's relative paths out of src/ (imports, `?raw`,
+// import.meta.glob patterns, matched by the part before their first `*`),
+// and Rust's include_str!/include_bytes! (relative to the file) and "../…"
+// literals (relative to src-tauri/, as CARGO_MANIFEST_DIR joins them). Those
+// reads are found in the tree at run time, so a new one needs no edit here.
+// An empty list runs both.
 //
 // usage: node scripts/ci-changed-groups.mjs BASE HEAD
 //   prints `rust=true|false` and `frontend=true|false`, and appends them to
@@ -42,22 +46,25 @@ const isFrontend = (f) =>
   FRONTEND_FILES.has(f) ||
   /^tsconfig[^/]*\.json$/.test(f);
 
-/** The sides `files` need, given the files each side reads from the other's tree. */
+/** Whether `f` is one of `reads`: a path, or a directory prefix ending in "/". */
+function readBy(reads, f) {
+  if (reads.has(f)) return true;
+  for (const r of reads) if (r.endsWith("/") && f.startsWith(r)) return true;
+  return false;
+}
+
+/** The sides `files` need, given what each side reads from outside its tree. */
 export function classify(files, { rustReads, frontendReads }) {
   if (files.length === 0) return { rust: true, frontend: true };
   let rust = false;
   let frontend = false;
   for (const f of files) {
+    if (readBy(rustReads, f)) rust = true;
+    if (readBy(frontendReads, f)) frontend = true;
     if (isDocs(f)) continue;
-    if (isRust(f)) {
-      rust = true;
-      if (frontendReads.has(f)) frontend = true;
-    } else if (isFrontend(f)) {
-      frontend = true;
-      if (rustReads.has(f)) rust = true;
-    } else {
-      return { rust: true, frontend: true };
-    }
+    if (isRust(f)) rust = true;
+    else if (isFrontend(f)) frontend = true;
+    else return { rust: true, frontend: true };
   }
   return { rust, frontend };
 }
@@ -74,25 +81,40 @@ function walk(dir, out = []) {
 
 const toRepo = (root, abs) => relative(root, abs).split(sep).join("/");
 
-/** Files under `root` that Rust code includes from outside src-tauri, and
- *  src-tauri files the frontend imports. */
+/** A read target as a repo path, or its directory prefix for a glob. */
+function target(root, base, rel) {
+  const star = rel.indexOf("*");
+  const fixed = star >= 0 ? rel.slice(0, rel.lastIndexOf("/", star) + 1) : rel;
+  const t = toRepo(root, normalize(join(base, fixed)));
+  return star >= 0 && !t.endsWith("/") ? `${t}/` : t;
+}
+
+/** What each side reads from outside its own tree: Rust from outside
+ *  src-tauri, the frontend from outside src. */
 export function crossReads(root) {
   const rustReads = new Set();
-  for (const file of walk(join(root, "src-tauri", "src")).filter((f) => f.endsWith(".rs"))) {
+  const tauri = join(root, "src-tauri");
+  for (const file of walk(tauri).filter((f) => f.endsWith(".rs"))) {
     const body = readFileSync(file, "utf8");
     for (const m of body.matchAll(/include_(?:str|bytes)!\(\s*"([^"]+)"\s*\)/g)) {
-      const target = toRepo(root, normalize(join(dirname(file), m[1])));
-      if (!target.startsWith("src-tauri/") && !target.startsWith("..")) rustReads.add(target);
+      rustReads.add(target(root, dirname(file), m[1]));
     }
+    // A "../…" literal elsewhere is joined to CARGO_MANIFEST_DIR (src-tauri).
+    for (const m of body.matchAll(/"(\.\.\/[^"\s]+)"/g)) rustReads.add(target(root, tauri, m[1]));
+  }
+  for (const r of [...rustReads]) {
+    if (r.startsWith("src-tauri/") || r.startsWith("..")) rustReads.delete(r);
   }
   const frontendReads = new Set();
-  const frontendFiles = walk(join(root, "src")).filter((f) => /\.(ts|tsx|js|mjs)$/.test(f));
-  for (const file of frontendFiles) {
+  const src = join(root, "src");
+  for (const file of walk(src).filter((f) => /\.(ts|tsx|js|mjs)$/.test(f))) {
     const body = readFileSync(file, "utf8");
-    for (const m of body.matchAll(/["']((?:\.\.\/)+src-tauri\/[^"'?]+)/g)) {
-      const target = toRepo(root, normalize(join(dirname(file), m[1])));
-      if (target.startsWith("src-tauri/")) frontendReads.add(target);
+    for (const m of body.matchAll(/["'`]!?((?:\.\.\/)+[^"'`?\s]+)/g)) {
+      frontendReads.add(target(root, dirname(file), m[1]));
     }
+  }
+  for (const r of [...frontendReads]) {
+    if (r.startsWith("src/") || r.startsWith("..")) frontendReads.delete(r);
   }
   return { rustReads, frontendReads };
 }
