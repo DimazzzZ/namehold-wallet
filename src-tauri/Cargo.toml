@@ -88,6 +88,9 @@ tokio-tungstenite = { version = "0.28", default-features = false, features = ["c
 rustls-platform-verifier = "0.7"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 sha2 = "0.10"
+# Unpacking the hsd bundle (spec 2026-12-08 R6); both already come with the updater.
+tar = "0.4"
+flate2 = "1"
 sha3 = "0.10"
 ripemd = "0.1"
 blake2 = "0.10"

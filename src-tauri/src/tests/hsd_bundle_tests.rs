@@ -1,7 +1,7 @@
 //! The pinned hsd bundle and which hsd the app runs (spec 2026-12-08 bundled
 //! hsd, R4 and R8).
 
-use crate::commands::hsd_bundle::{
+use crate::commands::hsd_bundle_pin::{
     pinned_archive_for, pinned_bundle, this_target, BUNDLE_ID, BUNDLE_RELEASES, PINNED_ARCHIVES,
 };
 use crate::commands::node::{rank_hsd, HsdSource};
@@ -70,7 +70,7 @@ fn no_setting_names_a_bundle_url() {
             "setting {key} could name what is downloaded"
         );
     }
-    let source = include_str!("../commands/hsd_bundle.rs");
+    let source = include_str!("../commands/hsd_bundle_pin.rs");
     for reader in [
         "env::var",
         "get_settings",
@@ -78,7 +78,7 @@ fn no_setting_names_a_bundle_url() {
         "reqwest",
         "State<",
     ] {
-        assert!(!source.contains(reader), "hsd_bundle.rs uses {reader}");
+        assert!(!source.contains(reader), "hsd_bundle_pin.rs uses {reader}");
     }
 }
 
