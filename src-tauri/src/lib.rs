@@ -587,6 +587,8 @@ pub(crate) fn finish_setup(
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub fn run() {
     harden_process();
+    // A node the app starts must not keep its standard handles (Windows).
+    crate::commands::local_node::keep_std_handles_from_children();
     // macOS: claim the notification sender identity as Namehold BEFORE the
     // notification plugin initializes. `notify_rust::set_application` is
     // `Once`-guarded, so the first caller wins for the whole process. This
@@ -752,6 +754,7 @@ pub fn run() {
             commands::tray::set_close_to_tray_enabled,
             commands::secure_prompt::secure_prompt_fetch,
             commands::secure_prompt::secure_prompt_submit,
+            commands::secure_prompt::secure_prompt_fit,
             commands::secure_wallet::secure_create_wallet,
             commands::secure_wallet::secure_import_wallet,
             commands::secure_wallet::import_ledger_profile,

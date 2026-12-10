@@ -9,9 +9,10 @@ use tauri::test::{mock_builder, mock_context, noop_assets};
 use tauri::Manager;
 
 use super::command_helpers::TempDir;
+#[cfg(unix)]
+use crate::commands::node::release_own_nodes_on_quit;
 use crate::commands::node::{
-    age_words, autostart_on_profile_change, release_own_nodes_on_quit, restart_stuck_own_node,
-    tighten_old_hsd_logs,
+    age_words, autostart_on_profile_change, restart_stuck_own_node, tighten_old_hsd_logs,
 };
 use crate::{db, AppState};
 
@@ -106,6 +107,8 @@ async fn the_watchdog_restarts_nothing_without_an_own_node() {
 
 /// Quitting with background sync on is never blocked by a child map a
 /// panicked thread poisoned: the handles are dropped all the same.
+// Unix: the test looks at the left process with `kill(pid, 0)`.
+#[cfg(unix)]
 #[test]
 fn quitting_with_background_sync_clears_a_poisoned_child_map() {
     let app = app_with(migrated());

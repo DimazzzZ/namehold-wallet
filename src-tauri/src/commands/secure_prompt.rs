@@ -179,6 +179,9 @@ const PROSE_CHAR: f64 = 6.6;
 const INPUT_HEIGHT: f64 = 42.0;
 const ERROR_LINE: f64 = 14.0;
 const BUTTONS_HEIGHT: f64 = 40.0;
+/// The line `Scroll to the end of the details to continue.` keeps, shown or
+/// not (`.hint[hidden]` in STYLE).
+const HINT_LINE: f64 = 14.0;
 const ROW_PADDING: f64 = 17.0;
 const ROW_LINE: f64 = 17.5;
 const ROW_SIDES: f64 = 26.0;
@@ -235,11 +238,12 @@ fn details_height(body: f64, details: Option<&serde_json::Value>) -> f64 {
 /// window, not a tall one with an empty box. The windows that show or take a
 /// recovery phrase keep their full size.
 pub(crate) fn window_size(request: &SecurePromptRequest) -> (f64, f64) {
-    let (width, tallest) = if request.mode == "confirm" {
-        (560.0, 620.0)
+    let width = if request.mode == "confirm" {
+        560.0
     } else {
-        (480.0, 440.0)
+        480.0
     };
+    let tallest = tallest_window(&request.mode);
     let body = width - 2.0 * WRAP_PADDING;
     // What stands under the title and the message, top to bottom.
     let parts: Vec<f64> = match request.mode.as_str() {
@@ -247,7 +251,7 @@ pub(crate) fn window_size(request: &SecurePromptRequest) -> (f64, f64) {
         "passphrase_new" => vec![INPUT_HEIGHT, INPUT_HEIGHT, ERROR_LINE, BUTTONS_HEIGHT],
         "confirm" => {
             let details = request.details.as_ref();
-            let mut parts = vec![details_height(body, details)];
+            let mut parts = vec![details_height(body, details), HINT_LINE];
             // The word to type before the confirmation is taken.
             let typed = details
                 .and_then(|d| d.get("confirmText"))
@@ -268,6 +272,27 @@ pub(crate) fn window_size(request: &SecurePromptRequest) -> (f64, f64) {
         + parts.iter().map(|part| GAP + part).sum::<f64>()
         + SLACK;
     (width, content.ceil().clamp(SHORTEST_WINDOW, tallest))
+}
+
+/// The height a secure window of `mode` never grows past: the fixed size
+/// these windows had before they were sized to what they show.
+pub(crate) fn tallest_window(mode: &str) -> f64 {
+    if mode == "confirm" {
+        620.0
+    } else {
+        440.0
+    }
+}
+
+/// The height a secure window `current` tall grows to when its page says it
+/// lacks `shortfall` (CSS px), or `None` to leave it: less than a pixel, a
+/// number that is not one, or a window already at `tallest`. Never past
+/// `tallest`: what still does not fit scrolls, as before.
+pub(crate) fn fitted_height(current: f64, shortfall: f64, tallest: f64) -> Option<f64> {
+    if !shortfall.is_finite() || shortfall < 1.0 || current >= tallest {
+        return None;
+    }
+    Some((current + shortfall).ceil().min(tallest))
 }
 
 /// Open a secure window for `request` and block until the user answers (or
@@ -400,6 +425,43 @@ pub async fn secure_prompt_fetch(
     map.get(&prompt_id)
         .map(|p| p.request.clone())
         .ok_or_else(|| AppError::NotFound("secure prompt".into()))
+}
+
+/// Served to the secure window only: grows it by what its page lacks
+/// ([`fitted_height`]). The size is an estimate ([`window_size`]), and a
+/// system can take part of the window from the page (macOS 27 lays the title
+/// bar over it), which would cut the rows of a confirmation.
+#[tauri::command]
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub async fn secure_prompt_fit(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    prompt_id: String,
+    shortfall: f64,
+) -> Result<(), AppError> {
+    assert_owning_window(&window, &prompt_id)?;
+    let mode = {
+        let map = state
+            .secure_prompts
+            .lock()
+            .map_err(|e| AppError::Lock(e.to_string()))?;
+        map.get(&prompt_id)
+            .map(|p| p.request.mode.clone())
+            .ok_or_else(|| AppError::NotFound("secure prompt".into()))?
+    };
+    let scale = window
+        .scale_factor()
+        .map_err(|e| AppError::Other(format!("secure window: {e}")))?;
+    let inner = window
+        .inner_size()
+        .map_err(|e| AppError::Other(format!("secure window: {e}")))?
+        .to_logical::<f64>(scale);
+    if let Some(height) = fitted_height(inner.height, shortfall, tallest_window(&mode)) {
+        window
+            .set_size(tauri::LogicalSize::new(inner.width, height))
+            .map_err(|e| AppError::Other(format!("secure window: {e}")))?;
+    }
+    Ok(())
 }
 
 /// Served to the secure window only: delivers the user's answer.
