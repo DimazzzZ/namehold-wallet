@@ -80,20 +80,11 @@ fn bundle_node(root: &std::path::Path) -> std::path::PathBuf {
     root.join(if cfg!(windows) { "node.exe" } else { "node" })
 }
 
-/// The one folder a bundle is run from: `~/.namehold/hsd/<id>`, inside the
-/// app's own folder, beside the wallet database.
+/// The folder of the bundle the app runs: the installed bundle of an id this
+/// version accepts, under `~/.namehold/hsd/` (spec 2026-12-08 R6, R11).
 #[cfg_attr(coverage_nightly, coverage(off))]
 fn managed_bundle_root() -> Option<std::path::PathBuf> {
-    let home = std::env::var("HOME")
-        .ok()
-        .filter(|h| !h.is_empty())
-        .or_else(|| std::env::var("USERPROFILE").ok())?;
-    Some(
-        std::path::Path::new(&home)
-            .join(".namehold")
-            .join("hsd")
-            .join(crate::commands::hsd_bundle::BUNDLE_ID),
-    )
+    crate::commands::hsd_bundle::installed_bundle().map(|(_, root)| root)
 }
 
 /// The start script of the app's hsd bundle, when the bundle is there.
@@ -1055,7 +1046,16 @@ async fn start_hsd_inner(state: State<'_, AppState>) -> Result<serde_json::Value
     create_owner_only_dir(std::path::Path::new(&data_dir))
         .map_err(|e| AppError::Other(format!("cannot create data dir {data_dir}: {e}")))?;
 
-    let (binary, _) = hsd_binary_to_run(configured_hsd_path(&state).as_deref())?;
+    let (binary, source) = hsd_binary_to_run(configured_hsd_path(&state).as_deref())?;
+    // A downloaded hsd runs only as it was checked when it was installed
+    // (spec 2026-12-08 R10).
+    if source == HsdSource::Bundled {
+        if let Some((id, _)) = crate::commands::hsd_bundle::installed_bundle() {
+            let dir = crate::commands::hsd_bundle::bundles_dir()
+                .ok_or_else(|| AppError::Other("no home folder".into()))?;
+            crate::commands::hsd_bundle::verify_installed(&dir, id)?;
+        }
+    }
 
     // Refuse to spawn a too-old hsd: it may silently lack the index flags or
     // RPC fields this wallet relies on. If the version can't be determined at

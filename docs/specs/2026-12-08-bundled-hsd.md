@@ -1,6 +1,6 @@
 # Bundled hsd
 
-**Status:** proposed (2026-12-08); step 3 implemented (#216); the bundle's build moved to a repository of its own and to Node.js 26, its first release `hsd-bundle-8.0.0-1` is out and pinned, and step 2 is implemented (2026-12-10). Builds on [2026-10-24 Local node per network](./2026-10-24-local-node-per-network.md), which owns starting, adopting and stopping a node, and on [2026-12-07 Light mode](./2026-12-07-light-mode.md), the choice this makes reachable for a user without hsd.
+**Status:** proposed (2026-12-08); step 3 implemented (#216); the bundle's build moved to a repository of its own and to Node.js 26, its first release `hsd-bundle-8.0.0-1` is out and pinned, and steps 2 and 4 are implemented (2026-12-10). Builds on [2026-10-24 Local node per network](./2026-10-24-local-node-per-network.md), which owns starting, adopting and stopping a node, and on [2026-12-07 Light mode](./2026-12-07-light-mode.md), the choice this makes reachable for a user without hsd.
 
 ## 1. Summary
 
@@ -21,7 +21,7 @@ Facts here are pinned to hsd 8.0.0 and Node.js 26.
 
 ## 3. Requirements
 
-R1 to R4, R8, R9 and R12 are implemented: each other requirement names the code that will enforce it and the test that will pin it. R1 to R3 name files of the bundle repository, R4 to R14 files of this one. When a step of this repository lands, `scripts/check-spec-refs.sh docs/specs/2026-12-08-bundled-hsd.md <from> <to>` checks its names (from R4 on; it searches this repository only), and a renamed test changes its line here in the same PR.
+R1 to R6, R8 to R12 and the backend of R7 are implemented: each other requirement names the code that will enforce it and the test that will pin it. R1 to R3 name files of the bundle repository, R4 to R14 files of this one. When a step of this repository lands, `scripts/check-spec-refs.sh docs/specs/2026-12-08-bundled-hsd.md <from> <to>` checks its names (from R4 on; it searches this repository only), and a renamed test changes its line here in the same PR.
 
 ### 3.1 The bundle
 
@@ -35,7 +35,7 @@ R1 to R4, R8, R9 and R12 are implemented: each other requirement names the code 
 *Enforced (bundle repository):* `scripts/smoke.sh` (bash; under Git Bash on Windows). *Pinned:* the build workflow runs it on every push and pull request, the release workflow before it publishes; `release-smoke.yml` here runs the same script, fetched at the pinned tag, against the pinned bundle.
 
 **R4 — The app carries the pin; no URL or hash comes from the network or from settings.** A table in code holds the current bundle id and, per target, URL, size and SHA-256. The URL is under the bundle repository's releases over https (`https://github.com/DimazzzZ/namehold-hsd/releases/download/hsd-bundle-<bundle id>/…`). There is no setting, environment variable or server answer that changes what is downloaded.
-*Enforced:* `commands/hsd_bundle.rs::{BUNDLE_ID, pinned_bundle}`. *Pinned:* `every_pin_is_an_https_asset_of_the_bundle_repository_with_a_full_hash`, `no_setting_names_a_bundle_url`.
+*Enforced:* `commands/hsd_bundle_pin.rs::{BUNDLE_ID, pinned_bundle}` (the table alone, with no IO; `hsd_bundle` re-exports it). *Pinned:* `every_pin_is_an_https_asset_of_the_bundle_repository_with_a_full_hash`, `no_setting_names_a_bundle_url`.
 
 ### 3.2 Getting it
 
@@ -97,7 +97,7 @@ Each step is one PR, useful on its own.
 1. **The bundle and its workflow** (R1 to R3), in the bundle repository: the layout, the manifest and the full checks of R3 in its scripts, its release workflow; first release `hsd-bundle-8.0.0-1`. No app change. Done (DimazzzZ/namehold-hsd#1, released 2026-12-10).
 2. **A two-part program and the pin** (R4, R8, R9): `hsd_command` runs `node` + script; the pin table; `binary_source` in `node_status`. Behind no UI yet: an installed bundle put there by hand runs. Done; `node_status` also sends the pinned archive (`bundle`) for the screens of step 5.
 3. **Windows owns its node** (R12). Done in #216.
-4. **Download, check, unpack** (R5 to R7, R10, R11) with the secure confirmation.
+4. **Download, check, unpack** (R5 to R7, R10, R11) with the secure confirmation. Done: the commands `install_bundled_hsd` and `cancel_bundled_hsd_download`, the progress event `hsd-bundle-progress`, the check before each start. The screens of R7 (the progress shown, Cancel, try again) come with step 5. Besides the tests R5 to R11 name, `a_confirmed_download_is_checked_unpacked_and_installed`, `a_redirect_off_github_is_refused` and `an_archive_whose_files_do_not_match_its_manifest_is_not_installed` pin the whole path, the redirect rule and the manifest check; an installed bundle's record is `<id>.verified` beside its folder, the manifest's SHA-256, written last.
 5. **The screens** (R13, R14), the user manual, the node setup guide, a section in SECURITY.md, and the smoke test.
 
 ## 7. Pointers

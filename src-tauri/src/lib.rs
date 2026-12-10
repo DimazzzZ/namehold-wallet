@@ -726,6 +726,8 @@ pub fn run() {
             commands::node::node_status,
             commands::node::resync_hsd_chain,
             commands::node::start_hsd,
+            commands::hsd_bundle::install_bundled_hsd,
+            commands::hsd_bundle::cancel_bundled_hsd_download,
             commands::node::stop_hsd,
             commands::node::check_node_connection,
             commands::read::read_balance,

@@ -14,6 +14,7 @@ pub mod draft_ctx;
 pub mod exchange;
 pub mod history;
 pub mod hsd_bundle;
+pub mod hsd_bundle_pin;
 pub mod local_node;
 pub mod namebase;
 pub mod namebase_history;
