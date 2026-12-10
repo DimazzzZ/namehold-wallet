@@ -423,6 +423,50 @@ fn the_apps_bundle_runs_as_its_own_node_on_its_start_script() {
     assert_eq!(args_of(&cmd), vec![script_text, "--version".to_string()]);
 }
 
+/// The full command of a started node from the app's bundle (spec 2026-12-08
+/// R9): the bundle's Node.js, then the bundle's `bin/hsd`, then exactly the
+/// arguments every started node gets, the api-key in the environment.
+#[test]
+fn the_bundled_command_is_node_then_bin_hsd_then_the_usual_arguments() {
+    let root = BundleDir::new();
+    let (script, node_exe) = lay_out_bundle(root.path());
+    let script_text = script.to_string_lossy().into_owned();
+    let usual = |mode| {
+        args_of(
+            &node::hsd_command_under(
+                "/usr/local/bin/hsd",
+                "/data",
+                "key",
+                mode,
+                Network::Main,
+                None,
+            )
+            .unwrap(),
+        )
+    };
+    for mode in [
+        crate::noncustodial::rpc::NodeMode::Full,
+        crate::noncustodial::rpc::NodeMode::Spv,
+    ] {
+        let cmd = node::hsd_command_under(
+            &script_text,
+            "/data",
+            "key",
+            mode,
+            Network::Main,
+            Some(root.path()),
+        )
+        .unwrap();
+        assert_eq!(cmd.get_program(), node_exe.as_os_str());
+        let args = args_of(&cmd);
+        assert_eq!(args[0], script_text);
+        assert_eq!(args[1..].to_vec(), usual(mode));
+        assert!(cmd
+            .get_envs()
+            .any(|(k, v)| k == "HSD_API_KEY" && v.is_some_and(|v| v == "key")));
+    }
+}
+
 /// Only the app's own bundle is run through the Node.js beside it. A script
 /// of the same shape in another folder (a configured path the user confirmed
 /// as that file, or an install found on the system) runs as it is, whatever

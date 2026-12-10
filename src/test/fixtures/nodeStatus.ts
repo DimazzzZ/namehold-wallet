@@ -9,6 +9,8 @@ export function makeNodeStatus(over: Partial<NodeStatus> = {}): NodeStatus {
   return {
     binary: "/usr/local/bin/hsd",
     binary_found: true,
+    binary_source: "system",
+    bundle: null,
     version: "hsd 8.0.0",
     data_dir: "/Volumes/WD/hsd-data",
     network: "main",

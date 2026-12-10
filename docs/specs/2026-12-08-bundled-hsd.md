@@ -1,6 +1,6 @@
 # Bundled hsd
 
-**Status:** proposed (2026-12-08); step 3 implemented (#216); the bundle's build moved to a repository of its own and to Node.js 26 (2026-12-10). Builds on [2026-10-24 Local node per network](./2026-10-24-local-node-per-network.md), which owns starting, adopting and stopping a node, and on [2026-12-07 Light mode](./2026-12-07-light-mode.md), the choice this makes reachable for a user without hsd.
+**Status:** proposed (2026-12-08); step 3 implemented (#216); the bundle's build moved to a repository of its own and to Node.js 26, its first release `hsd-bundle-8.0.0-1` is out and pinned, and step 2 is implemented (2026-12-10). Builds on [2026-10-24 Local node per network](./2026-10-24-local-node-per-network.md), which owns starting, adopting and stopping a node, and on [2026-12-07 Light mode](./2026-12-07-light-mode.md), the choice this makes reachable for a user without hsd.
 
 ## 1. Summary
 
@@ -21,7 +21,7 @@ Facts here are pinned to hsd 8.0.0 and Node.js 26.
 
 ## 3. Requirements
 
-Only R12 is implemented: each other requirement names the code that will enforce it and the test that will pin it. R1 to R3 name files of the bundle repository, R4 to R14 files of this one. When a step of this repository lands, `scripts/check-spec-refs.sh docs/specs/2026-12-08-bundled-hsd.md <from> <to>` checks its names (from R4 on; it searches this repository only), and a renamed test changes its line here in the same PR.
+R1 to R4, R8, R9 and R12 are implemented: each other requirement names the code that will enforce it and the test that will pin it. R1 to R3 name files of the bundle repository, R4 to R14 files of this one. When a step of this repository lands, `scripts/check-spec-refs.sh docs/specs/2026-12-08-bundled-hsd.md <from> <to>` checks its names (from R4 on; it searches this repository only), and a renamed test changes its line here in the same PR.
 
 ### 3.1 The bundle
 
@@ -84,7 +84,6 @@ Only R12 is implemented: each other requirement names the code that will enforce
 
 ## 5. Known gaps
 
-- **The bundle repository's scripts do not do all of R1 and R3 yet** (2026-12-10). They build and smoke-test every target, but their archive has `node/bin/node` and `hsd/node_modules` where R1 and the code of step 3 (`bundle_script`, `bundle_node`) want `node` and `node_modules` at the root, there is no per-file `manifest.json`, and the smoke test runs without the RPC key and with the runner's `PATH`. These close in step 1.
 - **macOS quarantine was shown from a shell, not from the app.** The smoke test marks every file quarantined and the node runs; whether a file the app downloaded itself is quarantined, and how a launch from the app treats it, is to be seen in step 4.
 - **GitHub's macOS arm64 runners can be short.** On 2026-12-10 one such job waited about 15 minutes and was cancelled twice with "not acquired by Runner" while the other targets passed. The release workflow publishes nothing until every target passed (R3), so a release may need a rerun.
 - **Unsigned files on Windows.** `node.exe` carries Node.js's signature; the three native modules carry none. Antivirus products may hold them back. Accepted: code signing costs money this project does not spend.
@@ -95,8 +94,8 @@ Only R12 is implemented: each other requirement names the code that will enforce
 
 Each step is one PR, useful on its own.
 
-1. **The bundle and its workflow** (R1 to R3), in the bundle repository: the layout, the manifest and the full checks of R3 in its scripts, its release workflow; first release `hsd-bundle-8.0.0-1`. No app change. The build and smoke test for all four targets are there already (see Known gaps for what they lack).
-2. **A two-part program and the pin** (R4, R8, R9): `hsd_command` runs `node` + script; the pin table; `binary_source` in `node_status`. Behind no UI yet: an installed bundle put there by hand runs.
+1. **The bundle and its workflow** (R1 to R3), in the bundle repository: the layout, the manifest and the full checks of R3 in its scripts, its release workflow; first release `hsd-bundle-8.0.0-1`. No app change. Done (DimazzzZ/namehold-hsd#1, released 2026-12-10).
+2. **A two-part program and the pin** (R4, R8, R9): `hsd_command` runs `node` + script; the pin table; `binary_source` in `node_status`. Behind no UI yet: an installed bundle put there by hand runs. Done; `node_status` also sends the pinned archive (`bundle`) for the screens of step 5.
 3. **Windows owns its node** (R12). Done in #216.
 4. **Download, check, unpack** (R5 to R7, R10, R11) with the secure confirmation.
 5. **The screens** (R13, R14), the user manual, the node setup guide, a section in SECURITY.md, and the smoke test.
