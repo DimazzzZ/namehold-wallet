@@ -411,8 +411,21 @@ fn a_confirmation_of_one_row_is_a_small_window() {
     );
     let (width, height) = secure_prompt::window_size(&one);
     assert_eq!(width, 560.0);
-    // Title, four lines of message at the most, one row, the buttons.
-    assert!((230.0..=270.0).contains(&height), "{height}");
+    // Padding 40, title 22, three lines of message 55.5, one row 36.5, the
+    // line of the scroll hint 14, the buttons 40, a gap of 14 before each of
+    // the five parts under the title, and 14 of slack.
+    assert_eq!(height, 278.0);
+}
+
+#[test]
+fn a_confirmation_keeps_the_line_of_its_scroll_hint() {
+    // Regression: the hint took its line from the box of rows when it showed,
+    // and a window without room for it could end with the rows squeezed out
+    // of sight and Confirm disabled for good.
+    let one = confirm_with("Review.", rows_of(1, "hs1q"));
+    let height = secure_prompt::window_size(&one).1;
+    // 40 + 22 + 14 + 18.5 + (14 + 36.5) + (14 + 14) + (14 + 40) + 14.
+    assert_eq!(height, 241.0);
 }
 
 #[test]
@@ -424,8 +437,9 @@ fn every_row_adds_its_height_until_the_window_is_as_tall_as_it_gets() {
     // A batch of forty names does not fit: the window stops at its old
     // height and the rows scroll.
     assert_eq!(height(40), 620.0);
-    // No rows at all still leaves the title, the message and the buttons.
-    assert_eq!(height(0), 200.0);
+    // No rows at all still leaves the title, the message, the hint's line and
+    // the buttons: 40 + 22 + 14 + 18.5 + (14 + 2) + (14 + 14) + (14 + 40) + 14.
+    assert_eq!(height(0), 207.0);
 }
 
 #[test]
@@ -476,4 +490,52 @@ fn a_passphrase_window_fits_its_fields_and_a_phrase_window_keeps_its_size() {
     assert_eq!(of("passphrase_new").1 - unlock, 56.0);
     assert_eq!(of("reveal"), (480.0, 440.0));
     assert_eq!(of("import"), (480.0, 440.0));
+}
+
+// --- fitted_height: the page says how much room it lacks ---
+
+#[test]
+fn a_window_short_of_room_grows_by_what_its_page_lacks() {
+    // macOS 27 lays the title bar over the page: a window asked 313 tall
+    // shows 281 of it, and its page asks for the 32 it lacks.
+    assert_eq!(
+        secure_prompt::fitted_height(313.0, 32.0, 620.0),
+        Some(345.0)
+    );
+    // A fraction of a pixel rounds up, so the last row is not cut.
+    assert_eq!(
+        secure_prompt::fitted_height(313.0, 31.2, 620.0),
+        Some(345.0)
+    );
+}
+
+#[test]
+fn a_window_grows_no_taller_than_these_windows_always_were() {
+    assert_eq!(
+        secure_prompt::fitted_height(600.0, 500.0, 620.0),
+        Some(620.0)
+    );
+    assert_eq!(secure_prompt::fitted_height(620.0, 40.0, 620.0), None);
+    assert_eq!(
+        secure_prompt::fitted_height(430.0, 40.0, 440.0),
+        Some(440.0)
+    );
+}
+
+#[test]
+fn a_page_that_lacks_nothing_or_says_nonsense_changes_nothing() {
+    for shortfall in [0.0, 0.5, -40.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(
+            secure_prompt::fitted_height(313.0, shortfall, 620.0),
+            None,
+            "{shortfall}"
+        );
+    }
+}
+
+#[test]
+fn the_tallest_window_is_the_old_fixed_size_of_each_kind() {
+    assert_eq!(secure_prompt::tallest_window("confirm"), 620.0);
+    assert_eq!(secure_prompt::tallest_window("passphrase"), 440.0);
+    assert_eq!(secure_prompt::tallest_window("reveal"), 440.0);
 }
