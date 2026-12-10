@@ -238,7 +238,9 @@ export function useRefreshTrades() {
     mutationFn: () => invoke<TradeRow[]>("exchange_refresh"),
     onSuccess: (trades) => {
       qc.setQueryData([...exchangeKey(profileId), "trades"], trades);
-      invalidate("offers", "myOffers", "btcBalance");
+      // The overview too: in light mode it carries whether a trade may start
+      // now (the explorer answers), which changes while the page is open.
+      invalidate("overview", "offers", "myOffers", "btcBalance");
     },
   });
 }

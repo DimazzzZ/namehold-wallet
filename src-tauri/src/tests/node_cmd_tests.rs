@@ -40,17 +40,30 @@ fn test_pick_hsd_path_no_match() {
     assert_eq!(result, None);
 }
 
+/// Two paths that exist on any system: this test program and the temp folder.
+fn two_existing_paths() -> (String, String) {
+    (
+        std::env::current_exe()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned(),
+        std::env::temp_dir().to_string_lossy().into_owned(),
+    )
+}
+
 #[test]
 fn test_pick_hsd_path_matches_existing_candidate() {
-    // /bin/sh exists on all unix systems
-    let result = node::pick_hsd_path(None, &["/nonexistent".to_string(), "/bin/sh".to_string()]);
-    assert_eq!(result, Some("/bin/sh".to_string()));
+    let (exists, _) = two_existing_paths();
+    let result = node::pick_hsd_path(None, &["/nonexistent".to_string(), exists.clone()]);
+    assert_eq!(result, Some(exists));
 }
 
 #[test]
 fn test_pick_hsd_path_first_match_wins() {
-    let result = node::pick_hsd_path(None, &["/bin/sh".to_string(), "/bin/ls".to_string()]);
-    assert_eq!(result, Some("/bin/sh".to_string()));
+    let (first, second) = two_existing_paths();
+    assert_ne!(first, second);
+    let result = node::pick_hsd_path(None, &[first.clone(), second]);
+    assert_eq!(result, Some(first));
 }
 
 // --- chain_paths_for_network tests ---
@@ -361,6 +374,91 @@ fn hsd_command_puts_the_api_key_in_the_environment_not_on_the_command_line() {
     assert!(args.contains(&"--log-level=info".to_string()), "{args:?}");
     assert!(args.contains(&"--network=regtest".to_string()), "{args:?}");
     assert!(args.contains(&"--prefix=/data".to_string()), "{args:?}");
+}
+
+/// A fresh folder to lay a bundle out in, removed when dropped.
+struct BundleDir(std::path::PathBuf);
+
+impl BundleDir {
+    fn new() -> BundleDir {
+        static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("namehold-bundle-test-{}-{seq}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        BundleDir(dir)
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for BundleDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn lay_out_bundle(root: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let script = node::bundle_script(root);
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::fs::write(&script, "// hsd").unwrap();
+    let node_exe = root.join(if cfg!(windows) { "node.exe" } else { "node" });
+    std::fs::write(&node_exe, "").unwrap();
+    (script, node_exe)
+}
+
+/// The app's bundle runs as the bundle's own Node.js on the bundle's start
+/// script, and everything a started node is told follows the script.
+#[test]
+fn the_apps_bundle_runs_as_its_own_node_on_its_start_script() {
+    let root = BundleDir::new();
+    let (script, node_exe) = lay_out_bundle(root.path());
+    let script_text = script.to_string_lossy().into_owned();
+    let mut cmd = node::hsd_program_under(&script_text, Some(root.path()));
+    assert_eq!(cmd.get_program(), node_exe.as_os_str());
+    assert_eq!(args_of(&cmd), vec![script_text.clone()]);
+    cmd.arg("--version");
+    assert_eq!(args_of(&cmd), vec![script_text, "--version".to_string()]);
+}
+
+/// Only the app's own bundle is run through the Node.js beside it. A script
+/// of the same shape in another folder (a configured path the user confirmed
+/// as that file, or an install found on the system) runs as it is, whatever
+/// executable sits next to it; so does the bundle without its Node.js, and
+/// any other file of the bundle.
+#[test]
+fn a_program_outside_the_apps_bundle_runs_as_it_is() {
+    let managed = BundleDir::new();
+    let (script, node_exe) = lay_out_bundle(managed.path());
+    let elsewhere = BundleDir::new();
+    let (foreign, _foreign_node) = lay_out_bundle(elsewhere.path());
+
+    let as_is = node::hsd_program_under(&foreign.to_string_lossy(), Some(managed.path()));
+    assert_eq!(as_is.get_program(), foreign.as_os_str());
+    assert_eq!(as_is.get_args().count(), 0);
+    assert_eq!(node::bundle_node_for(&foreign, Some(managed.path())), None);
+    // No bundle folder known: nothing is a bundle.
+    assert_eq!(node::bundle_node_for(&script, None), None);
+    // Another file of the bundle is not its start script.
+    let other = script.with_file_name("spvnode");
+    std::fs::write(&other, "// spv").unwrap();
+    assert_eq!(node::bundle_node_for(&other, Some(managed.path())), None);
+    assert_eq!(
+        node::bundle_node_for(
+            std::path::Path::new("/opt/homebrew/bin/hsd"),
+            Some(managed.path())
+        ),
+        None
+    );
+    // The bundle itself, until its Node.js is gone.
+    assert_eq!(
+        node::bundle_node_for(&script, Some(managed.path())),
+        Some(node_exe.clone())
+    );
+    std::fs::remove_file(&node_exe).unwrap();
+    assert_eq!(node::bundle_node_for(&script, Some(managed.path())), None);
 }
 
 /// No key, no node: hsd turns authentication off by itself on a loopback

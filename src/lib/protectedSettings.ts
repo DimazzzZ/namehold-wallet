@@ -25,8 +25,15 @@ export const PROTECTED_SETTING_KEYS: readonly string[] = [
   "allow_remote_broadcast",
   "hsd_path",
   "hsd_prefix",
-  "explorer_api_url",
-  "explorer_fallback_url",
+  // Each network's explorer and its fallback (spec 2026-12-10).
+  "explorer_api_url.main",
+  "explorer_api_url.testnet",
+  "explorer_api_url.regtest",
+  "explorer_api_url.simnet",
+  "explorer_fallback_url.main",
+  "explorer_fallback_url.testnet",
+  "explorer_fallback_url.regtest",
+  "explorer_fallback_url.simnet",
   "signer_session_timeout_seconds",
   "exchange_light_mode",
 ];

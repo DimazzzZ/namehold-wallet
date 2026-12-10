@@ -22,9 +22,11 @@ use crate::commands::settings::{
 };
 use crate::db;
 use crate::error::AppError;
+#[cfg(unix)]
+use crate::protected_settings::program_file_problem;
 use crate::protected_settings::{
-    program_file_problem, refuse_network_path, validate_hsd_path, validate_hsd_prefix,
-    validate_value, SettingChange, CONFIRM_TITLE,
+    refuse_network_path, validate_hsd_path, validate_hsd_prefix, validate_value, SettingChange,
+    CONFIRM_TITLE,
 };
 use crate::AppState;
 
@@ -190,7 +192,7 @@ async fn a_confirmed_change_is_written_after_one_row_per_change() {
         &app,
         &[
             ("node_rpc_url", "https://node.example.com:12037"),
-            ("explorer_api_url", "https://shakeshift.com"),
+            ("explorer_api_url.main", "https://shakeshift.com"),
         ],
     )
     .await
@@ -207,18 +209,18 @@ async fn a_confirmed_change_is_written_after_one_row_per_change() {
                 "http://127.0.0.1:12037 → https://node.example.com:12037".to_string()
             ),
             (
-                "Explorer URL".to_string(),
+                "Explorer URL (mainnet)".to_string(),
                 "the network's default explorer → https://shakeshift.com".to_string()
             ),
         ]
     );
-    assert_eq!(written, vec!["node_rpc_url", "explorer_api_url"]);
+    assert_eq!(written, vec!["node_rpc_url", "explorer_api_url.main"]);
     assert_eq!(
         raw_setting(&app, "node_rpc_url").as_deref(),
         Some("https://node.example.com:12037")
     );
     assert_eq!(
-        raw_setting(&app, "explorer_api_url").as_deref(),
+        raw_setting(&app, "explorer_api_url.main").as_deref(),
         Some("https://shakeshift.com")
     );
     let log = audit_details(&app).await;
@@ -461,7 +463,7 @@ async fn one_invalid_value_refuses_the_whole_request_unasked() {
     let err = save(
         &app,
         &[
-            ("explorer_api_url", "https://fine.example"),
+            ("explorer_api_url.main", "https://fine.example"),
             ("chain_source", "attacker_node"),
         ],
     )
@@ -470,7 +472,8 @@ async fn one_invalid_value_refuses_the_whole_request_unasked() {
 
     assert!(matches!(err, AppError::InvalidInput(_)), "{err}");
     assert_nothing_asked();
-    assert_eq!(raw_setting(&app, "explorer_api_url").as_deref(), Some(""));
+    // Not written: a network's explorer is absent until it is set.
+    assert_eq!(raw_setting(&app, "explorer_api_url.main"), None);
 }
 
 #[tokio::test]
@@ -611,7 +614,7 @@ async fn an_explorer_this_app_does_not_know_is_warned_about_and_can_still_be_sav
             .map(|(_, value)| value)
             .collect()
     }
-    for key in ["explorer_api_url", "explorer_fallback_url"] {
+    for key in ["explorer_api_url.main", "explorer_fallback_url.main"] {
         let found = warnings(&[(key, "https://e-hnsfans.example")]).await;
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].starts_with("e-hnsfans.example is not an explorer"));
@@ -633,8 +636,8 @@ async fn an_explorer_this_app_does_not_know_is_warned_about_and_can_still_be_sav
         }
     }
     let both = warnings(&[
-        ("explorer_api_url", "https://a.example"),
-        ("explorer_fallback_url", "https://b.example"),
+        ("explorer_api_url.main", "https://a.example"),
+        ("explorer_fallback_url.main", "https://b.example"),
     ])
     .await;
     assert_eq!(both.len(), 2, "{both:?}");
@@ -646,7 +649,11 @@ async fn an_explorer_this_app_does_not_know_is_warned_about_and_can_still_be_sav
 
 #[test]
 fn urls_must_be_http_or_https_with_a_host() {
-    for key in ["node_rpc_url", "explorer_api_url", "explorer_fallback_url"] {
+    for key in [
+        "node_rpc_url",
+        "explorer_api_url.main",
+        "explorer_fallback_url.main",
+    ] {
         for bad in [
             "ftp://node.example",
             "file:///etc/passwd",
@@ -1003,7 +1010,7 @@ async fn a_write_that_fails_part_way_leaves_every_setting_as_it_was() {
     let conn = migrated_conn();
     conn.execute_batch(
         "CREATE TRIGGER refuse_fallback BEFORE INSERT ON settings
-         WHEN NEW.key = 'explorer_fallback_url'
+         WHEN NEW.key = 'explorer_fallback_url.main'
          BEGIN SELECT RAISE(ABORT, 'refused by the test'); END;",
     )
     .unwrap();
@@ -1014,7 +1021,7 @@ async fn a_write_that_fails_part_way_leaves_every_setting_as_it_was() {
         &app,
         &[
             ("node_rpc_url", "https://node.example.com"),
-            ("explorer_fallback_url", "https://fallback.example"),
+            ("explorer_fallback_url.main", "https://fallback.example"),
         ],
     )
     .await

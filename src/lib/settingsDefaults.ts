@@ -29,13 +29,13 @@ export const MIN_SIGNER_SESSION_SECS = 60;
 export const MAX_SIGNER_SESSION_SECS = 3600;
 
 export const DEFAULT_SETTINGS: Settings = {
-  // Sending node (hsd RPC); reads come from the explorer below.
+  // Sending node (hsd RPC). Each network's explorer (`explorer_api_url.<network>`)
+  // has no stored default: an empty one reads as the network's default.
   node_rpc_url: "http://127.0.0.1:12037",
   node_rpc_api_key: "",
   hsd_prefix: "",
   hsd_path: "",
   autostart_hsd: "true",
-  explorer_api_url: "https://api.hnsfans.com",
   address_gap_limit: "20",
   signer_session_timeout_seconds: "900",
   onboarding_complete: "false",
@@ -47,7 +47,6 @@ export const DEFAULT_SETTINGS: Settings = {
   watchlist_notify_highest_bid_threshold_hns: "",
   background_sync_enabled: "1",
   node_mode: "full",
-  explorer_fallback_url: "",
   chain_source: "local_node",
   close_to_tray: "1",
   allow_remote_broadcast: "false",

@@ -166,10 +166,23 @@ fn seeded_conn_acct(url: &str, api_key: &str, acct: u32) -> rusqlite::Connection
 /// FILE-backed DB (the chain scanner reopens the DB by path, which an in-memory
 /// connection cannot share) can reuse the exact same profile fixture.
 pub(crate) fn seed_profile_into(conn: &rusqlite::Connection, url: &str, api_key: &str, acct: u32) {
+    seed_profile_as(conn, url, api_key, acct, PROFILE);
+}
+
+/// [`seed_profile_into`] under another profile id, for a test whose node
+/// keeps state per profile (light mode's wallet on the SPV node) and so must
+/// not meet an earlier run's.
+pub(crate) fn seed_profile_as(
+    conn: &rusqlite::Connection,
+    url: &str,
+    api_key: &str,
+    acct: u32,
+    profile: &str,
+) {
     let (addr, spk, pubkey) = leaf00_at(acct);
     db::queries::insert_wallet_profile(
         conn,
-        PROFILE,
+        profile,
         "RegIT",
         "mnemonic_hot",
         "regtest",
@@ -178,7 +191,7 @@ pub(crate) fn seed_profile_into(conn: &rusqlite::Connection, url: &str, api_key:
         false,
     )
     .unwrap();
-    db::queries::set_active_profile(conn, PROFILE).unwrap();
+    db::queries::set_active_profile(conn, profile).unwrap();
     db::queries::set_setting(conn, "node_rpc_url", url).unwrap();
     db::queries::set_setting(conn, "node_rpc_api_key", api_key).unwrap();
 
@@ -187,7 +200,7 @@ pub(crate) fn seed_profile_into(conn: &rusqlite::Connection, url: &str, api_key:
             (wallet_profile_id, account_index, branch, child_index,
              address, script_pubkey_hex, public_key_hex)
          VALUES (?1, ?2, 0, 0, ?3, ?4, ?5)",
-        params![PROFILE, acct as i64, addr, spk, pubkey],
+        params![profile, acct as i64, addr, spk, pubkey],
     )
     .unwrap();
 
@@ -203,7 +216,7 @@ pub(crate) fn seed_profile_into(conn: &rusqlite::Connection, url: &str, api_key:
                 (wallet_profile_id, account_index, branch, child_index,
                  address, script_pubkey_hex, public_key_hex)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![PROFILE, acct as i64, branch, idx, a, s, hex::encode(pk)],
+            params![profile, acct as i64, branch, idx, a, s, hex::encode(pk)],
         )
         .unwrap();
     }
@@ -227,9 +240,14 @@ pub(crate) fn app_with(conn: rusqlite::Connection) -> tauri::App<tauri::test::Mo
 }
 
 pub(crate) fn unlock(app: &tauri::App<tauri::test::MockRuntime>) {
+    unlock_as(app, PROFILE);
+}
+
+/// [`unlock`] for another profile id (see [`seed_profile_as`]).
+pub(crate) fn unlock_as(app: &tauri::App<tauri::test::MockRuntime>, profile: &str) {
     let state = app.state::<AppState>();
     *state.signer.lock().unwrap() = Some(SignerSession::unlock(
-        PROFILE.to_string(),
+        profile.to_string(),
         NET,
         master(),
         600_000,
@@ -1360,6 +1378,16 @@ pub(crate) fn file_backed_app(
     key: &str,
     acct: u32,
 ) -> (std::path::PathBuf, tauri::App<tauri::test::MockRuntime>) {
+    file_backed_app_as(url, key, acct, PROFILE)
+}
+
+/// [`file_backed_app`] under another profile id (see [`seed_profile_as`]).
+pub(crate) fn file_backed_app_as(
+    url: &str,
+    key: &str,
+    acct: u32,
+    profile: &str,
+) -> (std::path::PathBuf, tauri::App<tauri::test::MockRuntime>) {
     let db_path = std::env::temp_dir().join(format!(
         "namehold_live_{}_{}.db",
         std::process::id(),
@@ -1372,7 +1400,7 @@ pub(crate) fn file_backed_app(
     let conn = rusqlite::Connection::open(&db_path).unwrap();
     conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
     db::migrations::run(&conn).unwrap();
-    seed_profile_into(&conn, url, key, acct);
+    seed_profile_as(&conn, url, key, acct, profile);
     drop(conn);
 
     let conn = rusqlite::Connection::open(&db_path).unwrap();

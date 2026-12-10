@@ -1116,6 +1116,29 @@ fn conn_with_active_regtest(node_url: &str) -> rusqlite::Connection {
     conn
 }
 
+/// Seen on Windows 2026-12-10: the app started while its node already ran, so
+/// its autostart was refused with "already running"; after Stop that note was
+/// what Settings showed as the node's last error. A stop by the user ends
+/// whatever the last start had to say.
+#[tokio::test]
+#[serial_test::serial(hsd_home)]
+async fn a_stop_clears_what_the_last_start_was_refused_for() {
+    use crate::noncustodial::network::Network;
+    let conn = conn_with_active_regtest("http://127.0.0.1:1");
+    let app = app_with(conn);
+    crate::commands::local_node::note_start_result(
+        Network::Regtest,
+        Some("The Regtest node is already running.".into()),
+    );
+    stop_hsd(app.state())
+        .await
+        .expect("stop_hsd is best-effort");
+    assert_eq!(
+        crate::commands::local_node::start_failure(Network::Regtest),
+        None
+    );
+}
+
 /// stop_hsd with no node of the network reachable still succeeds, flips
 /// node_rpc_alive → false, and records an audit log row.
 #[tokio::test]
@@ -1596,17 +1619,24 @@ fn network_scoped_data_dir_keeps_mainnet_at_base() {
 
 #[test]
 fn network_scoped_data_dir_scopes_non_mainnet_under_base() {
+    // Built with the system's separator: `\\` on Windows.
+    let under = |n: &str| {
+        std::path::Path::new("/data/hsd")
+            .join(n)
+            .to_string_lossy()
+            .into_owned()
+    };
     assert_eq!(
         network_scoped_data_dir("/data/hsd", Network::Regtest),
-        "/data/hsd/regtest"
+        under("regtest")
     );
     assert_eq!(
         network_scoped_data_dir("/data/hsd", Network::Testnet),
-        "/data/hsd/testnet"
+        under("testnet")
     );
     assert_eq!(
         network_scoped_data_dir("/data/hsd", Network::Simnet),
-        "/data/hsd/simnet"
+        under("simnet")
     );
 }
 
@@ -1908,10 +1938,7 @@ fn regtest_info_mock_body() -> &'static str {
 #[serial_test::serial(hsd_home)]
 async fn an_own_node_not_answering_yet_is_starting() {
     let app = app_with(conn_with_active_regtest("http://127.0.0.1:1"));
-    let child = std::process::Command::new("sleep")
-        .arg("60")
-        .spawn()
-        .unwrap();
+    let child = lives_for(60).spawn().unwrap();
     app.state::<AppState>()
         .hsd_children
         .lock()
@@ -1951,10 +1978,7 @@ async fn an_own_node_silent_long_after_its_start_is_not_starting() {
         Network::Regtest,
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    let mut left = std::process::Command::new("sleep")
-        .arg("60")
-        .spawn()
-        .unwrap();
+    let mut left = lives_for(60).spawn().unwrap();
     write_pid_file(&dir, left.id()).unwrap();
     // Recorded at its start, two hours ago.
     std::fs::File::options()
@@ -2002,10 +2026,7 @@ fn app_with_left_regtest_node(
         Network::Regtest,
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    let left = std::process::Command::new("sleep")
-        .arg("60")
-        .spawn()
-        .unwrap();
+    let left = lives_for(60).spawn().unwrap();
     write_pid_file(&dir, left.id()).unwrap();
     std::fs::File::options()
         .write(true)
@@ -2040,6 +2061,11 @@ async fn a_running_own_node_has_not_failed_to_start_whatever_its_log_holds() {
     crate::commands::local_node::note_start_result(
         crate::noncustodial::network::Network::Regtest,
         None,
+    );
+    // So is a user's stop (stop_hsd tests leave regtest's).
+    crate::commands::local_node::note_stopped(
+        crate::noncustodial::network::Network::Regtest,
+        false,
     );
 
     // It never answered this app: still starting.
@@ -2192,10 +2218,7 @@ async fn an_own_node_that_answers_is_own_and_not_starting() {
         .create_async()
         .await;
     let app = app_with(conn_with_active_regtest(&server.url()));
-    let child = std::process::Command::new("sleep")
-        .arg("60")
-        .spawn()
-        .unwrap();
+    let child = lives_for(60).spawn().unwrap();
     app.state::<AppState>()
         .hsd_children
         .lock()
@@ -2236,7 +2259,7 @@ async fn resync_refuses_an_outside_node_when_our_child_has_exited() {
     let chain = std::path::Path::new(&prefix).join("regtest").join("chain");
     std::fs::create_dir_all(&chain).unwrap();
     let app = app_with(conn);
-    let mut dead = std::process::Command::new("true").spawn().unwrap();
+    let mut dead = exits_at_once().spawn().unwrap();
     let _ = dead.wait();
     app.state::<AppState>()
         .hsd_children
@@ -2347,4 +2370,73 @@ async fn a_synced_node_is_not_asked_for_its_peers() {
     assert_eq!(v["synced"], serde_json::json!(true), "{v}");
     assert_eq!(v["network_height"], serde_json::Value::Null);
     peers.assert_async().await;
+}
+
+/// Seen on Linux 2026-12-10: the user stopped a light-mode node whose log held
+/// the `[error] … Assertion failed` lines hsd writes while it rolls its chain
+/// back, and Settings said "hsd failed to start" under "Stopped". A node the
+/// user stopped did not fail to start; the log says so again only after the
+/// next start.
+#[tokio::test]
+#[serial_test::serial(hsd_home)]
+async fn a_node_the_user_stopped_has_not_failed_to_start_whatever_its_log_holds() {
+    use crate::commands::local_node::network_scoped_data_dir;
+    use crate::noncustodial::network::Network;
+    let base = crate::tests::command_helpers::TempDir::new();
+    let conn = conn_with_active_regtest("http://127.0.0.1:1");
+    db::queries::set_setting(&conn, "hsd_prefix", base.path().to_str().unwrap()).unwrap();
+    let dir = std::path::PathBuf::from(network_scoped_data_dir(
+        base.path().to_str().unwrap(),
+        Network::Regtest,
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("namehold-hsd.log"), A_FAILED_RPC_CALL_IN_THE_LOG).unwrap();
+    let app = app_with(conn);
+    // Both marks are kept per network for the whole process; other tests
+    // leave regtest's behind.
+    crate::commands::local_node::note_start_result(Network::Regtest, None);
+    crate::commands::local_node::note_stopped(Network::Regtest, false);
+
+    // Before any stop the log is what there is to say.
+    let v = node_status(app.state()).await.unwrap();
+    assert!(v["last_error"].as_str().is_some(), "{v}");
+
+    stop_hsd(app.state())
+        .await
+        .expect("stop_hsd is best-effort");
+    let v = node_status(app.state()).await.unwrap();
+    assert_eq!(v["last_error"], serde_json::Value::Null, "{v}");
+    crate::commands::local_node::note_stopped(Network::Regtest, false);
+}
+
+/// A process that lives about `secs` seconds, on any system: `sleep` has no
+/// Windows program, so there `ping` waits a second between its packets.
+fn lives_for(secs: u64) -> std::process::Command {
+    #[cfg(windows)]
+    {
+        let mut c = std::process::Command::new("ping");
+        c.args(["-n", &(secs + 1).to_string(), "127.0.0.1"])
+            .stdout(std::process::Stdio::null());
+        c
+    }
+    #[cfg(not(windows))]
+    {
+        let mut c = std::process::Command::new("sleep");
+        c.arg(secs.to_string());
+        c
+    }
+}
+
+/// A process that exits at once, on any system.
+fn exits_at_once() -> std::process::Command {
+    #[cfg(windows)]
+    {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "exit 0"]);
+        c
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new("true")
+    }
 }

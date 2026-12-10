@@ -87,7 +87,8 @@ describe("Settings — explorer base URL (Task 11 / S1)", () => {
     // confirmed in the secure window, and never through update_setting.
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("update_protected_settings", {
-        changes: [{ key: "explorer_api_url", value: "https://my.explorer.example" }],
+        // No wallet is active: mainnet's own explorer (spec 2026-12-10 R2).
+        changes: [{ key: "explorer_api_url.main", value: "https://my.explorer.example" }],
       }),
     );
     expect(
@@ -96,5 +97,63 @@ describe("Settings — explorer base URL (Task 11 / S1)", () => {
       ),
     ).toBe(false);
     await waitFor(() => expect(screen.queryByTestId("settings-save")).toBeNull());
+  });
+});
+
+describe("Settings — the explorer of the active wallet's network (spec 2026-12-10 R2)", () => {
+  it("shows and saves a regtest wallet's own explorer, not mainnet's", async () => {
+    loadSettings({
+      "explorer_api_url.main": "https://main.example",
+      "explorer_api_url.regtest": "http://127.0.0.1:8790",
+    });
+    invokeMock.mockImplementation((cmd: string) =>
+      cmd === "list_wallet_profiles"
+        ? Promise.resolve([
+            { id: "p1", label: "W", kind: "mnemonic_hot", network: "regtest", active: true },
+          ])
+        : routeSettingsCommand(cmd),
+    );
+    renderSettings();
+    const input = await screen.findByTestId("explorer-url-input");
+    await waitFor(() => expect(input).toHaveValue("http://127.0.0.1:8790"));
+    expect(screen.getByText("Explorer base URL for regtest (reads)")).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "http://127.0.0.1:8799" } });
+    fireEvent.click(await screen.findByTestId("settings-save"));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("update_protected_settings", {
+        changes: [{ key: "explorer_api_url.regtest", value: "http://127.0.0.1:8799" }],
+      }),
+    );
+  });
+});
+
+describe("Settings — the explorer field's placeholder follows the wallet's network", () => {
+  // Regression (QA 2026-12-09): a regtest wallet's field showed
+  // https://api.hnsfans.com, though no explorer is used there unless one is set.
+  const withProfile = (network: string) =>
+    invokeMock.mockImplementation((cmd: string) =>
+      cmd === "list_wallet_profiles"
+        ? Promise.resolve([{ id: "p1", label: "W", kind: "mnemonic_hot", network, active: true }])
+        : routeSettingsCommand(cmd),
+    );
+
+  it("names HNSFans for a mainnet wallet", async () => {
+    withProfile("mainnet");
+    renderSettings();
+    const input = await screen.findByTestId("explorer-url-input");
+    await waitFor(() => expect(input).toHaveAttribute("placeholder", "https://api.hnsfans.com"));
+  });
+
+  it("says there is none by default for a regtest wallet", async () => {
+    withProfile("regtest");
+    renderSettings();
+    const input = await screen.findByTestId("explorer-url-input");
+    await waitFor(() =>
+      expect(input).toHaveAttribute(
+        "placeholder",
+        "None on regtest: set one to read from an explorer",
+      ),
+    );
   });
 });

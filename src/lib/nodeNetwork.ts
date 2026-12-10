@@ -53,6 +53,18 @@ export function networkNodeSettingKey(
   return `${base}.${profileNetwork === "mainnet" ? "main" : profileNetwork}`;
 }
 
+/**
+ * The settings key of a network's explorer setting (spec 2026-12-10 R1):
+ * `explorer_api_url.regtest`. With no wallet active, mainnet's.
+ */
+export function networkExplorerSettingKey(
+  base: "explorer_api_url" | "explorer_fallback_url",
+  profileNetwork: string | null,
+): string {
+  const network = profileNetwork ?? "mainnet";
+  return `${base}.${network === "mainnet" ? "main" : network}`;
+}
+
 /** Why Stop is disabled for a node Namehold did not start (R7); the backend's refusal says the same. */
 export const OUTSIDE_NODE_NOT_STOPPED =
   "This node was not started by Namehold, so Namehold does not stop it.";

@@ -4,8 +4,10 @@
 
 use std::collections::HashMap;
 
+#[cfg(unix)]
+use crate::protected_settings::validate_hsd_prefix;
 use crate::protected_settings::{
-    confirmation_rows, validate_hsd_path, validate_hsd_prefix, validate_value, PlannedChange,
+    confirmation_rows, validate_hsd_path, validate_value, PlannedChange,
 };
 
 fn change(key: &str, old: &str, new: &str) -> PlannedChange {
@@ -38,7 +40,7 @@ fn an_empty_value_is_shown_in_words_for_each_key() {
     let shown = rows(&[
         change("signer_session_timeout_seconds", "", "600"),
         change("node_rpc_url", "", "https://node.example"),
-        change("explorer_fallback_url", "", "https://api.hnsfans.com"),
+        change("explorer_fallback_url.main", "", "https://api.hnsfans.com"),
         change("some_other_key", "", "x"),
     ]);
     assert_eq!(
@@ -53,7 +55,7 @@ fn an_empty_value_is_shown_in_words_for_each_key() {
                 "the default node → https://node.example".to_owned()
             ),
             (
-                "Explorer fallback URL".to_owned(),
+                "Explorer fallback URL (mainnet)".to_owned(),
                 "none → https://api.hnsfans.com".to_owned()
             ),
             // A key without a label of its own is shown as itself.

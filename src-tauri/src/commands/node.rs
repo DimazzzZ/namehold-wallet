@@ -44,10 +44,12 @@ pub(crate) fn pick_hsd_path(override_path: Option<&str>, candidates: &[String]) 
 /// so the user's shell PATH isn't available — we must look in the usual dirs).
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) fn hsd_candidates() -> Vec<String> {
-    let mut candidates = vec![
+    // An hsd Namehold keeps for itself comes before one found on the system.
+    let mut candidates: Vec<String> = bundled_hsd_script().into_iter().collect();
+    candidates.extend([
         "/opt/homebrew/bin/hsd".to_string(),
         "/usr/local/bin/hsd".to_string(),
-    ];
+    ]);
     if let Ok(home) = std::env::var("HOME") {
         candidates.push(format!("{home}/.npm-global/bin/hsd"));
         candidates.push(format!("{home}/.npm/bin/hsd"));
@@ -63,6 +65,89 @@ pub(crate) fn hsd_candidates() -> Vec<String> {
         }
     }
     candidates
+}
+
+/// The bundle of hsd Namehold keeps under its own folder, by its id.
+pub(crate) const HSD_BUNDLE_ID: &str = "8.0.0-1";
+
+/// hsd's start script inside a bundle rooted at `root`.
+pub(crate) fn bundle_script(root: &std::path::Path) -> std::path::PathBuf {
+    root.join("node_modules")
+        .join("hsd")
+        .join("bin")
+        .join("hsd")
+}
+
+/// The Node.js executable of a bundle rooted at `root`.
+fn bundle_node(root: &std::path::Path) -> std::path::PathBuf {
+    root.join(if cfg!(windows) { "node.exe" } else { "node" })
+}
+
+/// The one folder a bundle is run from: `~/.namehold/hsd/<id>`, inside the
+/// app's own folder, beside the wallet database.
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn managed_bundle_root() -> Option<std::path::PathBuf> {
+    let home = std::env::var("HOME")
+        .ok()
+        .filter(|h| !h.is_empty())
+        .or_else(|| std::env::var("USERPROFILE").ok())?;
+    Some(
+        std::path::Path::new(&home)
+            .join(".namehold")
+            .join("hsd")
+            .join(HSD_BUNDLE_ID),
+    )
+}
+
+/// The start script of the app's hsd bundle, when the bundle is there.
+#[cfg_attr(coverage_nightly, coverage(off))]
+fn bundled_hsd_script() -> Option<String> {
+    let root = managed_bundle_root()?;
+    let script = bundle_script(&root);
+    bundle_node_for(&script, Some(&root)).map(|_| script.to_string_lossy().to_string())
+}
+
+/// The Node.js that runs `program`: the app's bundle's own, and only when
+/// `program` is that bundle's start script. A script of the same shape
+/// anywhere else (a configured `hsd_path`, an install found on the system)
+/// gets none: the user confirmed that file, not an executable beside it.
+pub(crate) fn bundle_node_for(
+    program: &std::path::Path,
+    managed_root: Option<&std::path::Path>,
+) -> Option<std::path::PathBuf> {
+    let root = managed_root?;
+    let node = bundle_node(root);
+    (program == bundle_script(root) && program.is_file() && node.is_file()).then_some(node)
+}
+
+/// The command that runs the hsd at `binary`. The app's bundle is a script
+/// beside its own Node.js and runs as `node <script>`: Windows runs no script
+/// by its first line, and elsewhere that line would pick whatever `node` the
+/// system has. Any other program runs as it is. On Windows the process gets
+/// no console window.
+pub(crate) fn hsd_program(binary: &str) -> Command {
+    hsd_program_under(binary, managed_bundle_root().as_deref())
+}
+
+/// [`hsd_program`] with the app's bundle folder given.
+pub(crate) fn hsd_program_under(binary: &str, managed_root: Option<&std::path::Path>) -> Command {
+    #[allow(unused_mut)]
+    let mut cmd = match bundle_node_for(std::path::Path::new(binary), managed_root) {
+        Some(node) => {
+            let mut cmd = Command::new(node);
+            cmd.arg(binary);
+            cmd
+        }
+        None => Command::new(binary),
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        /// CREATE_NO_WINDOW
+        const NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(NO_WINDOW);
+    }
+    cmd
 }
 
 /// Locate the hsd binary: an explicit `hsd_path` override first, then common
@@ -118,7 +203,7 @@ pub(crate) fn hsd_binary_to_run(configured: Option<&str>) -> Result<String, AppE
 /// `hsd --version`, if the binary runs.
 /// Visibility: `pub(crate)` solely for unit-test access — no behavior change.
 pub(crate) fn get_hsd_version(binary: &str) -> Option<String> {
-    let output = Command::new(binary).arg("--version").output().ok()?;
+    let output = hsd_program(binary).arg("--version").output().ok()?;
     if output.status.success() {
         let v = String::from_utf8_lossy(&output.stdout).trim().to_string();
         (!v.is_empty()).then_some(v)
@@ -360,6 +445,14 @@ pub async fn node_status(state: State<'_, AppState>) -> Result<serde_json::Value
         // lines its log holds (a node that fails one RPC call logs a stack):
         // the only thing to say about it is that it has stopped answering.
         (None, Ok(_)) if own => not_answering.then(|| (not_answering_sentence(&state), false)),
+        // A node the user stopped did not fail to start, whatever its log
+        // holds (see `local_node::note_stopped`).
+        (None, Ok(_))
+            if active_profile_network_opt(&state)
+                .is_some_and(crate::commands::local_node::stopped_by_user) =>
+        {
+            None
+        }
         // A refused start comes before hsd writes a log, and is newer than it.
         (None, Ok(_)) => active_profile_network_opt(&state)
             .and_then(crate::commands::local_node::start_failure)
@@ -591,7 +684,7 @@ pub(crate) fn hsd_command(
                 .to_string(),
         ));
     }
-    let mut cmd = Command::new(binary);
+    let mut cmd = hsd_program(binary);
     cmd.arg(format!("--prefix={prefix}"));
     cmd.env(HSD_API_KEY_ENV, api_key);
     cmd.arg("--no-auth=false");
@@ -750,6 +843,10 @@ pub(crate) fn create_hsd_log(path: &std::path::Path) -> std::io::Result<std::fs:
 #[tauri::command]
 pub async fn start_hsd(state: State<'_, AppState>) -> Result<serde_json::Value, AppError> {
     let network = active_profile_network_opt(&state);
+    // A start ends the user's stop: its log speaks for it again.
+    if let Some(network) = network {
+        crate::commands::local_node::note_stopped(network, false);
+    }
     let result = start_hsd_inner(state).await;
     if let Some(network) = network {
         crate::commands::local_node::note_start_result(
@@ -1107,6 +1204,11 @@ pub async fn stop_hsd(state: State<'_, AppState>) -> Result<(), AppError> {
     state
         .node_rpc_alive
         .store(false, std::sync::atomic::Ordering::Relaxed);
+    // A stop ends what the last start had to say: an autostart refused
+    // because this node already ran would otherwise read as the stopped
+    // node's last error (seen on Windows 2026-12-10).
+    crate::commands::local_node::note_start_result(network, None);
+    crate::commands::local_node::note_stopped(network, true);
 
     let db = state.db.lock().map_err(|e| AppError::Lock(e.to_string()))?;
     db.execute(
