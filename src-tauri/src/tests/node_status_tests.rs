@@ -2064,6 +2064,11 @@ async fn a_running_own_node_has_not_failed_to_start_whatever_its_log_holds() {
         crate::noncustodial::network::Network::Regtest,
         None,
     );
+    // So is a user's stop (stop_hsd tests leave regtest's).
+    crate::commands::local_node::note_stopped(
+        crate::noncustodial::network::Network::Regtest,
+        false,
+    );
 
     // It never answered this app: still starting.
     let v = node_status(app.state()).await.unwrap();
@@ -2370,4 +2375,41 @@ async fn a_synced_node_is_not_asked_for_its_peers() {
     assert_eq!(v["synced"], serde_json::json!(true), "{v}");
     assert_eq!(v["network_height"], serde_json::Value::Null);
     peers.assert_async().await;
+}
+
+/// Seen on Linux 2026-12-10: the user stopped a light-mode node whose log held
+/// the `[error] … Assertion failed` lines hsd writes while it rolls its chain
+/// back, and Settings said "hsd failed to start" under "Stopped". A node the
+/// user stopped did not fail to start; the log says so again only after the
+/// next start.
+#[tokio::test]
+#[serial_test::serial(hsd_home)]
+async fn a_node_the_user_stopped_has_not_failed_to_start_whatever_its_log_holds() {
+    use crate::commands::local_node::network_scoped_data_dir;
+    use crate::noncustodial::network::Network;
+    let base = crate::tests::command_helpers::TempDir::new();
+    let conn = conn_with_active_regtest("http://127.0.0.1:1");
+    db::queries::set_setting(&conn, "hsd_prefix", base.path().to_str().unwrap()).unwrap();
+    let dir = std::path::PathBuf::from(network_scoped_data_dir(
+        base.path().to_str().unwrap(),
+        Network::Regtest,
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("namehold-hsd.log"), A_FAILED_RPC_CALL_IN_THE_LOG).unwrap();
+    let app = app_with(conn);
+    // Both marks are kept per network for the whole process; other tests
+    // leave regtest's behind.
+    crate::commands::local_node::note_start_result(Network::Regtest, None);
+    crate::commands::local_node::note_stopped(Network::Regtest, false);
+
+    // Before any stop the log is what there is to say.
+    let v = node_status(app.state()).await.unwrap();
+    assert!(v["last_error"].as_str().is_some(), "{v}");
+
+    stop_hsd(app.state())
+        .await
+        .expect("stop_hsd is best-effort");
+    let v = node_status(app.state()).await.unwrap();
+    assert_eq!(v["last_error"], serde_json::Value::Null, "{v}");
+    crate::commands::local_node::note_stopped(Network::Regtest, false);
 }

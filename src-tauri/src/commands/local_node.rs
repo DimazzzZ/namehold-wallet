@@ -555,6 +555,34 @@ pub(crate) fn note_start_result(network: Network, failure: Option<String>) {
     };
 }
 
+/// Networks whose node the user stopped, until the next start. The log of a
+/// node that ran holds lines hsd writes at the error level while it works
+/// (a light wallet's rollback fails its own RPC calls for a minute or two);
+/// under a node the user stopped they say nothing about a start.
+static STOPPED_BY_USER: std::sync::Mutex<Option<std::collections::HashSet<Network>>> =
+    std::sync::Mutex::new(None);
+
+pub(crate) fn note_stopped(network: Network, stopped: bool) {
+    let mut guard = match STOPPED_BY_USER.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    let set = guard.get_or_insert_with(Default::default);
+    if stopped {
+        set.insert(network);
+    } else {
+        set.remove(&network);
+    }
+}
+
+pub(crate) fn stopped_by_user(network: Network) -> bool {
+    let guard = match STOPPED_BY_USER.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    guard.as_ref().is_some_and(|s| s.contains(&network))
+}
+
 pub(crate) fn start_failure(network: Network) -> Option<String> {
     let guard = match START_FAILURE.lock() {
         Ok(g) => g,

@@ -445,6 +445,14 @@ pub async fn node_status(state: State<'_, AppState>) -> Result<serde_json::Value
         // lines its log holds (a node that fails one RPC call logs a stack):
         // the only thing to say about it is that it has stopped answering.
         (None, Ok(_)) if own => not_answering.then(|| (not_answering_sentence(&state), false)),
+        // A node the user stopped did not fail to start, whatever its log
+        // holds (see `local_node::note_stopped`).
+        (None, Ok(_))
+            if active_profile_network_opt(&state)
+                .is_some_and(crate::commands::local_node::stopped_by_user) =>
+        {
+            None
+        }
         // A refused start comes before hsd writes a log, and is newer than it.
         (None, Ok(_)) => active_profile_network_opt(&state)
             .and_then(crate::commands::local_node::start_failure)
@@ -835,6 +843,10 @@ pub(crate) fn create_hsd_log(path: &std::path::Path) -> std::io::Result<std::fs:
 #[tauri::command]
 pub async fn start_hsd(state: State<'_, AppState>) -> Result<serde_json::Value, AppError> {
     let network = active_profile_network_opt(&state);
+    // A start ends the user's stop: its log speaks for it again.
+    if let Some(network) = network {
+        crate::commands::local_node::note_stopped(network, false);
+    }
     let result = start_hsd_inner(state).await;
     if let Some(network) = network {
         crate::commands::local_node::note_start_result(
@@ -1196,6 +1208,7 @@ pub async fn stop_hsd(state: State<'_, AppState>) -> Result<(), AppError> {
     // because this node already ran would otherwise read as the stopped
     // node's last error (seen on Windows 2026-12-10).
     crate::commands::local_node::note_start_result(network, None);
+    crate::commands::local_node::note_stopped(network, true);
 
     let db = state.db.lock().map_err(|e| AppError::Lock(e.to_string()))?;
     db.execute(
