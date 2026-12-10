@@ -2549,3 +2549,100 @@ async fn run_light(
         eprintln!("{profile}: {e}");
     }
 }
+
+/// Spec 2026-12-08 R11: a light-mode sync runs the exchange step, the
+/// daemon's as the app's. Regression: `run_sync_steps` ran it only on a full
+/// node, next to Shakedex, so a light-mode Seller's offers were not renewed
+/// and a take went unanswered until the Exchange page's Refresh. Seen here
+/// by the step publishing the profile's live offer on its relay.
+#[tokio::test]
+async fn live_a_light_mode_sync_runs_the_exchange_step() {
+    let Some((full_url, spv_url, key)) = light_env() else {
+        eprintln!(
+            "skip live_a_light_mode_sync: set HNS_IT_LIGHT_URL (scripts/regtest.sh start-light)"
+        );
+        return;
+    };
+    let full = NodeRpcClient::new(&full_url, &key, ChainSource::LocalNode);
+    let spv = NodeRpcClient::new(&spv_url, &key, ChainSource::SpvNode);
+    let acct = unique_acct();
+    let (addr, _, _) = leaf00_at(acct);
+    let profile = crate::commands::secure_prompt::random_id();
+    let (db_path, _app) =
+        crate::tests::live_node_it::file_backed_app_as(&spv_url, &key, acct, &profile);
+
+    let mut relay = mockito::Server::new_async().await;
+    let published = relay
+        .mock("POST", "/v1/offers")
+        .with_status(201)
+        .with_body("{}")
+        .create_async()
+        .await;
+    let _reads = relay
+        .mock("GET", mockito::Matcher::Any)
+        .with_body(r#"{"now":0,"offers":[],"messages":[]}"#)
+        .create_async()
+        .await;
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        db::queries::set_setting(&conn, "node_mode", "spv").unwrap();
+        db::queries::set_setting(&conn, "exchange_light_mode", "true").unwrap();
+        db::queries::set_setting(
+            &conn,
+            &format!("exchange_relay_url.{}", NET.as_str()),
+            &relay.url(),
+        )
+        .unwrap();
+        enable_exchange(&conn, &profile, &fx::seller_master());
+        // A live sell offer the step has not published yet.
+        let offer_key = relay_msg::new_relay_key();
+        let offer = Offer {
+            version: 1,
+            network: NET.as_str().into(),
+            side: Side::Sell,
+            price_msat_per_hns: 20_000,
+            min_hns: 100_000_000,
+            max_hns: 1_000_000_000,
+            maker_relay_pubkey: relay_msg::relay_pubkey_hex(&offer_key),
+            created_at: unix_now(),
+            expires_at: unix_now() + 86_400,
+            nonce: relay_msg::random_hex16(),
+        }
+        .sign(&offer_key)
+        .unwrap();
+        store::insert_offer(
+            &conn,
+            &profile,
+            &store::OwnOffer {
+                id: offer.offer.id(),
+                network: NET.as_str().into(),
+                side: Side::Sell,
+                signed: offer,
+                relay_key: offer_key,
+                live: true,
+                last_published_at: None,
+                last_error: None,
+                total_hns: None,
+            },
+            unix_now(),
+        )
+        .unwrap();
+    }
+
+    full.generate_to_address(2, &addr).await.expect("mine");
+    wait_for("the SPV node to reach the tip", || {
+        spv_caught_up(&full, &spv)
+    })
+    .await;
+    // The first sync makes the light wallet and its node rereads the chain,
+    // so the exchange waits (R2); a later sync, once the node is back, steps
+    // the exchange and publishes the offer.
+    wait_for("a light-mode sync to step the exchange", || {
+        let (db_path, profile, published) = (&db_path, &profile, &published);
+        async move {
+            sync(db_path, profile).await;
+            published.matched_async().await
+        }
+    })
+    .await;
+}

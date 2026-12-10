@@ -60,8 +60,8 @@ Each requirement names the code that enforces it and the tests that pin it. When
 **R10 — A spend goes out again until it is in a block.** An SPV node cannot say whether its peers took a transaction, and its wallet learns its own transaction only once mined. In light mode the claim, the reveal and the refund are sent on every step until the light wallet has them in a block; a send whose fate is not known is a send, not an error, and its first time is recorded as on a full node. A transaction the light wallet has in a block is not sent again.
 *Enforced:* `exchange_io/runner.rs::send_hns`. *Pinned:* `exchange_light_tests::{a_claim_the_wallet_has_not_seen_mined_is_sent_again, a_send_of_unknown_fate_is_not_an_error}`, and against real hsd `live_light_it::{live_a_light_mode_seller_and_a_full_node_buyer_complete_a_trade, live_a_light_mode_sellers_lock_watched_late_is_found_and_refunded, live_a_trade_completes_with_both_sides_in_light_mode}`.
 
-**R11 — The daemon applies every rule above.** The exchange step is the same in the app and in the background daemon; with the node refused (R1, R2) neither reads nor sends.
-*Enforced:* `exchange_io/env.rs::sync_step`. *Pinned:* `exchange_layering_tests::the_sync_step_applies_the_node_rule_and_sends_only_through_the_gates`.
+**R11 — The daemon applies every rule above.** The exchange step is the same in the app and in the background daemon; with the node refused (R1, R2) neither reads nor sends. A light-mode sync runs it as a full node's does (the Shakedex steps stay off, light mode R8), whether the node is ready or not: the step itself asks light mode for its readiness and, while it is not ready, judges only the spend alarm (R9).
+*Enforced:* `exchange_io/env.rs::sync_step`, `commands/sync.rs::run_sync_steps`. *Pinned:* `exchange_layering_tests::the_sync_step_applies_the_node_rule_and_sends_only_through_the_gates`, and against real hsd `live_light_it::live_a_light_mode_sync_runs_the_exchange_step`.
 
 ### 3.5 What the user sees
 
