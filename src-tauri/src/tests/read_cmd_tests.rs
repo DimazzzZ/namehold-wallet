@@ -322,7 +322,7 @@ async fn read_name_info_uses_explorer_response_deterministically() {
     let conn = empty_db();
     add_profile(&conn, "W1", "regtest");
     db::queries::set_active_profile(&conn, "W1").unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
     let app = app_with(conn);
 
     let val = read_name_info(app.state(), "nonexistent12345".into())
@@ -891,7 +891,7 @@ async fn read_name_bids_explorer_404_returns_empty_response_not_error() {
     let conn = empty_db();
     add_profile(&conn, "W1", "regtest");
     db::queries::set_active_profile(&conn, "W1").unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
 
     let app = app_with(conn);
     let val = read_name_bids(app.state(), "ghostname".into(), None)
@@ -922,7 +922,7 @@ async fn read_name_bids_matches_own_commitment_and_computes_count() {
 
     let conn = empty_db();
     add_profile(&conn, "W1", "regtest");
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
     db::queries::insert_bid_commitment(
         &conn, "W1", "foo", "aabb", "addr", 0, 0, 1_500_000, 2_000_000, "nonce", "blind1",
     )
@@ -971,7 +971,7 @@ async fn read_name_bids_per_wallet_isolation() {
     let conn = empty_db();
     add_profile(&conn, "A", "regtest");
     add_profile(&conn, "B", "regtest");
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
 
     db::queries::insert_bid_commitment(
         &conn, "A", "foo", "aabb", "addr", 0, 0, 1_500_000, 2_000_000, "nonce", "blindA",
@@ -1047,7 +1047,7 @@ async fn read_name_bids_falls_through_to_explorer_when_scanner_behind() {
     add_profile(&conn, "W1", "regtest");
     db::queries::set_active_profile(&conn, "W1").unwrap();
     db::queries::set_setting(&conn, "node_rpc_url", &server.url()).unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
     // Name opened at height 900; scanner cursor left at 100 → scanner has NOT
     // reached the auction, so scanner_covers is false and we fall through.
     conn.execute(
@@ -1093,7 +1093,7 @@ async fn read_name_bids_serves_from_local_index_when_scanner_covers() {
     // Deliberately point the explorer at an unroutable URL: if the code ever
     // falls through to the explorer this test must fail, proving the local
     // index served the answer.
-    db::queries::set_setting(&conn, "explorer_api_url", "http://127.0.0.1:1").unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", "http://127.0.0.1:1").unwrap();
 
     // Name opened at height 500; scanner cursor advanced to 1000 → covers it.
     conn.execute(
@@ -1167,7 +1167,7 @@ async fn read_name_bids_ignores_another_networks_cursor_and_index() {
     add_profile(&conn, "W1", "regtest");
     db::queries::set_active_profile(&conn, "W1").unwrap();
     db::queries::set_setting(&conn, "node_rpc_url", &server.url()).unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
 
     conn.execute(
         "INSERT INTO tracked_name_states
@@ -1244,7 +1244,7 @@ async fn read_name_bids_shows_nothing_when_the_name_has_no_open_auction() {
     add_profile(&conn, "W1", "regtest");
     db::queries::set_active_profile(&conn, "W1").unwrap();
     db::queries::set_setting(&conn, "node_rpc_url", &server.url()).unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", "").unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", "").unwrap();
 
     // The node reports no auction, so `upsert_name_state` left `height` NULL.
     conn.execute(
@@ -1303,7 +1303,7 @@ async fn read_name_bids_lists_nothing_for_a_name_the_node_reports_expired() {
     add_profile(&conn, "W1", "regtest");
     db::queries::set_active_profile(&conn, "W1").unwrap();
     db::queries::set_setting(&conn, "node_rpc_url", &server.url()).unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
     db::queries::insert_bid_commitment(
         &conn, "W1", "expired", "aabb", "addr", 0, 0, 1_000_000, 2_000_000, "nonce", "blind1",
     )
@@ -1328,7 +1328,7 @@ async fn read_name_bids_shows_only_the_current_auctions_bids() {
     add_profile(&conn, "W1", "regtest");
     db::queries::set_active_profile(&conn, "W1").unwrap();
     db::queries::set_setting(&conn, "node_rpc_url", &server.url()).unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", "http://127.0.0.1:1").unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", "http://127.0.0.1:1").unwrap();
 
     // The name is in its SECOND auction, opened at 900.
     conn.execute(
@@ -1371,7 +1371,7 @@ fn our_old_auction_bid(
     add_profile(&conn, "W1", "regtest");
     db::queries::set_active_profile(&conn, "W1").unwrap();
     db::queries::set_setting(&conn, "node_rpc_url", node_url).unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", explorer_url).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", explorer_url).unwrap();
     db::queries::insert_bid_commitment(
         &conn, "W1", name, "aabb", "addr", 0, 0, 1_000_000, 2_000_000, "nonce", "blind1",
     )
@@ -1814,7 +1814,7 @@ async fn get_resource_explorer_path_when_node_not_ready() {
     let conn = empty_db();
     add_profile(&conn, "W1", "regtest");
     db::queries::set_active_profile(&conn, "W1").unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
 
     let app = app_with(conn);
     let val = get_resource(app.state(), "foo".into()).await.unwrap();
@@ -1841,7 +1841,7 @@ async fn get_resource_explorer_404_synthesizes_available() {
     let conn = empty_db();
     add_profile(&conn, "W1", "regtest");
     db::queries::set_active_profile(&conn, "W1").unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
 
     let app = app_with(conn);
     let val = get_resource(app.state(), "newname".into()).await.unwrap();
@@ -1905,7 +1905,7 @@ async fn read_name_info_explorer_404_synthesizes_available() {
     let conn = empty_db();
     add_profile(&conn, "W1", "regtest");
     db::queries::set_active_profile(&conn, "W1").unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
 
     let app = app_with(conn);
     let val = read_name_info(app.state(), "newname".into()).await.unwrap();
@@ -2012,7 +2012,7 @@ async fn read_balance_explorer_fallback_returns_addressed_balance() {
     let conn = empty_db();
     add_profile(&conn, "B1", "regtest");
     db::queries::set_active_profile(&conn, "B1").unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
     // Seed a derived address so the explorer branch has something to hit and
     // the auto-provision branch is skipped.
     conn.execute(
@@ -2047,7 +2047,7 @@ async fn read_balance_explorer_fails_falls_back_to_cache() {
     let conn = empty_db();
     add_profile(&conn, "B2", "regtest");
     db::queries::set_active_profile(&conn, "B2").unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
     conn.execute(
         "INSERT INTO derived_addresses
             (wallet_profile_id, account_index, branch, child_index,
@@ -2083,7 +2083,7 @@ async fn read_balance_auto_provisions_addresses_from_valid_xpub() {
 
     let conn = empty_db();
     let id = crate::tests::names_cmd_tests::insert_valid_profile(&conn, "regtest");
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
     // Drop everything `insert_valid_profile` pre-seeds that could shortcut the
     // branch we want to exercise: derived_addresses (so addrs.is_empty()) AND
     // tracked_utxos (so a cache fallback would return 0 — the >0 assertion
@@ -3405,7 +3405,7 @@ async fn get_resource_explorer_error_degrades_to_empty_info() {
     let conn = empty_db();
     add_profile(&conn, "W1", "regtest");
     db::queries::set_active_profile(&conn, "W1").unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
 
     let app = app_with(conn);
     // The command must still succeed (graceful degrade), not propagate the 500.
@@ -3498,7 +3498,7 @@ async fn read_name_bids_serves_nothing_when_its_profiles_network_is_unreadable()
     let conn = empty_db();
     // An explicit explorer URL is configured, so the only thing standing
     // between the command and a cross-network read is the network check.
-    db::queries::set_setting(&conn, "explorer_api_url", "http://127.0.0.1:1").unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", "http://127.0.0.1:1").unwrap();
     // No profile row at all: the id the command is handed does not resolve.
     let app = app_with(conn);
     let val = read_name_bids(app.state(), "foo".into(), Some("ghost".into()))
@@ -3514,7 +3514,7 @@ async fn read_name_bids_serves_nothing_when_its_profiles_network_is_unreadable()
 #[tokio::test]
 async fn read_name_info_refuses_when_the_active_profiles_network_is_unreadable() {
     let conn = empty_db();
-    db::queries::set_setting(&conn, "explorer_api_url", "http://127.0.0.1:1").unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", "http://127.0.0.1:1").unwrap();
     // No active profile: nothing says which chain this wallet is on.
     let app = app_with(conn);
     let err = read_name_info(app.state(), "foo".into())
@@ -3953,7 +3953,7 @@ async fn read_name_info_falls_back_to_the_explorer_when_the_node_cannot_answer()
     add_profile(&conn, "W1", "regtest");
     db::queries::set_active_profile(&conn, "W1").unwrap();
     db::queries::set_setting(&conn, "node_rpc_url", &server.url()).unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
 
     let app = app_with(conn);
     let val = read_name_info(app.state(), "foo".into()).await.unwrap();
@@ -3976,7 +3976,7 @@ async fn read_name_info_surfaces_an_explorer_failure() {
     let conn = empty_db();
     add_profile(&conn, "W1", "regtest");
     db::queries::set_active_profile(&conn, "W1").unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
 
     let app = app_with(conn);
     read_name_info(app.state(), "foo".into())
@@ -3995,7 +3995,7 @@ async fn get_resource_without_an_active_profile_asks_nobody() {
         .create_async()
         .await;
     let conn = empty_db();
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
 
     let app = app_with(conn);
     let val = get_resource(app.state(), "foo".into()).await.unwrap();
@@ -4047,7 +4047,7 @@ async fn read_balance_with_an_unparsable_xpub_serves_the_cache() {
     let conn = empty_db();
     add_profile(&conn, "B3", "regtest");
     db::queries::set_active_profile(&conn, "B3").unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", &server.url()).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.regtest", &server.url()).unwrap();
 
     let app = app_with(conn);
     let val = read_balance(app.state(), Some("B3".into())).await.unwrap();

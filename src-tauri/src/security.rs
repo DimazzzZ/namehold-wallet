@@ -79,8 +79,15 @@ pub const PROTECTED_SETTING_KEYS: &[&str] = &[
     "allow_remote_broadcast",
     "hsd_path",
     "hsd_prefix",
-    "explorer_api_url",
-    "explorer_fallback_url",
+    // Each network's explorer and its fallback (spec 2026-12-10).
+    "explorer_api_url.main",
+    "explorer_api_url.testnet",
+    "explorer_api_url.regtest",
+    "explorer_api_url.simnet",
+    "explorer_fallback_url.main",
+    "explorer_fallback_url.testnet",
+    "explorer_fallback_url.regtest",
+    "explorer_fallback_url.simnet",
     "signer_session_timeout_seconds",
     "exchange_light_mode",
 ];
@@ -305,16 +312,16 @@ mod tests {
             "allow_remote_broadcast",
             "hsd_path",
             "hsd_prefix",
-            "explorer_api_url",
-            "explorer_fallback_url",
         ] {
             assert!(is_protected_setting(key), "{key} must be protected");
         }
         // Every network's own node mode is the trust root too, like the
-        // app-wide one it overrides.
+        // app-wide one it overrides, and so is every network's explorer.
         for n in Network::ALL {
-            let key = format!("node_mode.{}", n.as_str());
-            assert!(is_protected_setting(&key), "{key} must be protected");
+            for base in ["node_mode", "explorer_api_url", "explorer_fallback_url"] {
+                let key = format!("{base}.{}", n.as_str());
+                assert!(is_protected_setting(&key), "{key} must be protected");
+            }
         }
     }
 

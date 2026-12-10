@@ -89,7 +89,7 @@ async fn spv_node_unreachable_returns_false() {
     let _guard = TempDbGuard(path.clone());
     // Deliberately unroutable — connection refused fires fast.
     set_setting(&path, "node_rpc_url", "http://127.0.0.1:1");
-    set_setting(&path, "explorer_api_url", "http://127.0.0.1:1");
+    set_setting(&path, "explorer_api_url.main", "http://127.0.0.1:1");
 
     let result = sync_spv_step(path.to_str().unwrap(), PROFILE).await;
     assert!(
@@ -136,7 +136,7 @@ async fn happy_path_advances_cursor_and_returns_true() {
     // Both node RPC and explorer share the same mock server — the paths don't
     // collide (POST / vs GET /txs).
     set_setting(&path, "node_rpc_url", &server.url());
-    set_setting(&path, "explorer_api_url", &server.url());
+    set_setting(&path, "explorer_api_url.main", &server.url());
 
     let result = sync_spv_step(path.to_str().unwrap(), PROFILE).await;
     assert!(
@@ -175,7 +175,7 @@ async fn explorer_unreachable_still_returns_true_and_advances_cursor() {
 
     set_setting(&path, "node_rpc_url", &server.url());
     // Explorer at an unroutable URL — health() returns Err (transport error).
-    set_setting(&path, "explorer_api_url", "http://127.0.0.1:1");
+    set_setting(&path, "explorer_api_url.main", "http://127.0.0.1:1");
 
     let result = sync_spv_step(path.to_str().unwrap(), PROFILE).await;
     assert!(
@@ -223,7 +223,7 @@ async fn unknown_profile_short_circuits_without_node_traffic() {
         .await;
 
     set_setting(&path, "node_rpc_url", &server.url());
-    set_setting(&path, "explorer_api_url", &server.url());
+    set_setting(&path, "explorer_api_url.main", &server.url());
 
     // Profile id that does not exist in `wallet_profiles` — effective-node-
     // config resolution returns NotFound, so the step bails before any RPC.
@@ -274,7 +274,7 @@ async fn per_profile_override_routes_sync_to_override_node() {
     set_setting(&path, "node_rpc_url", "http://127.0.0.1:1");
     set_override(&path, PROFILE, "node_rpc_url", &server.url());
     // Explorer unroutable is fine — its health probe is non-blocking.
-    set_setting(&path, "explorer_api_url", "http://127.0.0.1:1");
+    set_setting(&path, "explorer_api_url.main", "http://127.0.0.1:1");
 
     let result = sync_spv_step(path.to_str().unwrap(), PROFILE).await;
     assert!(

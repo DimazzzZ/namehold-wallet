@@ -87,6 +87,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("048", include_str!("../sql/048_hnsfans_api_host.sql")),
     ("049", include_str!("../sql/049_exchange_light_trades.sql")),
     ("050", include_str!("../sql/050_exchange_light_alarm.sql")),
+    ("051", include_str!("../sql/051_explorer_per_network.sql")),
 ];
 
 pub fn run(conn: &Connection) -> Result<(), rusqlite::Error> {
@@ -290,7 +291,7 @@ mod tests {
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(count, 50, "expected 50 migrations, got {count}");
+        assert_eq!(count, 51, "expected 51 migrations, got {count}");
     }
 
     /// An in-memory database with every migration before `version` applied
@@ -640,7 +641,7 @@ mod tests {
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(count, 50);
+        assert_eq!(count, 51);
     }
 
     #[test]

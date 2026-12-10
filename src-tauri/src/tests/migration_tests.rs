@@ -81,7 +81,7 @@ fn test_schema_version_tracking() {
     // 040 (shakedex_managed_elsewhere: a listing another device manages).
     // 041 (shakedex_signed_lock_txids: every FINALIZE price steps were
     //      signed over).
-    assert_eq!(count, 50);
+    assert_eq!(count, 51);
 }
 
 #[test]
@@ -358,4 +358,104 @@ fn migration_048_keeps_other_explorer_urls() {
         explorer_setting(&conn, "explorer_fallback_url").as_deref(),
         Some("https://shakeshift.com")
     );
+}
+
+// --- 051: the explorer per network (spec 2026-12-10 R4) ---
+
+/// A database as it was before 051: the app-wide pair set, `active` (a
+/// profile on `network`) active when given.
+fn before_051(pairs: &[(&str, &str)], active: Option<&str>) -> rusqlite::Connection {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    crate::db::migrations::run(&conn).unwrap();
+    if let Some(network) = active {
+        crate::db::queries::insert_wallet_profile(
+            &conn,
+            "p1",
+            "W",
+            "mnemonic_hot",
+            network,
+            "xpubFAKE",
+            0,
+            false,
+        )
+        .unwrap();
+        crate::db::queries::set_active_profile(&conn, "p1").unwrap();
+    }
+    for (key, value) in pairs {
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+            [key, value],
+        )
+        .unwrap();
+    }
+    conn
+}
+
+fn run_051(conn: &rusqlite::Connection) {
+    conn.execute_batch(include_str!("../sql/051_explorer_per_network.sql"))
+        .unwrap();
+}
+
+#[test]
+fn migration_051_moves_the_pair_to_the_active_profiles_network() {
+    let conn = before_051(
+        &[
+            ("explorer_api_url", "http://127.0.0.1:8790"),
+            ("explorer_fallback_url", "http://127.0.0.1:8791/"),
+        ],
+        Some("regtest"),
+    );
+    run_051(&conn);
+    assert_eq!(
+        explorer_setting(&conn, "explorer_api_url.regtest").as_deref(),
+        Some("http://127.0.0.1:8790")
+    );
+    assert_eq!(
+        explorer_setting(&conn, "explorer_fallback_url.regtest").as_deref(),
+        Some("http://127.0.0.1:8791/")
+    );
+    assert_eq!(explorer_setting(&conn, "explorer_api_url.main"), None);
+    assert_eq!(explorer_setting(&conn, "explorer_api_url"), None);
+    assert_eq!(explorer_setting(&conn, "explorer_fallback_url"), None);
+}
+
+#[test]
+fn migration_051_gives_hnsfans_to_mainnet_and_an_unowned_pair_to_mainnet() {
+    let conn = before_051(
+        &[("explorer_api_url", "https://api.hnsfans.com/")],
+        Some("regtest"),
+    );
+    run_051(&conn);
+    assert_eq!(
+        explorer_setting(&conn, "explorer_api_url.main").as_deref(),
+        Some("https://api.hnsfans.com/")
+    );
+    assert_eq!(explorer_setting(&conn, "explorer_api_url.regtest"), None);
+
+    let conn = before_051(&[("explorer_api_url", "https://my.explorer")], None);
+    run_051(&conn);
+    assert_eq!(
+        explorer_setting(&conn, "explorer_api_url.main").as_deref(),
+        Some("https://my.explorer")
+    );
+}
+
+#[test]
+fn migration_051_keeps_a_networks_own_explorer_and_drops_empty_values() {
+    let conn = before_051(
+        &[
+            ("explorer_api_url", "https://older.example"),
+            ("explorer_api_url.main", "https://newer.example"),
+            ("explorer_fallback_url", "   "),
+        ],
+        Some("mainnet"),
+    );
+    run_051(&conn);
+    assert_eq!(
+        explorer_setting(&conn, "explorer_api_url.main").as_deref(),
+        Some("https://newer.example")
+    );
+    assert_eq!(explorer_setting(&conn, "explorer_fallback_url.main"), None);
+    assert_eq!(explorer_setting(&conn, "explorer_api_url"), None);
+    assert_eq!(explorer_setting(&conn, "explorer_fallback_url"), None);
 }

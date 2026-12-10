@@ -95,7 +95,7 @@ fn seeded_db() -> std::path::PathBuf {
     // node RPC call (`get_blockchain_info`) fails fast (connection refused)
     // rather than reaching a real node.
     db::queries::set_setting(&conn, "node_rpc_url", "http://127.0.0.1:1").unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", "http://127.0.0.1:1").unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.main", "http://127.0.0.1:1").unwrap();
     drop(conn);
     path
 }
@@ -144,7 +144,7 @@ mod coverage_tests {
 
     fn set_explorer(path: &std::path::Path, url: &str) {
         let conn = rusqlite::Connection::open(path).unwrap();
-        db::queries::set_setting(&conn, "explorer_api_url", url).unwrap();
+        db::queries::set_setting(&conn, "explorer_api_url.main", url).unwrap();
     }
 
     fn set_node(path: &std::path::Path, url: &str) {
@@ -2557,7 +2557,7 @@ mod profile_scope_guard {
         )
         .unwrap();
         db::queries::set_active_profile(&conn, PROFILE_A).unwrap();
-        db::queries::set_setting(&conn, "explorer_api_url", explorer_url).unwrap();
+        db::queries::set_setting(&conn, "explorer_api_url.main", explorer_url).unwrap();
         conn.execute(
             "INSERT INTO derived_addresses
                 (wallet_profile_id, account_index, branch, child_index,
@@ -2879,7 +2879,7 @@ mod lock_lost_tests {
                 rusqlite::params![PROFILE_A, MYADDR],
             )
             .unwrap();
-            crate::db::queries::set_setting(&conn, "explorer_api_url", &explorer.url()).unwrap();
+            crate::db::queries::set_setting(&conn, "explorer_api_url.main", &explorer.url()).unwrap();
         }
         let none = explorer
             .mock("GET", mockito::Matcher::Any)
@@ -2966,7 +2966,7 @@ mod mid_step_stop_tests {
         )
         .unwrap();
         crate::db::queries::set_setting(&conn, "node_rpc_url", node_url).unwrap();
-        crate::db::queries::set_setting(&conn, "explorer_api_url", explorer_url).unwrap();
+        crate::db::queries::set_setting(&conn, "explorer_api_url.main", explorer_url).unwrap();
     }
 
     fn exec(path: &std::path::Path, sql: &str) {

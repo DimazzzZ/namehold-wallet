@@ -53,7 +53,7 @@ fn seeded_conn(explorer_url: &str) -> rusqlite::Connection {
     )
     .unwrap();
     db::queries::set_active_profile(&conn, PROFILE).unwrap();
-    db::queries::set_setting(&conn, "explorer_api_url", explorer_url).unwrap();
+    db::queries::set_setting(&conn, "explorer_api_url.main", explorer_url).unwrap();
     conn.execute(
         "INSERT INTO derived_addresses
             (wallet_profile_id, account_index, branch, child_index,

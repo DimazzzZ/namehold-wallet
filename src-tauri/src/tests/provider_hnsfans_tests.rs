@@ -27,7 +27,7 @@ async fn test_explorer_client_from_settings_uses_configured_url() {
         .await;
 
     let mut settings = std::collections::HashMap::new();
-    settings.insert("explorer_api_url".to_string(), server.url());
+    settings.insert("explorer_api_url.main".to_string(), server.url());
     let client = crate::providers::explorer_client_from_settings(
         &settings,
         crate::noncustodial::network::Network::Main,
@@ -470,8 +470,8 @@ async fn test_explorer_client_from_settings_uses_fallback_url() {
         .await;
 
     let mut settings = std::collections::HashMap::new();
-    settings.insert("explorer_api_url".to_string(), primary.url());
-    settings.insert("explorer_fallback_url".to_string(), fallback.url());
+    settings.insert("explorer_api_url.main".to_string(), primary.url());
+    settings.insert("explorer_fallback_url.main".to_string(), fallback.url());
     let client = crate::providers::explorer_client_from_settings(
         &settings,
         crate::noncustodial::network::Network::Main,
@@ -905,10 +905,13 @@ const SEEDED_MAINNET_EXPLORER: &str = "https://api.hnsfans.com";
 #[test]
 fn seeded_mainnet_explorer_is_refused_off_mainnet() {
     let mut settings = std::collections::HashMap::new();
-    settings.insert(
-        "explorer_api_url".to_string(),
-        SEEDED_MAINNET_EXPLORER.to_string(),
-    );
+    // The seeded value set as every network's own explorer.
+    for n in crate::noncustodial::network::Network::ALL {
+        settings.insert(
+            crate::providers::explorer_setting_key("explorer_api_url", n),
+            SEEDED_MAINNET_EXPLORER.to_string(),
+        );
+    }
 
     for network in [
         crate::noncustodial::network::Network::Testnet,
@@ -926,10 +929,13 @@ fn seeded_mainnet_explorer_is_refused_off_mainnet() {
 fn seeded_mainnet_explorer_is_refused_off_mainnet_with_a_trailing_slash() {
     // The same URL with hsd's habitual trailing slash is the same explorer.
     let mut settings = std::collections::HashMap::new();
-    settings.insert(
-        "explorer_api_url".to_string(),
-        format!("{SEEDED_MAINNET_EXPLORER}/"),
-    );
+    // The seeded value set as every network's own explorer.
+    for n in crate::noncustodial::network::Network::ALL {
+        settings.insert(
+            crate::providers::explorer_setting_key("explorer_api_url", n),
+            format!("{SEEDED_MAINNET_EXPLORER}/"),
+        );
+    }
     assert!(crate::providers::explorer_client_from_settings(
         &settings,
         crate::noncustodial::network::Network::Regtest,
@@ -941,7 +947,7 @@ fn seeded_mainnet_explorer_is_refused_off_mainnet_with_a_trailing_slash() {
 fn the_mainnet_explorer_is_still_used_on_mainnet() {
     let mut settings = std::collections::HashMap::new();
     settings.insert(
-        "explorer_api_url".to_string(),
+        "explorer_api_url.main".to_string(),
         SEEDED_MAINNET_EXPLORER.to_string(),
     );
     assert!(crate::providers::explorer_client_from_settings(
@@ -957,7 +963,7 @@ fn a_users_own_explorer_url_is_honoured_off_mainnet() {
     // chain a private explorer serves, so it takes the user at their word.
     let mut settings = std::collections::HashMap::new();
     settings.insert(
-        "explorer_api_url".to_string(),
+        "explorer_api_url.regtest".to_string(),
         "https://explorer.example.test".to_string(),
     );
     assert!(crate::providers::explorer_client_from_settings(
@@ -1136,4 +1142,71 @@ async fn address_txs_lists_hashes_with_their_heights() {
     );
     assert!(c.address_txs("hs1qz", 50).await.is_err());
     assert!(c.address_txs("hs1qw", 50).await.is_err());
+}
+
+// --- The explorer per network (spec 2026-12-10, R1) ---
+
+#[test]
+fn a_networks_explorer_is_read_by_that_network_alone() {
+    use crate::noncustodial::network::Network;
+    use crate::providers::{explorer_client_from_settings, explorer_setting_key};
+    let mut s = std::collections::HashMap::new();
+    s.insert(
+        explorer_setting_key("explorer_api_url", Network::Regtest),
+        "http://127.0.0.1:8790".to_string(),
+    );
+    s.insert(
+        explorer_setting_key("explorer_fallback_url", Network::Regtest),
+        "http://127.0.0.1:8791".to_string(),
+    );
+    assert_eq!(
+        explorer_client_from_settings(&s, Network::Regtest)
+            .unwrap()
+            .base_url(),
+        "http://127.0.0.1:8790"
+    );
+    // Mainnet keeps its default; the regtest pair is not its.
+    let main = explorer_client_from_settings(&s, Network::Main).unwrap();
+    assert_eq!(
+        main.base_url(),
+        crate::providers::hnsfans::DEFAULT_EXPLORER_URL
+    );
+    assert_eq!(main.fallback_url(), None);
+    assert!(explorer_client_from_settings(&s, Network::Testnet).is_none());
+}
+
+#[test]
+fn the_app_wide_explorer_keys_are_read_no_more() {
+    use crate::noncustodial::network::Network;
+    use crate::providers::explorer_client_from_settings;
+    let mut s = std::collections::HashMap::new();
+    s.insert(
+        "explorer_api_url".to_string(),
+        "http://127.0.0.1:8790".to_string(),
+    );
+    s.insert(
+        "explorer_fallback_url".to_string(),
+        "http://127.0.0.1:8791".to_string(),
+    );
+    let main = explorer_client_from_settings(&s, Network::Main).unwrap();
+    assert_eq!(
+        main.base_url(),
+        crate::providers::hnsfans::DEFAULT_EXPLORER_URL
+    );
+    assert_eq!(main.fallback_url(), None);
+    assert!(explorer_client_from_settings(&s, Network::Regtest).is_none());
+}
+
+#[test]
+fn the_setting_keys_are_spelled_as_the_networks_are() {
+    use crate::noncustodial::network::Network;
+    use crate::providers::explorer_setting_key;
+    assert_eq!(
+        explorer_setting_key("explorer_api_url", Network::Main),
+        "explorer_api_url.main"
+    );
+    assert_eq!(
+        explorer_setting_key("explorer_fallback_url", Network::Regtest),
+        "explorer_fallback_url.regtest"
+    );
 }

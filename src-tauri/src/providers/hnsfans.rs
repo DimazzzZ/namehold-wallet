@@ -94,6 +94,16 @@ impl HnsFansClient {
         }
     }
 
+    /// The explorer this client reads from.
+    pub(crate) fn base_url(&self) -> &str {
+        &self.base_url
+    }
+
+    /// The explorer it fails over to, if any.
+    pub(crate) fn fallback_url(&self) -> Option<&str> {
+        self.fallback_url.as_deref()
+    }
+
     /// Create a client with a fallback URL for failover.
     pub fn with_fallback(base_url: &str, fallback_url: &str) -> Self {
         let mut client = Self::new(base_url);
@@ -941,7 +951,7 @@ mod tests {
         assert_eq!(client.base_url, DEFAULT_EXPLORER_URL);
 
         let mut blank = std::collections::HashMap::new();
-        blank.insert("explorer_api_url".to_string(), "   ".to_string());
+        blank.insert("explorer_api_url.main".to_string(), "   ".to_string());
         let client = crate::providers::explorer_client_from_settings(&blank, Network::Main)
             .expect("mainnet with blank setting should use default");
         assert_eq!(client.base_url, DEFAULT_EXPLORER_URL);
@@ -949,7 +959,7 @@ mod tests {
         // --- mainnet: explicit URL → used verbatim ---
         let mut custom = std::collections::HashMap::new();
         custom.insert(
-            "explorer_api_url".to_string(),
+            "explorer_api_url.main".to_string(),
             "https://my.explorer:9999/".to_string(),
         );
         let client = crate::providers::explorer_client_from_settings(&custom, Network::Main)
@@ -970,7 +980,7 @@ mod tests {
         // --- non-mainnet: explicit URL → used (user knows what they're doing) ---
         let mut explicit = std::collections::HashMap::new();
         explicit.insert(
-            "explorer_api_url".to_string(),
+            "explorer_api_url.regtest".to_string(),
             "https://regtest.explorer:8080".to_string(),
         );
         let client = crate::providers::explorer_client_from_settings(&explicit, Network::Regtest)
