@@ -8,13 +8,23 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import "@testing-library/jest-dom";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
+}));
+// The download's progress event: the test sends it through `emitProgress`.
+let progressHandler: ((e: { payload: { received: number; total: number } }) => void) | null = null;
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: (_event: string, handler: typeof progressHandler) => {
+    progressHandler = handler;
+    return Promise.resolve(() => {
+      progressHandler = null;
+    });
+  },
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
@@ -465,5 +475,144 @@ describe("Onboarding — Connection choice", () => {
     });
     expect(screen.queryByTestId("connection-success")).toBeNull();
     expect(screen.getByTestId("select-remote-button")).toBeDisabled();
+  });
+});
+
+// --- spec 2026-12-08 R7, R13: no hsd here, and Namehold has one to download ---
+
+const BUNDLE = {
+  id: "8.0.0-1",
+  url: "https://github.com/DimazzzZ/namehold-hsd/releases/download/hsd-bundle-8.0.0-1/a.tar.gz",
+  size: 56_111_229,
+  sha256: "7e".repeat(32),
+};
+
+/**
+ * No hsd, a bundle to download; `install` answers `install_bundled_hsd`.
+ * Returns the order the commands were called in.
+ */
+function withBundleOffer(install: () => Promise<unknown>) {
+  withNodeStatus({ binary_found: false, own_node_supported: true, bundle: BUNDLE });
+  const base = invokeMock.getMockImplementation()!;
+  invokeMock.mockImplementation((cmd: string, ...rest: unknown[]) =>
+    cmd === "install_bundled_hsd"
+      ? install()
+      : cmd === "cancel_bundled_hsd_download"
+        ? Promise.resolve(undefined)
+        : base(cmd, ...rest),
+  );
+}
+
+const savedSettings = () =>
+  invokeMock.mock.calls.filter(([cmd]) => cmd === "update_protected_settings");
+
+describe("Onboarding — Namehold downloads hsd (R13)", () => {
+  it("says the node choices download hsd, with the pinned size, in place of the install note", async () => {
+    withBundleOffer(() => new Promise(() => {}));
+    render(<Onboarding />, { wrapper: wrapper() });
+    await waitFor(() =>
+      expect(screen.getByTestId("select-spv-button")).toHaveTextContent(
+        "Namehold downloads hsd for this (about 56 MB)",
+      ),
+    );
+    expect(screen.getByTestId("select-local-button")).toHaveTextContent("about 56 MB");
+    expect(screen.queryByText(/hsd is not installed/)).toBeNull();
+    // Both are real choices here again.
+    expect(screen.getByTestId("select-spv-button")).toHaveTextContent("quick start");
+    expect(screen.getByTestId("select-local-button")).toHaveTextContent("(default)");
+  });
+
+  it("downloads first and saves the choice only once hsd is installed", async () => {
+    let finish: (v: unknown) => void = () => {};
+    withBundleOffer(() => new Promise((r) => (finish = r)));
+    render(<Onboarding />, { wrapper: wrapper() });
+    await screen.findAllByTestId("hsd-download-note");
+    fireEvent.click(screen.getByTestId("select-spv-button"));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("install_bundled_hsd", undefined));
+    await waitFor(() => expect(progressHandler).not.toBeNull());
+    act(() => progressHandler!({ payload: { received: 28_000_000, total: BUNDLE.size } }));
+    const bar = await screen.findByTestId("hsd-download-progress");
+    expect(bar).toHaveTextContent("28.0 of 56.1 MB");
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "49");
+    expect(screen.getByTestId("onboarding-hsd-download")).toHaveTextContent("hsd for Light mode");
+    // Nothing saved yet; the node choices wait, the read-only one does not.
+    expect(savedSettings()).toHaveLength(0);
+    expect(screen.getByTestId("select-spv-button")).toBeDisabled();
+    expect(screen.getByTestId("select-explorer-button")).toBeEnabled();
+
+    await act(async () => finish({ id: "8.0.0-1", path: "/x", downloaded: true }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("update_protected_settings", {
+        changes: expect.arrayContaining([{ key: "node_mode", value: "spv" }]),
+      }),
+    );
+  });
+
+  it("a_failed_download_keeps_the_choice_open_and_says_why", async () => {
+    let attempt = 0;
+    withBundleOffer(() =>
+      ++attempt === 1
+        ? Promise.reject("download failed: connection reset")
+        : Promise.resolve({ id: "8.0.0-1", path: "/x", downloaded: true }),
+    );
+    render(<Onboarding />, { wrapper: wrapper() });
+    await screen.findAllByTestId("hsd-download-note");
+    fireEvent.click(screen.getByTestId("select-local-button"));
+
+    const failed = await screen.findByTestId("hsd-download-failed");
+    expect(failed).toHaveTextContent("download failed: connection reset");
+    // Still on the choice: nothing saved, every choice open.
+    expect(savedSettings()).toHaveLength(0);
+    expect(screen.getByText("How do you want to connect?")).toBeInTheDocument();
+    for (const id of ["select-local-button", "select-spv-button", "select-explorer-button"]) {
+      expect(screen.getByTestId(id)).toBeEnabled();
+    }
+
+    // Try again downloads for the same choice, then goes on (the stored
+    // defaults are the local full node already, so nothing needs confirming).
+    fireEvent.click(screen.getByTestId("hsd-download-retry"));
+    expect(await screen.findByText("Welcome to Namehold")).toBeInTheDocument();
+    expect(attempt).toBe(2);
+  });
+
+  it("a declined download saves nothing and says nothing", async () => {
+    withBundleOffer(() => Promise.reject("Confirmation declined"));
+    render(<Onboarding />, { wrapper: wrapper() });
+    await screen.findAllByTestId("hsd-download-note");
+    fireEvent.click(screen.getByTestId("select-spv-button"));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("install_bundled_hsd", undefined));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(savedSettings()).toHaveLength(0);
+    expect(screen.queryByTestId("hsd-download-failed")).toBeNull();
+    expect(screen.getByTestId("select-spv-button")).toBeEnabled();
+  });
+
+  it("Cancel stops the download, keeps the choice open and says nothing was kept", async () => {
+    let reject: (e: unknown) => void = () => {};
+    withBundleOffer(() => new Promise((_, r) => (reject = r)));
+    render(<Onboarding />, { wrapper: wrapper() });
+    await screen.findAllByTestId("hsd-download-note");
+    fireEvent.click(screen.getByTestId("select-spv-button"));
+    await waitFor(() => expect(progressHandler).not.toBeNull());
+    act(() => progressHandler!({ payload: { received: 1_000_000, total: BUNDLE.size } }));
+    fireEvent.click(await screen.findByTestId("hsd-download-cancel"));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("cancel_bundled_hsd_download", undefined),
+    );
+    // The backend ends a cancelled download as a declined one.
+    await act(async () => reject("Confirmation declined"));
+    expect(await screen.findByTestId("hsd-download-cancelled")).toHaveTextContent(
+      "Nothing was kept",
+    );
+    expect(savedSettings()).toHaveLength(0);
+    expect(screen.getByTestId("select-spv-button")).toBeEnabled();
+  });
+
+  it("someone who installs hsd themselves saves a node choice without the download", async () => {
+    withBundleOffer(() => Promise.reject("must not be called"));
+    render(<Onboarding />, { wrapper: wrapper() });
+    fireEvent.click(await screen.findByTestId("own-hsd-spv-button"));
+    await waitFor(() => expect(savedSettings()).toHaveLength(1));
+    expect(invokeMock).not.toHaveBeenCalledWith("install_bundled_hsd", undefined);
   });
 });

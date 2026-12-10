@@ -120,3 +120,75 @@ jobs:
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
             Get-Process -Name 'namehold-syncd' -ErrorAction SilentlyContinue | Stop-Process -Force
           }
+
+  # The hsd bundle this release pins (spec 2026-12-08 bundled hsd, R3, R12):
+  # the archive the app would download on each system, checked against the
+  # pin in the release's own code, then run by the bundle repository's smoke
+  # test at the bundle's tag (a regtest full node and an SPV node peered with
+  # it start, answer and stop).
+  bundled-hsd:
+    name: Bundled hsd runs (${{ matrix.rust_target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rust_target: aarch64-apple-darwin
+            runner: macos-latest
+          - rust_target: x86_64-apple-darwin
+            runner: macos-15-intel
+          - rust_target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - rust_target: x86_64-pc-windows-msvc
+            runner: windows-latest
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUST_TARGET: ${{ matrix.rust_target }}
+    steps:
+      - name: Check the tag
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::not a release tag: $TAG"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Read the pin
+        run: |
+          set -euo pipefail
+          pin=src-tauri/src/commands/hsd_bundle_pin.rs
+          id=$(sed -n 's/^pub(crate) const BUNDLE_ID: &str = "\(.*\)";$/\1/p' "$pin")
+          block=$(grep -A4 "target: \"$RUST_TARGET\"" "$pin")
+          url=$(sed -n 's/.*url: "\(.*\)",$/\1/p' <<<"$block")
+          size=$(sed -n 's/.*size: \([0-9_]*\),$/\1/p' <<<"$block" | tr -d _)
+          sha=$(sed -n 's/.*sha256: "\([0-9a-f]\{64\}\)",$/\1/p' <<<"$block")
+          [[ "$id" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]] || { echo "::error::no bundle id in $pin"; exit 1; }
+          [[ "$url" == "https://github.com/DimazzzZ/namehold-hsd/releases/download/hsd-bundle-$id/"* ]] || { echo "::error::no pinned URL for $RUST_TARGET"; exit 1; }
+          [ -n "$size" ] && [ -n "$sha" ] || { echo "::error::no pinned size or hash for $RUST_TARGET"; exit 1; }
+          { echo "BUNDLE_ID=$id"; echo "BUNDLE_URL=$url"; echo "BUNDLE_SIZE=$size"; echo "BUNDLE_SHA=$sha"; } >> "$GITHUB_ENV"
+          echo "pinned: $id $url $size $sha"
+
+      - name: Download and check the archive
+        run: |
+          set -euo pipefail
+          mkdir -p bundle-dl
+          curl -fsSL --proto '=https' --retry 3 -o bundle-dl/hsd.tar.gz "$BUNDLE_URL"
+          got_size=$(wc -c < bundle-dl/hsd.tar.gz | tr -d ' ')
+          [ "$got_size" = "$BUNDLE_SIZE" ] || { echo "::error::size $got_size, pinned $BUNDLE_SIZE"; exit 1; }
+          if command -v sha256sum >/dev/null; then got=$(sha256sum bundle-dl/hsd.tar.gz); else got=$(shasum -a 256 bundle-dl/hsd.tar.gz); fi
+          [ "${got%% *}" = "$BUNDLE_SHA" ] || { echo "::error::SHA-256 ${got%% *}, pinned $BUNDLE_SHA"; exit 1; }
+          echo "the archive is the pinned one"
+
+      - name: Fetch the bundle repository at the bundle's tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DimazzzZ/namehold-hsd
+          ref: hsd-bundle-${{ env.BUNDLE_ID }}
+          path: namehold-hsd
+          persist-credentials: false
+
+      - name: The bundle runs
+        run: bash namehold-hsd/scripts/smoke.sh bundle-dl/hsd.tar.gz

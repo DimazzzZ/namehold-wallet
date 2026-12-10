@@ -560,6 +560,10 @@ pub async fn node_status(state: State<'_, AppState>) -> Result<serde_json::Value
             "size": a.size,
             "sha256": a.sha256,
         })),
+        // The bundle installed under the app's folder that this version
+        // runs, `{id, current}`, or null (R11, R14).
+        "installed_bundle": crate::commands::hsd_bundle::bundles_dir()
+            .and_then(|dir| crate::commands::hsd_bundle::installed_bundle_status(&dir)),
         // Whether this system is one Namehold can run a node on at all: the
         // first-run screen turns the node choices off where it is not.
         "own_node_supported": crate::commands::local_node::own_node_supported(),

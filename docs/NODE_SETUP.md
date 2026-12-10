@@ -16,6 +16,16 @@ device. It splits how it talks to the Handshake network:
   So to send, run hsd yourself (locally, or on a small VPS — the chain is light).
 - **The HNS ⇄ BTC Exchange needs a node on this computer.** A remote node is refused for trades even with sending allowed: it could show a fake lock and learn your secret.
 
+## Namehold's own hsd (no install)
+
+On macOS (arm64 and x64), Windows x64 and Linux x64 the app can download hsd itself: pick **Local Full Node** or **Light mode** on the first screen when no hsd is found, or press **Download hsd** in Settings › Node & tray. Nothing else is needed: no Node.js, Python or compiler.
+
+- **What is downloaded.** One archive from the releases of [`DimazzzZ/namehold-hsd`](https://github.com/DimazzzZ/namehold-hsd): the official Node.js executable and hsd 8.0.0 with its native modules built in that repository's CI (51 to 62 MB depending on the system). The app carries the archive's URL, size and SHA-256 in its own code; no setting changes them. The secure window shows all three before anything is downloaded.
+- **Where it goes.** `~/.namehold/hsd/<bundle id>/` (e.g. `8.0.0-1`), with `<bundle id>.verified` beside it. The chain stays in the node data directory (`hsd --prefix`), as with any hsd.
+- **Which hsd runs.** A set **hsd binary path** first, then Namehold's own hsd, then an hsd found on this computer (Homebrew, npm, nvm, `PATH`). Settings › Node & tray says which is in use. To run your own hsd while the download is there, set its path, or press **Remove downloaded hsd**.
+- **Checks.** The archive must match the pinned size and SHA-256 before it is unpacked; every unpacked file must match the bundle's `manifest.json`; before each start the files are checked against it again. See SECURITY.md, "The hsd Namehold downloads".
+- **Where it fails.** GitHub unreachable, a full disk or a file that does not match: the app says which and offers to try again. Installing hsd yourself (below) always works too.
+
 ## Run a node for sending
 
 ```sh

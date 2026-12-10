@@ -728,6 +728,7 @@ pub fn run() {
             commands::node::start_hsd,
             commands::hsd_bundle::install_bundled_hsd,
             commands::hsd_bundle::cancel_bundled_hsd_download,
+            commands::hsd_bundle::remove_bundled_hsd,
             commands::node::stop_hsd,
             commands::node::check_node_connection,
             commands::read::read_balance,

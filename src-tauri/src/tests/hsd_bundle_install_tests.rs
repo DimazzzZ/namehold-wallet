@@ -1,5 +1,5 @@
 //! Downloading, checking and installing the hsd bundle (spec 2026-12-08
-//! bundled hsd, R5, R6, R7, R10, R11). Every test builds its own small
+//! bundled hsd, R5, R6, R7, R10, R11, R14). Every test builds its own small
 //! bundle archive with a real manifest and serves it from a local server.
 
 use std::path::{Path, PathBuf};
@@ -11,8 +11,9 @@ use tauri::test::{mock_builder, mock_context, noop_assets};
 
 use crate::commands::hsd_bundle::{
     check_tree, confirm_rows, download_client, download_to, install_bundled_hsd_in, install_pinned,
-    installed_bundle_in, unpack_checked, verify_archive, verify_installed, PinnedArchive,
-    BUNDLE_ID, CHANGED_ON_DISK, NOT_THE_EXPECTED_FILE,
+    installed_bundle_in, installed_bundle_status, remove_installed, unpack_checked, verify_archive,
+    verify_installed, PinnedArchive, BUNDLE_ID, CHANGED_ON_DISK, NOT_THE_EXPECTED_FILE,
+    REMOVE_WHILE_RUNNING,
 };
 use crate::commands::secure_prompt::{clear_test_answers, push_test_answer, SecurePromptResult};
 use crate::error::AppError;
@@ -472,4 +473,57 @@ fn an_installed_bundle_the_table_does_not_name_is_not_run() {
     assert!(dir.0.join(old).join("manifest.json").is_file());
     assert!(!crate::commands::hsd_bundle::ACCEPTED_EARLIER.contains(&old));
     assert!(installed_bundle_in(&dir.0).is_none());
+}
+
+// --- R14: what Settings shows, and Remove -------------------------------------
+
+#[test]
+fn the_installed_bundle_is_named_with_whether_it_is_the_pinned_one() {
+    let empty = TempDir::new("status-none");
+    assert!(installed_bundle_status(&empty.0).is_none());
+    let dir = installed("status");
+    assert_eq!(
+        installed_bundle_status(&dir.0).unwrap(),
+        serde_json::json!({ "id": BUNDLE_ID, "current": true })
+    );
+}
+
+#[test]
+fn remove_is_refused_while_the_bundled_node_runs() {
+    let dir = installed("remove-running");
+    let err = remove_installed(&dir.0, true).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        AppError::Other(REMOVE_WHILE_RUNNING.into()).to_string()
+    );
+    // Nothing was touched: the bundle is still installed and intact.
+    assert_eq!(
+        installed_bundle_in(&dir.0).map(|(id, _)| id),
+        Some(BUNDLE_ID)
+    );
+    verify_installed(&dir.0, BUNDLE_ID).unwrap();
+}
+
+#[test]
+fn remove_takes_the_bundle_and_leftovers_and_nothing_beside_its_folder() {
+    let parent = TempDir::new("remove");
+    let dir = parent.0.join("hsd");
+    let chain = parent.0.join("chain");
+    std::fs::create_dir_all(&chain).unwrap();
+    std::fs::write(chain.join("blocks.ldb"), b"chain").unwrap();
+    let archive = parent.0.join("a.tar.gz");
+    std::fs::write(&archive, targz(&bundle_files(BUNDLE_ID))).unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    unpack_checked(&archive, &dir, BUNDLE_ID).unwrap();
+    std::fs::write(dir.join(".download-x.tar.gz"), b"part").unwrap();
+    std::fs::create_dir_all(dir.join(".unpack-x")).unwrap();
+
+    remove_installed(&dir, false).unwrap();
+
+    assert!(installed_bundle_in(&dir).is_none());
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    assert_eq!(std::fs::read(chain.join("blocks.ldb")).unwrap(), b"chain");
+    // Removing again, or with no folder at all, is not an error.
+    remove_installed(&dir, false).unwrap();
+    remove_installed(&parent.0.join("missing"), false).unwrap();
 }

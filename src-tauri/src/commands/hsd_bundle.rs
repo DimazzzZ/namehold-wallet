@@ -94,6 +94,51 @@ pub(crate) fn installed_bundle() -> Option<(&'static str, PathBuf)> {
     installed_bundle_in(&bundles_dir()?)
 }
 
+/// What the screens are told about the bundle installed under `dir`
+/// (`node_status`'s `installed_bundle`, R11, R14): its id, and whether it is
+/// the one this version pins. An earlier accepted id gets **Update hsd**.
+pub(crate) fn installed_bundle_status(dir: &Path) -> Option<serde_json::Value> {
+    installed_bundle_in(dir)
+        .map(|(id, _)| serde_json::json!({ "id": id, "current": id == BUNDLE_ID }))
+}
+
+/// What Remove says while the node may be running the bundle (R14).
+pub(crate) const REMOVE_WHILE_RUNNING: &str =
+    "stop the node first: a node Namehold started may be running the downloaded hsd";
+
+/// R14: remove every bundle installed under `dir`, and anything a download
+/// or an unpack left there. The records go first, so a folder that is only
+/// half removed is never an installed bundle. Refused while `node_running`.
+/// Only `dir` is touched: the chain data lives in the node's data directory.
+pub(crate) fn remove_installed(dir: &Path, node_running: bool) -> Result<(), AppError> {
+    if node_running {
+        return Err(AppError::Other(REMOVE_WHILE_RUNNING.to_string()));
+    }
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries.flatten().collect::<Vec<_>>(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => {
+            return Err(AppError::Other(format!(
+                "cannot read {}: {e}",
+                dir.display()
+            )))
+        }
+    };
+    let (records, rest): (Vec<_>, Vec<_>) = entries
+        .into_iter()
+        .partition(|e| e.path().extension().is_some_and(|x| x == "verified"));
+    for entry in records.into_iter().chain(rest) {
+        let path = entry.path();
+        let removed = if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        removed.map_err(|e| AppError::Other(format!("cannot remove {}: {e}", path.display())))?;
+    }
+    Ok(())
+}
+
 // --- Checking files ----------------------------------------------------------
 
 fn sha256_of(path: &Path) -> std::io::Result<String> {
@@ -530,6 +575,24 @@ pub(crate) async fn install_bundled_hsd_in<R: Runtime>(
     .await;
     INSTALLING.store(false, Ordering::SeqCst);
     result
+}
+
+/// Remove the downloaded hsd (R14), refused while a node Namehold started
+/// runs on any network: that node may be running it. The chain data is
+/// never touched.
+#[tauri::command]
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub fn remove_bundled_hsd(state: tauri::State<'_, crate::AppState>) -> Result<(), AppError> {
+    if INSTALLING.load(Ordering::SeqCst) {
+        return Err(AppError::Other(
+            "hsd is being downloaded; cancel it first".into(),
+        ));
+    }
+    let running = crate::noncustodial::network::Network::ALL
+        .iter()
+        .any(|n| crate::commands::local_node::own_node(&state, *n).is_some());
+    let dir = bundles_dir().ok_or_else(|| AppError::Other("no home folder".into()))?;
+    remove_installed(&dir, running)
 }
 
 /// Stop the download in progress (R7); its partial file is removed.

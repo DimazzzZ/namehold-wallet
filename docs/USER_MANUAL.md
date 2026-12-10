@@ -59,11 +59,11 @@ entered and displayed only inside a small **Rust-owned secure window**.
 
 - The Namehold desktop app (macOS `.dmg`, Windows `-setup.exe`, or Linux `.AppImage`, `.deb` or `.rpm`).
 - To **send HNS, perform name actions or use the Exchange**, you also need [hsd](https://github.com/handshake-org/hsd)
-  — the app can start it for you (see [Node control](#11-node-control)). On Windows, set a Node RPC API key in Settings › Connections first. Reads work without hsd.
+  — the app can download its own hsd and start it for you on macOS (arm64 and x64), Windows x64 and Linux x64, or run one you installed (see [Which hsd runs](#which-hsd-runs)). On Windows, set a Node RPC API key in Settings › Connections first. Reads work without hsd.
 
 ### First launch — Onboarding
 
-On first launch **How do you want to connect?** opens: pick a **Network**, then one of four cards: **Local Full Node**, **Light mode (new, quick start)** (see [Light mode](#light-mode)), **Remote Node**, which opens the node's address, API key and **Test connection** under the cards, or **Without a node (read-only)**. Where Namehold cannot start a node of its own (Windows, for now), the first two are marked "(not available here)" and cannot be picked. The **Welcome to Namehold** screen follows. Pick one of four flows, enter a **Wallet Name**, check the **Network**, and click the button:
+On first launch **How do you want to connect?** opens: pick a **Network**, then one of four cards: **Local Full Node**, **Light mode (new, quick start)** (see [Light mode](#light-mode)), **Remote Node**, which opens the node's address, API key and **Test connection** under the cards, or **Without a node (read-only)**. Where Namehold cannot start a node of its own (Windows, for now), the first two are marked "(not available here)" and cannot be picked. When no hsd is found on this computer and Namehold has its own for this system, both node cards say "Namehold downloads hsd for this (about N MB)", N being the size of this system's download. Picking one opens the secure window with the size, the address and the SHA-256 of the download; confirm it and a bar shows the megabytes received, with **Cancel**. The choice is saved only once hsd is downloaded and checked. A failed download says why (the network, the disk, or "the downloaded file is not the one this version of Namehold expects") and offers **Try again**; Cancel and a declined confirmation keep everything as it was. **Without a node (read-only)** and **Remote Node** stay available throughout. If you install hsd yourself, the line under the cards ("Installing hsd yourself? Continue with Local Full Node or Light mode without the download") saves the choice without downloading. The **Welcome to Namehold** screen follows. Pick one of four flows, enter a **Wallet Name**, check the **Network**, and click the button:
 
 | Flow | Button | What it does |
 |------|--------|--------------|
@@ -617,7 +617,7 @@ Connection settings are under **Settings › Connections**: chain source, node R
 | **Explorer base URL** | (network-dependent) | Each network has its own: the field sets the active wallet's network's. Mainnet: `https://api.hnsfans.com`. Testnet/regtest have no default explorer — set one explicitly if you have one. |
 | **Explorer fallback URL** | (empty) | The active wallet's network's own too. When the primary explorer is unreachable, automatically tries this URL. Leave empty to disable failover. |
 | **Node data directory (`hsd --prefix`)** | (system default) | Use **Browse…** to pick. Local hsd only. |
-| **hsd binary path** | (auto) | Only needed if hsd isn't on PATH. Local hsd only. Must be the full path of an executable file; on macOS and Linux, one that only its owner can change, owned by you or by root; a link is stored as the file it leads to, so for Homebrew leave the path empty, or confirm it again after an upgrade. |
+| **hsd binary path** | (auto) | In the **My own hsd** card (see [Which hsd runs](#which-hsd-runs)). Set, it runs ahead of Namehold's own hsd. Only needed if hsd isn't on PATH. Local hsd only. Must be the full path of an executable file; on macOS and Linux, one that only its owner can change, owned by you or by root; a link is stored as the file it leads to, so for Homebrew leave the path empty, or confirm it again after an upgrade. |
 | **Start the mainnet node automatically** (names the active wallet's network) | **on** | Starts that network's hsd when one of its wallets becomes active, and at launch. Each network has its own setting; toggle off to keep that network's hsd manual. Local hsd only. |
 | **Sync in background** | **on** | When enabled, a background daemon syncs your wallet every 60 seconds, even when the app is closed. |
 
@@ -672,6 +672,15 @@ When light mode is active:
 1. Change **Chain source** back to "Local full node"
 2. **Save settings**, confirm in the secure window, then stop and start the node; it then runs with `--index-address --index-tx`
 3. Full sync begins (may take time if the chain has advanced significantly)
+
+### Which hsd runs
+
+**Settings › Node & tray** has two cards under **Which hsd runs the node**; the one in use is marked **In use**, and the status line under Start names it: "hsd 8.0.0, downloaded by Namehold", "hsd at <path>" or "hsd found on this computer".
+
+- **Namehold's own hsd.** **Download hsd** fetches hsd 8.0.0 built for this computer (51 to 62 MB depending on the system, from the [namehold-hsd](https://github.com/DimazzzZ/namehold-hsd) releases on GitHub) after you confirm it in the secure window. The bar shows the megabytes received; **Cancel** stops it and deletes the partial file; a failure says why and offers **Try again**. Namehold checks the file against the size and SHA-256 written into this version of the app before it unpacks it, and checks the unpacked files again before each start; a changed file stops the start with "the downloaded hsd has changed on disk": press **Download hsd again** (it fetches nothing when every file still matches). **Update hsd** appears when a newer version of Namehold brings a newer hsd. **Remove downloaded hsd** deletes it from `~/.namehold/hsd`; it is refused while a node Namehold started is running (stop it first), and it never touches the chain data. Windows on ARM, Linux on ARM and musl-based Linux have no download: install hsd yourself there.
+- **My own hsd.** The **hsd binary path** field, or, left empty, an hsd found in the usual places (Homebrew, npm, nvm, `PATH`).
+
+Which runs: a set **hsd binary path** first, then Namehold's own hsd, then an hsd found on this computer. To go back from Namehold's hsd to one you installed, set its path or remove the download. The chain data stays in the node data directory whichever hsd runs, so switching keeps the synced chain.
 
 ### Start, stop, status
 

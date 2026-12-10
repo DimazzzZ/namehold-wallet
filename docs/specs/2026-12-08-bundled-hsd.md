@@ -1,6 +1,6 @@
 # Bundled hsd
 
-**Status:** proposed (2026-12-08); step 3 implemented (#216); the bundle's build moved to a repository of its own and to Node.js 26, its first release `hsd-bundle-8.0.0-1` is out and pinned, and steps 2 and 4 are implemented (2026-12-10). Builds on [2026-10-24 Local node per network](./2026-10-24-local-node-per-network.md), which owns starting, adopting and stopping a node, and on [2026-12-07 Light mode](./2026-12-07-light-mode.md), the choice this makes reachable for a user without hsd.
+**Status:** proposed (2026-12-08); step 3 implemented (#216); the bundle's build moved to a repository of its own and to Node.js 26, its first release `hsd-bundle-8.0.0-1` is out and pinned, and steps 2, 4 and 5 are implemented (2026-12-10). Builds on [2026-10-24 Local node per network](./2026-10-24-local-node-per-network.md), which owns starting, adopting and stopping a node, and on [2026-12-07 Light mode](./2026-12-07-light-mode.md), the choice this makes reachable for a user without hsd.
 
 ## 1. Summary
 
@@ -21,7 +21,7 @@ Facts here are pinned to hsd 8.0.0 and Node.js 26.
 
 ## 3. Requirements
 
-R1 to R6, R8 to R12 and the backend of R7 are implemented: each other requirement names the code that will enforce it and the test that will pin it. R1 to R3 name files of the bundle repository, R4 to R14 files of this one. When a step of this repository lands, `scripts/check-spec-refs.sh docs/specs/2026-12-08-bundled-hsd.md <from> <to>` checks its names (from R4 on; it searches this repository only), and a renamed test changes its line here in the same PR.
+R1 to R14 are implemented. R1 to R3 name files of the bundle repository, R4 to R14 files of this one. When a step of this repository lands, `scripts/check-spec-refs.sh docs/specs/2026-12-08-bundled-hsd.md <from> <to>` checks its names (from R4 on; it searches this repository only), and a renamed test changes its line here in the same PR.
 
 ### 3.1 The bundle
 
@@ -46,7 +46,7 @@ R1 to R6, R8 to R12 and the backend of R7 are implemented: each other requiremen
 *Enforced:* `hsd_bundle::{download_to, verify_archive, unpack_checked}`. *Pinned:* `an_archive_with_another_hash_is_deleted_and_nothing_is_unpacked`, `an_archive_past_the_pinned_size_is_cut_off`, `an_entry_that_leaves_the_folder_is_refused`, `a_half_unpacked_folder_is_not_an_installed_bundle`.
 
 **R7 — The download shows its progress and fails in the open.** Bytes received over the pinned size are shown while it runs; Cancel stops it and removes the partial file. A network error, a full disk or a failed check says which, keeps the screen where it was and offers to try again; on the first screen the read-only choice stays available throughout.
-*Enforced:* `hsd_bundle::install_progress`, `Onboarding.tsx`, `Settings.tsx::NodeControl`. *Pinned:* `a_failed_download_keeps_the_choice_open_and_says_why`, `cancel_removes_the_partial_file`.
+*Enforced:* `hsd_bundle::install_progress`, `hsdBundle.ts::useHsdBundleDownload`, `HsdDownloadStatus.tsx`, `Onboarding.tsx`, `HsdSourceChoice.tsx`. *Pinned:* `a_failed_download_keeps_the_choice_open_and_says_why` (`onboarding-connection.test.tsx`), `cancel_removes_the_partial_file`.
 
 ### 3.3 Running it
 
@@ -67,11 +67,11 @@ R1 to R6, R8 to R12 and the backend of R7 are implemented: each other requiremen
 
 ### 3.4 What the user sees
 
-**R13 — The first screen offers a node on every system.** When no hsd is found, Local Full Node and Light mode say "Namehold downloads hsd for this (about <size> MB)", the size the pin names for this target, in place of today's "hsd is not installed" note, and picking one runs R5 to R7 before the choice is saved. When an hsd is there, nothing changes.
+**R13 — The first screen offers a node on every system.** When no hsd is found, Local Full Node and Light mode say "Namehold downloads hsd for this (about <size> MB)", the size the pin names for this target, in place of today's "hsd is not installed" note, and picking one runs R5 to R7 before the choice is saved. A line under the cards saves either choice without the download, for a user who installs hsd themselves. When an hsd is there, nothing changes.
 *Enforced:* `Onboarding.tsx`. *Pinned:* `onboarding-connection.test.tsx`.
 
-**R14 — Settings › Node names the hsd in use and manages the bundle.** It shows "hsd 8.0.0, downloaded by Namehold", "hsd at <path>" or "hsd found on this computer", and offers **Download hsd**, **Update hsd** and **Remove downloaded hsd**. Remove is refused while that node runs and never touches the chain data.
-*Enforced:* `Settings.tsx::NodeControl`, `hsd_bundle::remove_installed`. *Pinned:* `node-status.test.tsx`, `remove_is_refused_while_the_bundled_node_runs`.
+**R14 — Settings › Node names the hsd in use and manages the bundle.** It shows "hsd 8.0.0, downloaded by Namehold", "hsd at <path>" or "hsd found on this computer", and offers **Download hsd**, **Update hsd**, **Download hsd again** (for a bundle R10 refused; one that still checks out is kept and nothing is fetched) and **Remove downloaded hsd**. Two cards, "Namehold's own hsd" and "My own hsd" (the program path), mark the one in use; neither is a setting of its own, the order of R8 decides, so a user goes back to a system hsd by setting its path or removing the download. Remove is refused while a node Namehold started runs on any network (it may be running the bundle), removes the records before the folders, and never touches the chain data. `node_status` sends `installed_bundle` (`{id, current}`), from which Update is offered.
+*Enforced:* `Settings.tsx::NodeControl`, `HsdSourceChoice.tsx`, `hsd_bundle::{remove_installed, installed_bundle_status, remove_bundled_hsd}`. *Pinned:* `node-status.test.tsx`, `remove_is_refused_while_the_bundled_node_runs`, `remove_takes_the_bundle_and_leftovers_and_nothing_beside_its_folder`, `the_installed_bundle_is_named_with_whether_it_is_the_pinned_one`.
 
 ## 4. Explicitly not enforced
 
@@ -84,7 +84,7 @@ R1 to R6, R8 to R12 and the backend of R7 are implemented: each other requiremen
 
 ## 5. Known gaps
 
-- **macOS quarantine was shown from a shell, not from the app.** The smoke test marks every file quarantined and the node runs; whether a file the app downloaded itself is quarantined, and how a launch from the app treats it, is to be seen in step 4.
+- **macOS quarantine.** The smoke test marks every file quarantined and the node runs. A bundle the app downloads itself carries no `com.apple.quarantine` attribute at all (checked on macOS 27.2, arm64, 2026-12-10: 0 files), and the app started a light-mode node from it whose process was the bundle's own `node`.
 - **GitHub's macOS arm64 runners can be short.** On 2026-12-10 one such job waited about 15 minutes and was cancelled twice with "not acquired by Runner" while the other targets passed. The release workflow publishes nothing until every target passed (R3), so a release may need a rerun.
 - **Unsigned files on Windows.** `node.exe` carries Node.js's signature; the three native modules carry none. Antivirus products may hold them back. Accepted: code signing costs money this project does not spend.
 - **GitHub is the only source.** Where it is unreachable the download fails and the user installs hsd by hand, as today.
@@ -98,7 +98,7 @@ Each step is one PR, useful on its own.
 2. **A two-part program and the pin** (R4, R8, R9): `hsd_command` runs `node` + script; the pin table; `binary_source` in `node_status`. Behind no UI yet: an installed bundle put there by hand runs. Done; `node_status` also sends the pinned archive (`bundle`) for the screens of step 5.
 3. **Windows owns its node** (R12). Done in #216.
 4. **Download, check, unpack** (R5 to R7, R10, R11) with the secure confirmation. Done: the commands `install_bundled_hsd` and `cancel_bundled_hsd_download`, the progress event `hsd-bundle-progress`, the check before each start. The screens of R7 (the progress shown, Cancel, try again) come with step 5. Besides the tests R5 to R11 name, `a_confirmed_download_is_checked_unpacked_and_installed`, `a_redirect_off_github_is_refused` and `an_archive_whose_files_do_not_match_its_manifest_is_not_installed` pin the whole path, the redirect rule and the manifest check; an installed bundle's record is `<id>.verified` beside its folder, the manifest's SHA-256, written last.
-5. **The screens** (R13, R14), the user manual, the node setup guide, a section in SECURITY.md, and the smoke test.
+5. **The screens** (R13, R14), the user manual, the node setup guide, a section in SECURITY.md, and the smoke test. Done: the screens of R7, R13 and R14, the command `remove_bundled_hsd`, `installed_bundle` in `node_status`, and the job `bundled-hsd` of `release-smoke.yml`, which on every published release downloads the archive each system's pin names, checks it against the pin in the release's own code and runs the bundle repository's `scripts/smoke.sh` at the bundle's tag.
 
 ## 7. Pointers
 

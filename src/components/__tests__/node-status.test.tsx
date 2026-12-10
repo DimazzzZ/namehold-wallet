@@ -5,6 +5,9 @@ import settingsSource from "../Settings.tsx?raw";
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: () => Promise.resolve(() => {}),
+}));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
   writeText: vi.fn(),
@@ -47,6 +50,10 @@ type NodeOver = Partial<{
   index_mismatch: boolean;
   read_source: "local" | "explorer";
   not_answering: boolean;
+  binary: string;
+  binary_source: "configured" | "bundled" | "system" | "none";
+  bundle: { id: string; url: string; size: number; sha256: string } | null;
+  installed_bundle: { id: string; current: boolean } | null;
 }>;
 
 function nodeStatus(over: NodeOver = {}) {
@@ -592,5 +599,167 @@ describe("Settings — bid backup export (Task 2 / C2)", () => {
 
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(invokeMock.mock.calls.map((c) => c[0])).not.toContain("save_bid_backup");
+  });
+});
+
+// --- spec 2026-12-08 R7, R14: which hsd runs, and Namehold's own -------------
+
+const BUNDLE = {
+  id: "8.0.0-1",
+  url: "https://github.com/DimazzzZ/namehold-hsd/releases/download/hsd-bundle-8.0.0-1/a.tar.gz",
+  size: 56_111_229,
+  sha256: "7e".repeat(32),
+};
+
+/** `route`, with `extra` answering the bundle commands. */
+function routeWith(node: ReturnType<typeof nodeStatus>, extra: Record<string, () => unknown>) {
+  const base = route(node);
+  return (cmd: string) => {
+    const answer = extra[cmd];
+    return answer ? answer() : base(cmd);
+  };
+}
+
+describe("Settings › Node — which hsd runs (R14)", () => {
+  it.each([
+    [
+      { binary_source: "bundled", installed_bundle: { id: "8.0.0-1", current: true } },
+      "hsd 8.0.0, downloaded by Namehold",
+      "hsd-source-bundled",
+    ],
+    [
+      { binary_source: "configured", binary: "/opt/hsd/bin/hsd" },
+      "hsd at /opt/hsd/bin/hsd",
+      "hsd-source-own",
+    ],
+    [{ binary_source: "system" }, "hsd found on this computer", "hsd-source-own"],
+  ] as const)("names the hsd in use: %j", async (over, text, card) => {
+    invokeMock.mockImplementation(route(nodeStatus({ bundle: BUNDLE, ...over })));
+    render(<Settings />, { wrapper: settingsWrapper("node") });
+    expect(await screen.findByTestId("node-hsd-in-use")).toHaveTextContent(text);
+    expect(screen.getByTestId(card)).toHaveTextContent("In use");
+    expect(screen.getAllByTestId("hsd-source-in-use")).toHaveLength(1);
+  });
+
+  it("offers Download hsd with its size when none is installed, and nothing to remove", async () => {
+    invokeMock.mockImplementation(
+      route(nodeStatus({ binary_found: false, binary_source: "none", bundle: BUNDLE })),
+    );
+    render(<Settings />, { wrapper: settingsWrapper("node") });
+    expect(await screen.findByTestId("hsd-download-button")).toHaveTextContent(
+      "Download hsd (56.1 MB)",
+    );
+    expect(screen.queryByTestId("hsd-remove-button")).toBeNull();
+    expect(screen.queryByTestId("hsd-update-button")).toBeNull();
+    expect(screen.getByText(/No hsd yet/)).toBeInTheDocument();
+    expect(screen.queryByTestId("hsd-source-in-use")).toBeNull();
+  });
+
+  it("offers Update hsd over an earlier bundle, and Remove", async () => {
+    invokeMock.mockImplementation(
+      route(
+        nodeStatus({
+          binary_source: "bundled",
+          bundle: BUNDLE,
+          installed_bundle: { id: "7.9.0-2", current: false },
+        }),
+      ),
+    );
+    render(<Settings />, { wrapper: settingsWrapper("node") });
+    expect(await screen.findByTestId("hsd-update-button")).toBeEnabled();
+    expect(screen.getByTestId("hsd-source-bundled")).toHaveTextContent(
+      "This version of Namehold brings hsd 8.0.0",
+    );
+    expect(screen.getByTestId("hsd-remove-button")).toBeEnabled();
+    expect(screen.queryByTestId("hsd-download-button")).toBeNull();
+  });
+
+  it("says when Namehold has no download for this system", async () => {
+    invokeMock.mockImplementation(route(nodeStatus({ binary_found: false, bundle: null })));
+    render(<Settings />, { wrapper: settingsWrapper("node") });
+    expect(await screen.findByTestId("hsd-source-bundled")).toHaveTextContent(
+      "Namehold has no hsd download for this system",
+    );
+    expect(screen.queryByTestId("hsd-download-button")).toBeNull();
+    expect(screen.getByText(/hsd binary not found/)).toBeInTheDocument();
+  });
+
+  it("a failed download says why and offers to try again (R7)", async () => {
+    let attempt = 0;
+    invokeMock.mockImplementation(
+      routeWith(nodeStatus({ binary_found: false, binary_source: "none", bundle: BUNDLE }), {
+        install_bundled_hsd: () =>
+          ++attempt === 1
+            ? Promise.reject("the downloaded file is not the one this version of Namehold expects")
+            : new Promise(() => {}),
+      }),
+    );
+    render(<Settings />, { wrapper: settingsWrapper("node") });
+    fireEvent.click(await screen.findByTestId("hsd-download-button"));
+    expect(await screen.findByTestId("hsd-download-failed")).toHaveTextContent(
+      "not the one this version of Namehold expects",
+    );
+    fireEvent.click(screen.getByTestId("hsd-download-retry"));
+    await waitFor(() => expect(attempt).toBe(2));
+  });
+
+  it("Remove asks the backend and shows its refusal while the node runs", async () => {
+    invokeMock.mockImplementation(
+      routeWith(
+        nodeStatus({
+          binary_source: "bundled",
+          bundle: BUNDLE,
+          installed_bundle: { id: "8.0.0-1", current: true },
+        }),
+        {
+          remove_bundled_hsd: () =>
+            Promise.reject(
+              "stop the node first: a node Namehold started may be running the downloaded hsd",
+            ),
+        },
+      ),
+    );
+    render(<Settings />, { wrapper: settingsWrapper("node") });
+    fireEvent.click(await screen.findByTestId("hsd-remove-button"));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("remove_bundled_hsd", undefined));
+  });
+
+  it("with Namehold's hsd in use and no path set, says how to run your own", async () => {
+    invokeMock.mockImplementation(
+      route(
+        nodeStatus({
+          binary_source: "bundled",
+          bundle: BUNDLE,
+          installed_bundle: { id: "8.0.0-1", current: true },
+        }),
+      ),
+    );
+    render(<Settings />, { wrapper: settingsWrapper("node") });
+    await waitFor(() =>
+      expect(screen.getByTestId("hsd-source-own")).toHaveTextContent(
+        "set its path above or remove the download",
+      ),
+    );
+  });
+});
+
+describe("Settings › Node — a damaged download (R10)", () => {
+  it("offers the download again over an installed bundle, and says when nothing was fetched", async () => {
+    invokeMock.mockImplementation(
+      routeWith(
+        nodeStatus({
+          binary_source: "bundled",
+          bundle: BUNDLE,
+          installed_bundle: { id: "8.0.0-1", current: true },
+        }),
+        {
+          install_bundled_hsd: () =>
+            Promise.resolve({ id: "8.0.0-1", path: "/x", downloaded: true }),
+        },
+      ),
+    );
+    render(<Settings />, { wrapper: settingsWrapper("node") });
+    fireEvent.click(await screen.findByTestId("hsd-redownload-button"));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("install_bundled_hsd", undefined));
   });
 });

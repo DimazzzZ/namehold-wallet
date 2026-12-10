@@ -210,6 +210,22 @@ The node and explorer clients follow no redirects and cap replies (node 64 MiB, 
 
 ---
 
+## The hsd Namehold downloads
+
+On a computer without hsd the app can download its own (spec `docs/specs/2026-12-08-bundled-hsd.md`): an archive of the official Node.js executable and hsd with its native modules, built and released by the CI of [`DimazzzZ/namehold-hsd`](https://github.com/DimazzzZ/namehold-hsd) with a build provenance attestation. It then runs that program as the node, so the download is trusted as much as the app itself. What holds that trust:
+
+- **A pinned SHA-256.** The app's code holds, per system, the archive's URL, exact size and SHA-256 (`commands/hsd_bundle_pin.rs`). No setting, environment variable or server answer changes what is downloaded. A new bundle comes only with a new app version.
+- **Confirmed first.** Nothing is downloaded until the user confirms the secure window, which shows the size, the address and the hash.
+- **GitHub only.** The download follows redirects only over https and only to `github.com`, `objects.githubusercontent.com` and `release-assets.githubusercontent.com`, at most five. It stops past the pinned size.
+- **Checked before unpacking.** Size and SHA-256 are compared with the pin before one byte is unpacked; a mismatch deletes the file. Unpacking refuses absolute paths, `..` and links, checks every file against the bundle's `manifest.json`, and only then moves the folder into place under `~/.namehold/hsd/` (0700 on macOS and Linux).
+- **The verified record.** `<bundle id>.verified`, the SHA-256 of the checked `manifest.json`, is written last. A folder without it is not an installed bundle and is never run.
+- **Re-checked before each start.** Every file is compared with the manifest, and the manifest with the record; a difference refuses the start ("the downloaded hsd has changed on disk") and the user downloads it again. This catches a damaged or half-removed bundle (an antivirus quarantine, a failing disk).
+- **Release smoke.** Each published app release downloads the pinned archive on macOS arm64 and x64, Linux x64 and Windows x64, checks its SHA-256 and runs the bundle repository's `scripts/smoke.sh` at the bundle's tag against it (`.github/workflows/release-smoke.yml`).
+
+**Not enforced:** the bundle is not reproducible from source by a third party (the lockfile, the build script and the attestation are what a reviewer has); Namehold does not review hsd or Node.js; the re-check is no defence against another program running as the same user, which could as well change the app; the three native modules carry no code signature, so an antivirus may hold them back on Windows. A configured **hsd binary path** runs ahead of the download, and an hsd the user installed is the user's: neither is checked.
+
+---
+
 ## Light mode
 
 ### What light mode does
