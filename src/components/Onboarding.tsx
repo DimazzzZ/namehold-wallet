@@ -64,7 +64,8 @@ export function Onboarding() {
 
 /**
  * First-run connection choice: "How do you want to connect?"
- * Four cards of one size: Local full node (default), Light mode (SPV),
+ * Four cards of one size: Light mode (SPV, recommended: light, with its limits
+ * said and the full node a setting away), Local full node,
  * Remote node, and no node at all (read-only). Three of them save and move
  * on at a click; Remote node opens its form under the cards, since it needs
  * an address and a successful test first. Nothing is marked as chosen until
@@ -222,30 +223,6 @@ function ConnectionChoice({
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Local full node */}
-          <button
-            onClick={selectLocal}
-            disabled={ownNodeUnsupported || downloading}
-            className={ownNodeCard}
-            data-testid="select-local-button"
-          >
-            <h3 className="font-bold text-gray-900">
-              Local Full Node{" "}
-              {!ownNodeUnsupported && (!hsdMissing || offer) && (
-                <span className="font-normal text-gray-500">(default)</span>
-              )}
-            </h3>
-            {ownNodeUnsupported ? (
-              unavailable
-            ) : (
-              <p className="text-xs text-gray-600 mt-2">
-                Start hsd on this device. About 125 GB on disk and a day or more to sync; needs a
-                steady connection. Best privacy.
-              </p>
-            )}
-            {hsdNote}
-          </button>
-
           {/* SPV */}
           <button
             onClick={selectSpv}
@@ -256,7 +233,7 @@ function ConnectionChoice({
             <h3 className="font-bold text-gray-900">
               Light mode{" "}
               {!ownNodeUnsupported && (!hsdMissing || offer) && (
-                <span className="font-normal text-blue-600">(new, quick start)</span>
+                <span className="font-normal text-blue-600">(recommended, quick start)</span>
               )}
             </h3>
             {ownNodeUnsupported ? (
@@ -264,8 +241,33 @@ function ConnectionChoice({
             ) : (
               <p className="text-xs text-gray-600 mt-2">
                 A small SPV node on this device: about 150 MB and an hour or two to sync, then sends
-                like a full node. Name details trail the chain by a few hours, and the node&apos;s
-                peers can tell which addresses are yours.
+                like a full node. Name details trail the chain by a few hours, the node&apos;s peers
+                can tell which addresses are yours, and Shakedex and Speed up are off. Switch to a
+                full node any time in Settings › Connections.
+              </p>
+            )}
+            {hsdNote}
+          </button>
+
+          {/* Local full node */}
+          <button
+            onClick={selectLocal}
+            disabled={ownNodeUnsupported || downloading}
+            className={ownNodeCard}
+            data-testid="select-local-button"
+          >
+            <h3 className="font-bold text-gray-900">
+              Local Full Node{" "}
+              {!ownNodeUnsupported && (!hsdMissing || offer) && (
+                <span className="font-normal text-gray-500">(best privacy)</span>
+              )}
+            </h3>
+            {ownNodeUnsupported ? (
+              unavailable
+            ) : (
+              <p className="text-xs text-gray-600 mt-2">
+                Start hsd on this device. About 125 GB on disk and a day or more to sync; needs a
+                steady connection. Everything works, and no peer learns your addresses.
               </p>
             )}
             {hsdNote}

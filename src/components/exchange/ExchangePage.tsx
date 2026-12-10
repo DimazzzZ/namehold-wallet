@@ -8,6 +8,20 @@ import { Icon } from "../ui/Icon";
 import { Settings as SettingsIcon } from "lucide-react";
 import { GatedButton } from "./GatedButton";
 import { EnableExchangeBanner, ExchangeBetaBanner, ExchangeGateBanner } from "./ExchangeBanners";
+import { NodeSetupChoice, useHsdHere } from "../NodeSetupChoice";
+
+/**
+ * Whether the gate's refusal is one a node on this computer answers (the
+ * backend's `NEEDS_NODE` and `NEEDS_LOCAL_NODE`, and `NEEDS_SENDING_NODE` with
+ * no hsd here): under it the page offers the ways to get one.
+ */
+export function exchangeNeedsNodeSetup(refusal: string, hsdHere: boolean | undefined): boolean {
+  // No node at all, or a remote one: a node here is the answer.
+  if (/^The exchange needs a node/.test(refusal)) return true;
+  // A local node that cannot send: only when there is no hsd to run is
+  // setting one up the answer; otherwise it is starting or syncing.
+  return /^The exchange needs Namehold's local node/.test(refusal) && hsdHere === false;
+}
 import { OrderBook } from "./OrderBook";
 import { MyOffers } from "./MyOffers";
 import { MyTrades } from "./MyTrades";
@@ -101,6 +115,7 @@ export default function ExchangePage() {
 
   // One predicate for every button on the page (R17).
   const refusal = exchangeRefusal(overview);
+  const hsdHere = useHsdHere();
   const actionRefusal = exchangeActionRefusal(overview);
   const offerRefusal = offerActionRefusal(overview);
   const startRefusal = startActionRefusal(overview);
@@ -190,6 +205,15 @@ export default function ExchangePage() {
           </Alert>
         )}
         {overview && refusal !== null && <ExchangeGateBanner refusal={refusal} />}
+        {overview && refusal !== null && exchangeNeedsNodeSetup(refusal, hsdHere) && (
+          <NodeSetupChoice
+            testId="exchange-node-setup-choice"
+            defaultMode="local_full"
+            allowRemote={false}
+            remoteRefusedWhy="Not for the exchange: a remote node could show a fake lock and learn your secret."
+            lightNote="The exchange in light mode is experimental and off until you turn on Settings › Advanced › Exchange in light mode."
+          />
+        )}
         {overview && !overview.enabled && (
           <EnableExchangeBanner refusal={refusal} loading={enable.isPending} onEnable={onEnable} />
         )}

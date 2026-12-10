@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { settingsPath } from "../../lib/settingsSections";
@@ -28,6 +29,8 @@ import {
 } from "../../queries/wallet";
 import { useSyncTriggerStore } from "../../stores/syncTrigger";
 import { useUiStore } from "../../stores/ui";
+import { useSettingsStore } from "../../stores/settings";
+import { NodeSetupChoice, useHsdHere } from "../NodeSetupChoice";
 import type { WalletProfileSummary, WriteCapability } from "../../types";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -263,6 +266,17 @@ export function ReadinessPill() {
   const setManualSync = useSyncTriggerStore((s) => s.setManualSync);
 
   const r = readiness({ profile, writeCap, node });
+  // No hsd here, or a read-only wallet: the way on is a node to set up
+  // (download, your own, or remote), not a Start that cannot work.
+  const hsdHere = useHsdHere();
+  const chainSource = useSettingsStore((s) => s.settings?.chain_source);
+  const canHaveNode = r.kind === "hot" || r.kind === "ledger";
+  const needsSetup =
+    canHaveNode &&
+    r.nodeView === "offline" &&
+    (hsdHere === false || chainSource === "explorer") &&
+    chainSource !== "remote_node";
+  const [setupOpen, setSetupOpen] = useState(false);
   // Spec 2026-10-24: the controls act on the active wallet's network's node
   // and name it (R8); a node Namehold did not start is never stopped (R7) —
   // whatever it is doing, even still syncing.
@@ -448,7 +462,17 @@ export function ReadinessPill() {
             <Row
               dot={nodeDot}
               action={
-                r.nodeView === "offline" ? (
+                needsSetup ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-expanded={setupOpen}
+                    data-testid="readiness-node-setup"
+                    onClick={() => setSetupOpen((o) => !o)}
+                  >
+                    Set up a node
+                  </Button>
+                ) : r.nodeView === "offline" ? (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -526,8 +550,17 @@ export function ReadinessPill() {
                 )
               }
             >
-              {nodeText}
+              {needsSetup
+                ? chainSource === "explorer"
+                  ? "Read-only: no node to send through"
+                  : "No hsd on this computer"
+                : nodeText}
             </Row>
+            {needsSetup && setupOpen && (
+              <div className="px-1 pb-2" data-testid="readiness-node-setup-panel">
+                <NodeSetupChoice compact testId="readiness-node-setup-choice" />
+              </div>
+            )}
             {r.nodeView === "syncing" && r.syncPct != null && (
               <div className="pl-[30px] pr-3.5 pb-1.5">
                 <div className="h-1 rounded bg-gray-200">

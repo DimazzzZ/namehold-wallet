@@ -95,7 +95,7 @@ describe("Onboarding — what this computer can run", () => {
     expect(screen.getByTestId("select-spv-button")).toBeEnabled();
     // Without hsd nothing is a quick start, and nothing here is the default.
     expect(screen.getByTestId("select-spv-button")).not.toHaveTextContent("quick start");
-    expect(screen.getByTestId("select-local-button")).not.toHaveTextContent("(default)");
+    expect(screen.getByTestId("select-local-button")).not.toHaveTextContent("(best privacy)");
   });
 
   it("says nothing about hsd when it is installed", async () => {
@@ -103,8 +103,19 @@ describe("Onboarding — what this computer can run", () => {
     render(<Onboarding />, { wrapper: wrapper() });
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("node_status", undefined));
     await new Promise((r) => setTimeout(r, 20));
-    expect(screen.getByTestId("select-spv-button")).toHaveTextContent("quick start");
-    expect(screen.getByTestId("select-local-button")).toHaveTextContent("(default)");
+    // Light mode is the recommended start, listed first, with its limits and
+    // the way to a full node; the full node keeps its own reason.
+    expect(screen.getByTestId("select-spv-button")).toHaveTextContent("recommended, quick start");
+    expect(screen.getByTestId("select-spv-button")).toHaveTextContent(
+      "Switch to a full node any time in Settings › Connections",
+    );
+    expect(screen.getByTestId("select-local-button")).toHaveTextContent("(best privacy)");
+    expect(
+      screen
+        .getByTestId("select-spv-button")
+        .compareDocumentPosition(screen.getByTestId("select-local-button")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(screen.queryByText(/hsd is not installed/)).toBeNull();
     for (const id of ["select-local-button", "select-spv-button"]) {
       expect(screen.getByTestId(id)).not.toHaveTextContent("Not available");
@@ -519,7 +530,7 @@ describe("Onboarding — Namehold downloads hsd (R13)", () => {
     expect(screen.queryByText(/hsd is not installed/)).toBeNull();
     // Both are real choices here again.
     expect(screen.getByTestId("select-spv-button")).toHaveTextContent("quick start");
-    expect(screen.getByTestId("select-local-button")).toHaveTextContent("(default)");
+    expect(screen.getByTestId("select-local-button")).toHaveTextContent("(best privacy)");
   });
 
   it("downloads first and saves the choice only once hsd is installed", async () => {

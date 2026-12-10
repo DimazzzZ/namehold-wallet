@@ -4,7 +4,7 @@ import { Download, FolderOpen, TriangleAlert } from "lucide-react";
 import { Icon } from "./ui/Icon";
 import { PageHeader } from "./ui/PageHeader";
 import { SettingsSectionNav } from "./settings/SettingsSectionNav";
-import { HsdSourceChoice, hsdInUseText } from "./settings/HsdSourceChoice";
+import { HsdSourceChoice, NoHsdForLocalNode, hsdInUseText } from "./settings/HsdSourceChoice";
 import { NamebaseDashboard } from "./NamebaseDashboard";
 import { parseSettingsSection, type SettingsSection } from "../lib/settingsSections";
 import { useState, useEffect } from "react";
@@ -468,6 +468,16 @@ export function Settings() {
                     choosing it rereads the chain for about half an hour. Switching to or from light
                     mode needs an hsd restart (use "Re-sync node data" below if it misbehaves).
                   </div>
+                  {chainSource === "local_node" && (
+                    <NoHsdForLocalNode
+                      onOwn={() => goSection("node")}
+                      onRemote={() => {
+                        const next = fromConnectionMode("remote_node");
+                        updateField("chain_source", next.chain_source);
+                        updateField("node_mode", next.node_mode);
+                      }}
+                    />
+                  )}
                   <RemoteNodeFields
                     url={form.node_rpc_url ?? ""}
                     apiKey={form.node_rpc_api_key ?? ""}

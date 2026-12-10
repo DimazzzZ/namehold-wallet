@@ -3,6 +3,7 @@ import { cn } from "../../lib/utils";
 import { useNodeStatus, type NodeStatus } from "../../queries/node";
 import { useHsdBundleDownload, useRemoveHsdBundle } from "../../queries/hsdBundle";
 import { useUiStore } from "../../stores/ui";
+import { useSettingsStore } from "../../stores/settings";
 import { Button } from "../ui/Button";
 import { HsdDownloadStatus, megabytes } from "../ui/HsdDownloadStatus";
 
@@ -186,6 +187,75 @@ export function HsdSourceChoice({
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Settings › Connections, a node on this computer picked and no hsd here
+ * (spec 2026-12-08 R7, R13): the three ways on, under the chain source.
+ * Download fetches Namehold's hsd (the choice itself is saved with the form,
+ * as every other connection setting); "My own hsd" opens the Node section
+ * where its path goes; "Remote node" switches the chain source to one.
+ */
+export function NoHsdForLocalNode({
+  onOwn,
+  onRemote,
+}: {
+  onOwn: () => void;
+  onRemote: () => void;
+}) {
+  const { data: status } = useNodeStatus();
+  const hsdPath = useSettingsStore((s) => s.settings?.hsd_path);
+  const download = useHsdBundleDownload();
+  const showToast = useUiStore((s) => s.showToast);
+  if (!status || status.binary_found || hsdPath?.trim() || download.state.phase === "done") {
+    return null;
+  }
+  const bundle = status.bundle ?? null;
+  const downloading = download.state.phase === "downloading";
+  const onDownload = async () => {
+    if (await download.start()) showToast("hsd downloaded and checked", "success");
+  };
+  return (
+    <div
+      className="rounded border border-amber-200 bg-amber-50 p-3 space-y-2 text-xs text-amber-900"
+      data-testid="connections-no-hsd"
+    >
+      <div>
+        This computer has no hsd to run that node. Download Namehold&apos;s, use your own, or
+        connect a remote node:
+      </div>
+      <HsdDownloadStatus
+        state={download.state}
+        onCancel={() => void download.cancel()}
+        onRetry={() => void onDownload()}
+      />
+      <div className="flex flex-wrap gap-2">
+        {bundle && download.state.phase !== "failed" && (
+          <Button
+            size="sm"
+            onClick={() => void onDownload()}
+            disabled={downloading}
+            data-testid="connections-download-hsd"
+          >
+            Download hsd ({megabytes(bundle.size)} MB)
+          </Button>
+        )}
+        <Button size="sm" variant="secondary" onClick={onOwn} data-testid="connections-own-hsd">
+          I have my own hsd
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={onRemote}
+          disabled={downloading}
+          data-testid="connections-remote-node"
+        >
+          Use a remote node
+        </Button>
+      </div>
+      {!bundle && <div>Namehold has no hsd download for this system: install hsd yourself.</div>}
     </div>
   );
 }

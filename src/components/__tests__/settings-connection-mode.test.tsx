@@ -12,6 +12,7 @@ import { QueryClient } from "@tanstack/react-query";
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
   writeText: vi.fn(),
@@ -120,5 +121,46 @@ describe("Settings — Chain source (connection mode)", () => {
     );
     expect(plainKeys()).not.toContain("chain_source");
     expect(plainKeys()).not.toContain("node_mode");
+  });
+});
+
+describe("Settings — Chain source with no hsd here (bundled hsd R7, R13)", () => {
+  const noHsd = (cmd: string) =>
+    cmd === "node_status"
+      ? Promise.resolve({
+          binary: "hsd",
+          binary_found: false,
+          binary_source: "none",
+          bundle: { id: "8.0.0-1", url: "https://x", size: 56_111_229, sha256: "7e".repeat(32) },
+          installed_bundle: null,
+          network: "main",
+          connected: false,
+          read_source: "explorer",
+          node_mode: "full",
+        })
+      : routeSettingsCommand(cmd);
+
+  it("a node on this computer offers download, your own hsd, or a remote node", async () => {
+    invokeMock.mockImplementation(noHsd);
+    loadSettings({ chain_source: "local_node", node_mode: "full" });
+    renderSettings();
+    const panel = await screen.findByTestId("connections-no-hsd");
+    expect(panel).toHaveTextContent("Download hsd (56.1 MB)");
+    expect(screen.getByTestId("connections-own-hsd")).toBeInTheDocument();
+    // Remote node switches the selector, to be saved with the form.
+    fireEvent.click(screen.getByTestId("connections-remote-node"));
+    expect((screen.getByTestId("chain-source-select") as HTMLSelectElement).value).toBe(
+      "remote_node",
+    );
+    expect(screen.queryByTestId("connections-no-hsd")).toBeNull();
+  });
+
+  it("says nothing for a remote node or read-only", async () => {
+    invokeMock.mockImplementation(noHsd);
+    loadSettings({ chain_source: "explorer" });
+    renderSettings();
+    await screen.findByTestId("chain-source-select");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId("connections-no-hsd")).toBeNull();
   });
 });
