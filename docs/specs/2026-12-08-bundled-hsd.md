@@ -1,18 +1,19 @@
 # Bundled hsd
 
-**Status:** proposed (2026-12-08), nothing implemented. Builds on [2026-10-24 Local node per network](./2026-10-24-local-node-per-network.md), which owns starting, adopting and stopping a node, and on [2026-12-07 Light mode](./2026-12-07-light-mode.md), the choice this makes reachable for a user without hsd.
+**Status:** proposed (2026-12-08); step 3 implemented (#216); the bundle's build moved to a repository of its own and to Node.js 26 (2026-12-10). Builds on [2026-10-24 Local node per network](./2026-10-24-local-node-per-network.md), which owns starting, adopting and stopping a node, and on [2026-12-07 Light mode](./2026-12-07-light-mode.md), the choice this makes reachable for a user without hsd.
 
 ## 1. Summary
 
-A user who picks Light mode or a local full node no longer needs Node.js, a compiler and `npm i -g hsd`: Namehold offers to download hsd itself, about 40 MB once, and runs it. The download is a bundle this project builds in CI for Windows, macOS and Linux: an unmodified Node.js binary plus hsd with its native modules already built. The app downloads only the one file whose SHA-256 it carries in its own code, only after the user confirmed it in the secure window, and refuses anything else. With it Windows gets a node of its own for the first time, and the first screen can offer the same choices on every system.
+A user who picks Light mode or a local full node no longer needs Node.js, a compiler and `npm i -g hsd`: Namehold offers to download hsd itself, a few tens of MB once, and runs it. The download is a bundle built in the CI of the [bundle repository](https://github.com/DimazzzZ/namehold-hsd) for Windows, macOS and Linux: an unmodified Node.js binary plus hsd with its native modules already built. The app downloads only the one file whose SHA-256 it carries in its own code, only after the user confirmed it in the secure window, and refuses anything else. With it Windows gets a node of its own for the first time, and the first screen can offer the same choices on every system.
 
 Why: hsd publishes no binaries (the 8.0.0 release holds source tarballs only) and `npm install hsd` needs Python and a C++ toolchain. A first screen that offers "Light mode (new, quick start)" to someone without them led to a wallet that could not send, and on Windows to one that could never start a node at all.
 
-Facts here are pinned to hsd 8.0.0 and Node.js 22.
+Facts here are pinned to hsd 8.0.0 and Node.js 26.
 
 ## 2. Terms
 
-- **Bundle** — one archive per target holding `node` (the Node.js executable) and `node_modules` with hsd and its dependencies, native modules built. Named by a **bundle id**: `<hsd version>-<build number>`, e.g. `8.0.0-1`.
+- **Bundle** — one `.tar.gz` archive per target holding `node` (the Node.js executable; `node.exe` on Windows) and `node_modules` with hsd and its dependencies, native modules built. Named by a **bundle id**: `<hsd version>-<build number>`, e.g. `8.0.0-1`.
+- **Bundle repository** — [`DimazzzZ/namehold-hsd`](https://github.com/DimazzzZ/namehold-hsd), which holds the bundle's lockfile, build and check scripts and workflow, and publishes the bundles as its releases. It is a repository of its own because this repository's latest release is what the app's updater (`releases/latest/download/latest.json`) and the Homebrew workflow read: a bundle release here would become the latest one and hide the app's.
 - **Target** — the system a bundle runs on: `x86_64-pc-windows-msvc`, `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-unknown-linux-gnu`.
 - **Pin** — what the app's code knows about a bundle: its id, and per target the URL, the size in bytes and the SHA-256 of the archive.
 - **Installed bundle** — a bundle unpacked into `<app data>/hsd/<bundle id>/`, checked against its pin.
@@ -20,21 +21,21 @@ Facts here are pinned to hsd 8.0.0 and Node.js 22.
 
 ## 3. Requirements
 
-Nothing here is implemented yet: each requirement names the code that will enforce it and the test that will pin it. When a step lands, `scripts/check-spec-refs.sh docs/specs/2026-12-08-bundled-hsd.md <from> <to>` checks its names, and a renamed test changes its line here in the same PR.
+Only R12 is implemented: each other requirement names the code that will enforce it and the test that will pin it. R1 to R3 name files of the bundle repository, R4 to R14 files of this one. When a step of this repository lands, `scripts/check-spec-refs.sh docs/specs/2026-12-08-bundled-hsd.md <from> <to>` checks its names (from R4 on; it searches this repository only), and a renamed test changes its line here in the same PR.
 
 ### 3.1 The bundle
 
-**R1 — A bundle is a stock Node.js and a locked hsd, nothing else.** `node` is the executable of one pinned Node.js release, as published at nodejs.org and checked in the build against that release's `SHASUMS256.txt`. `node_modules` is what `npm ci` installs from `hsd-bundle/package-lock.json` in this repository (hsd at one exact version, every dependency with its integrity hash), with install scripts run for the native modules only (`bcrypto`, `bdb`, `goosig`). Left out: C sources, build intermediates, tests, documentation and the optional `unbound` module, which hsd runs without. Every package's licence file stays. A `manifest.json` at the root lists every file with its SHA-256.
-*Enforced:* `hsd-bundle/{package.json,package-lock.json}`, `scripts/build-hsd-bundle.sh`. *Pinned:* the workflow's `verify` step (R3).
+**R1 — A bundle is a stock Node.js and a locked hsd, nothing else.** `node` is the executable of one pinned Node.js release, as published at nodejs.org and checked in the build against that release's `SHASUMS256.txt`. `node_modules` is what `npm ci` installs from the bundle repository's `package-lock.json` (hsd at one exact version, every dependency with its integrity hash), run by that same `node` so the native modules (`bcrypto`, `bdb`, `goosig`) are built for its ABI. Left out: npm, Node.js's headers, C sources, build intermediates, tests, documentation and the optional `unbound` module. `unbound` must stay out, not only may: built without a system `libunbound` it links with unresolved symbols and crashes the process (SIGSEGV in `node_ub_version`) as the node opens, while without it `bns` falls back to its JavaScript resolver. Every package's licence file stays, and Node.js's. A `manifest.json` at the root lists every file with its SHA-256.
+*Enforced (bundle repository):* `versions.env`, `package-lock.json`, `scripts/build.sh`. *Pinned:* the build refuses an archive without the three native modules or with `unbound`; R3.
 
-**R2 — Bundles are built in CI, by hand, and never rebuilt in place.** The workflow `hsd-bundle.yml` runs on request only, builds every target on a GitHub-hosted runner of that system (Linux on the oldest supported Ubuntu image, the one the releases use, for the glibc floor) and publishes the archives with their SHA-256 list to a release of this repository tagged `hsd-bundle-<bundle id>`, with a build provenance attestation. A changed bundle is a new build number and a new tag; assets of an existing tag are never replaced.
-*Enforced:* `.github/workflows/hsd-bundle.yml`. *Pinned:* `workflow-validation.yml` (the workflow parses), and the pin's test (R4), which would fail on a replaced asset's hash at the first download test.
+**R2 — Bundles are built in CI, by hand, and never rebuilt in place.** The bundle repository's release workflow runs on request only, builds every target on a GitHub-hosted runner of that system (macOS arm64 and x64 runners, Linux on the oldest supported Ubuntu image, the one this repository's releases use, for the glibc floor) and publishes the archives with their SHA-256 list to a release of the bundle repository tagged `hsd-bundle-<bundle id>`, with a build provenance attestation. A changed bundle is a new build number and a new tag; assets of an existing tag are never replaced.
+*Enforced (bundle repository):* `.github/workflows/release.yml`. *Pinned:* the pin's test (R4), which would fail on a replaced asset's hash at the first download test.
 
-**R3 — A bundle is run before it is published.** On each target, with no compiler, Python or system Node on `PATH`, the job starts the bundle as an SPV node on spare ports and requires: `bin/hsd --version` prints the pinned version; the node's RPC answers 401 without the key and its info with it, `spv` true; the wallet plugin lists `primary`. A target that fails publishes nothing.
-*Enforced:* `scripts/check-hsd-bundle.sh` (and its PowerShell twin for Windows). *Pinned:* the job itself; the same script runs in `release-smoke.yml` against the pinned bundle.
+**R3 — A bundle is run before it is published.** On each target, from the archive unpacked into a fresh folder (on macOS with every file marked quarantined, as a browser download would be), with no compiler, Python or system Node on `PATH`, the job requires: `node_modules/hsd/bin/hsd --version` prints the pinned version; a regtest full node started the way `hsd_command` starts one (both indexes) answers 401 over RPC without the key and its info with it, and mines blocks; its wallet plugin lists `primary`; an SPV node on spare ports, peered only with that full node, reports `spv` true and reaches the same height. A target that fails publishes nothing.
+*Enforced (bundle repository):* `scripts/smoke.sh` (bash; under Git Bash on Windows). *Pinned:* the build workflow runs it on every push and pull request, the release workflow before it publishes; `release-smoke.yml` here runs the same script, fetched at the pinned tag, against the pinned bundle.
 
-**R4 — The app carries the pin; no URL or hash comes from the network or from settings.** A table in code holds the current bundle id and, per target, URL, size and SHA-256. The URL is under this repository's releases over https. There is no setting, environment variable or server answer that changes what is downloaded.
-*Enforced:* `commands/hsd_bundle.rs::{BUNDLE_ID, pinned_bundle}`. *Pinned:* `every_pin_is_an_https_asset_of_this_repository_with_a_full_hash`, `no_setting_names_a_bundle_url`.
+**R4 — The app carries the pin; no URL or hash comes from the network or from settings.** A table in code holds the current bundle id and, per target, URL, size and SHA-256. The URL is under the bundle repository's releases over https (`https://github.com/DimazzzZ/namehold-hsd/releases/download/hsd-bundle-<bundle id>/…`). There is no setting, environment variable or server answer that changes what is downloaded.
+*Enforced:* `commands/hsd_bundle.rs::{BUNDLE_ID, pinned_bundle}`. *Pinned:* `every_pin_is_an_https_asset_of_the_bundle_repository_with_a_full_hash`, `no_setting_names_a_bundle_url`.
 
 ### 3.2 Getting it
 
@@ -66,7 +67,7 @@ Nothing here is implemented yet: each requirement names the code that will enfor
 
 ### 3.4 What the user sees
 
-**R13 — The first screen offers a node on every system.** When no hsd is found, Local Full Node and Light mode say "Namehold downloads hsd for this (about 40 MB)" in place of today's "hsd is not installed" note, and picking one runs R5 to R7 before the choice is saved. When an hsd is there, nothing changes.
+**R13 — The first screen offers a node on every system.** When no hsd is found, Local Full Node and Light mode say "Namehold downloads hsd for this (about <size> MB)", the size the pin names for this target, in place of today's "hsd is not installed" note, and picking one runs R5 to R7 before the choice is saved. When an hsd is there, nothing changes.
 *Enforced:* `Onboarding.tsx`. *Pinned:* `onboarding-connection.test.tsx`.
 
 **R14 — Settings › Node names the hsd in use and manages the bundle.** It shows "hsd 8.0.0, downloaded by Namehold", "hsd at <path>" or "hsd found on this computer", and offers **Download hsd**, **Update hsd** and **Remove downloaded hsd**. Remove is refused while that node runs and never touches the chain data.
@@ -83,7 +84,9 @@ Nothing here is implemented yet: each requirement names the code that will enfor
 
 ## 5. Known gaps
 
-- **Only the Windows bundle has been built and run so far** (see Pointers). That an official, signed macOS `node` loads native modules built in CI is expected, since a user's own `npm i -g hsd` does the same, and is to be shown by R3 on the macOS runners before anything else is built on it.
+- **The bundle repository's scripts do not do all of R1 and R3 yet** (2026-12-10). They build and smoke-test every target, but their archive has `node/bin/node` and `hsd/node_modules` where R1 and the code of step 3 (`bundle_script`, `bundle_node`) want `node` and `node_modules` at the root, there is no per-file `manifest.json`, and the smoke test runs without the RPC key and with the runner's `PATH`. These close in step 1.
+- **macOS quarantine was shown from a shell, not from the app.** The smoke test marks every file quarantined and the node runs; whether a file the app downloaded itself is quarantined, and how a launch from the app treats it, is to be seen in step 4.
+- **GitHub's macOS arm64 runners can be short.** On 2026-12-10 one such job waited about 15 minutes and was cancelled twice with "not acquired by Runner" while the other targets passed. The release workflow publishes nothing until every target passed (R3), so a release may need a rerun.
 - **Unsigned files on Windows.** `node.exe` carries Node.js's signature; the three native modules carry none. Antivirus products may hold them back. Accepted: code signing costs money this project does not spend.
 - **GitHub is the only source.** Where it is unreachable the download fails and the user installs hsd by hand, as today.
 - **A slow first start.** The download adds a minute or two before the node's own sync (an hour or two in light mode).
@@ -92,14 +95,16 @@ Nothing here is implemented yet: each requirement names the code that will enfor
 
 Each step is one PR, useful on its own.
 
-1. **The bundle and its workflow** (R1 to R3): `hsd-bundle/`, the build and check scripts, `hsd-bundle.yml`; first release `hsd-bundle-8.0.0-1`. No app change.
+1. **The bundle and its workflow** (R1 to R3), in the bundle repository: the layout, the manifest and the full checks of R3 in its scripts, its release workflow; first release `hsd-bundle-8.0.0-1`. No app change. The build and smoke test for all four targets are there already (see Known gaps for what they lack).
 2. **A two-part program and the pin** (R4, R8, R9): `hsd_command` runs `node` + script; the pin table; `binary_source` in `node_status`. Behind no UI yet: an installed bundle put there by hand runs.
-3. **Windows owns its node** (R12).
+3. **Windows owns its node** (R12). Done in #216.
 4. **Download, check, unpack** (R5 to R7, R10, R11) with the secure confirmation.
 5. **The screens** (R13, R14), the user manual, the node setup guide, a section in SECURITY.md, and the smoke test.
 
 ## 7. Pointers
 
 - What was measured on Windows 11 x64 (2026-12-08): with Node.js 22.12.0, Python 3.12 and the Visual Studio 2022 C++ build tools, `npm install hsd@8.0.0` builds in three minutes; the native modules import nothing beyond Windows' own libraries and `node.exe`. The pruned bundle is 101 MB unpacked (79 MB of it `node.exe`) and 41 MB as a zip; with only `C:\Windows\System32` on `PATH` it prints its version, syncs as an SPV node and serves the wallet plugin. A fresh SPV node synced mainnet's headers (height 359,222) in about 25 minutes, 142 MB on disk.
+- What the bundle repository's CI showed (2026-12-10, Node.js 26.15.0, hsd 8.0.0, unpruned archives): darwin-arm64, darwin-x64 (`macos-15-intel`), linux-x64 (`ubuntu-22.04`) and win-x64 each build in a few minutes on a stock runner and pass the smoke test from a fresh folder — a regtest full node with both indexes mines five blocks, an SPV node peered only with it reaches five headers, both stop on a signal. The `.tar.gz` archives are 62, 64, 62 and 74 MB. Run 48610806637 (all but Windows, which then lacked `unzip`) and run 48613397326 (all but darwin-arm64, which found no runner).
+- The official macOS `node` is signed with the hardened runtime and the entitlements `com.apple.security.cs.allow-jit` and `com.apple.security.cs.disable-library-validation`, so it loads native modules built in CI that carry only the linker's ad-hoc signature. With every file of the unpacked bundle marked `com.apple.quarantine`, it still loads them and runs the node (checked from a shell on macOS 27, arm64).
 - `bin/node` ignores `--spv` and runs a full node; `bin/hsd` picks `bin/spvnode` for `--spv` and loads it in the same process (no child unless `--daemon`).
 - Code this changes: `src-tauri/src/commands/node.rs` (`hsd_command`, `hsd_binary_to_run`, `hsd_candidates`), `src-tauri/src/commands/local_node.rs` (`own_node_supported` and the process helpers), `src/components/Onboarding.tsx`, `src/components/Settings.tsx`.
