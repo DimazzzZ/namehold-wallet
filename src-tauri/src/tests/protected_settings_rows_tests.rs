@@ -4,8 +4,10 @@
 
 use std::collections::HashMap;
 
+#[cfg(unix)]
+use crate::protected_settings::validate_hsd_prefix;
 use crate::protected_settings::{
-    confirmation_rows, validate_hsd_path, validate_hsd_prefix, validate_value, PlannedChange,
+    confirmation_rows, validate_hsd_path, validate_value, PlannedChange,
 };
 
 fn change(key: &str, old: &str, new: &str) -> PlannedChange {

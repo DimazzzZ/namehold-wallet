@@ -69,11 +69,18 @@ fn with_signer<T>(
     f(session)
 }
 
+/// A gate's refusal (R17, light mode's readiness, its explorer): a sentence
+/// written for the user, shown as it is. Not [`AppError::InvalidInput`],
+/// whose "Invalid input:" would say the user typed something wrong.
+pub(crate) fn gate_refused(sentence: &str) -> AppError {
+    AppError::Other(sentence.to_owned())
+}
+
 /// The context of a command that may trade: the gates of R17 passed.
 fn trading_ctx(state: &State<'_, AppState>) -> Result<Ctx, AppError> {
     let ctx = draft_ctx::load_ctx(state)?;
     if let Some(r) = env::node_refusal(&ctx.profile_kind, &ctx.node, &ctx.settings) {
-        return Err(AppError::InvalidInput(r.into()));
+        return Err(gate_refused(r));
     }
     Ok(ctx)
 }
@@ -91,7 +98,7 @@ async fn ready_trading_ctx(state: &State<'_, AppState>) -> Result<Ctx, AppError>
         now(),
     )
     .await
-    .map_err(|r| AppError::InvalidInput(r.into()))?;
+    .map_err(gate_refused)?;
     Ok(ctx)
 }
 
@@ -102,7 +109,7 @@ async fn ready_trading_ctx(state: &State<'_, AppState>) -> Result<Ctx, AppError>
 async fn ready_to_start_ctx(state: &State<'_, AppState>) -> Result<Ctx, AppError> {
     let ctx = ready_trading_ctx(state).await?;
     if let Some(r) = light_explorer_refusal(&ctx.node, &ctx.settings, ctx.network).await {
-        return Err(AppError::InvalidInput(r.into()));
+        return Err(gate_refused(r));
     }
     Ok(ctx)
 }
@@ -1401,7 +1408,7 @@ pub async fn exchange_commit(
     )
     .await
     {
-        return Err(AppError::InvalidInput(r.into()));
+        return Err(gate_refused(r));
     }
     let p = env::policy(ctx.network);
     let srcs = built_sources(&ctx)?;

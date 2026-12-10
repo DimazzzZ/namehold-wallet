@@ -662,8 +662,8 @@ pub async fn run_sync_steps(
     // chain (R13). Only against an authoritative node: one that is behind, on
     // another network or SPV would report a mined purchase as unknown and get
     // it rebroadcast or declared lost. Best-effort, like the steps above.
-    // Light mode stops here: Shakedex and the exchange read coins and locks
-    // that are not the wallet's (spec 2026-12-07 R8).
+    // Light mode skips Shakedex: it reads coins that are not the wallet's
+    // (spec 2026-12-07 R8). The exchange runs below.
     if node_authoritative && light.is_none() {
         if lost("the Shakedex purchases") {
             return;
@@ -691,14 +691,19 @@ pub async fn run_sync_steps(
         // as the two around it: no key, no signature, no send.
         crate::shakedex_jobs::advance_reverse_auctions_step(db_path, profile_id, &lock).await;
         crate::shakedex_jobs::keep_listed_step(db_path, profile_id, &lock).await;
+    }
+    // The HNS ⇄ BTC exchange (spec 2026-11-07 R13): renews offers, answers
+    // takes with public keys, and sends only transactions the user signed at
+    // a trade's Commit (a reveal, a claim, a refund), so the daemon runs it as
+    // the app does. It holds no key: SECURITY.md, "The daemon never signs; it
+    // sends only what you signed". On a full node only once it is
+    // authoritative; in light mode always (spec 2026-12-08 R11): the step
+    // asks light mode for its own readiness (R2), and while the node is not
+    // ready it still judges the Seller's spend alarm (R9).
+    if node_authoritative || light.is_some() {
         if lost("the exchange") {
             return;
         }
-        // The HNS ⇄ BTC exchange (spec 2026-11-07 R13): renews offers,
-        // answers takes with public keys, and sends only transactions the
-        // user signed at a trade's Commit (a reveal, a claim, a refund), so
-        // the daemon runs it as the app does. It holds no key: SECURITY.md,
-        // "The daemon never signs; it sends only what you signed".
         crate::exchange_io::env::sync_step(db_path, profile_id).await;
     }
 }

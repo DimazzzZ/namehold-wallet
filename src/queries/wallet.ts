@@ -41,6 +41,30 @@ export function useSignerSession() {
   });
 }
 
+/**
+ * Re-read the signer and the write capability the moment the signer's unlock
+ * runs out. The two queries poll every 30 s, and a window in the background
+ * polls less often still: without this the header said "Ready to send" for a
+ * while after the signer had locked itself, and a Confirm then refused
+ * (QA 2026-12-09, Q5).
+ */
+export function useRefreshAtSignerTimeout() {
+  const qc = useQueryClient();
+  const { data } = useSignerSession();
+  const until = data?.unlocked ? data.unlockedUntilEpochMs : null;
+  useEffect(() => {
+    if (until == null || until <= 0) return;
+    const timer = setTimeout(
+      () => {
+        void qc.invalidateQueries({ queryKey: ["wallet", "signer"] });
+        void qc.invalidateQueries({ queryKey: ["wallet", "writeCapability"] });
+      },
+      Math.max(0, until - Date.now()) + 250,
+    );
+    return () => clearTimeout(timer);
+  }, [until, qc]);
+}
+
 export function useWriteCapability() {
   return useQuery({
     queryKey: ["wallet", "writeCapability"],
