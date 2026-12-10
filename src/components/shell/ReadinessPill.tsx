@@ -21,7 +21,11 @@ import {
   useStopHsd,
 } from "../../queries/node";
 import { useStartFullSync, useSyncStatus } from "../../queries/sync";
-import { useActiveProfile, useWriteCapability } from "../../queries/wallet";
+import {
+  useActiveProfile,
+  useRefreshAtSignerTimeout,
+  useWriteCapability,
+} from "../../queries/wallet";
 import { useSyncTriggerStore } from "../../stores/syncTrigger";
 import { useUiStore } from "../../stores/ui";
 import type { WalletProfileSummary, WriteCapability } from "../../types";
@@ -244,6 +248,7 @@ export function ReadinessPill() {
   const navigate = useNavigate();
   const { data: profile } = useActiveProfile();
   const { data: writeCap } = useWriteCapability();
+  useRefreshAtSignerTimeout();
   const { data: node } = useNodeStatus();
   const signer = useSignerToggle();
   const showToast = useUiStore((s) => s.showToast);
