@@ -277,6 +277,15 @@ describe("secure render — a window shorter than its page asks for the room it 
   });
 });
 
+describe("secure render — the backup checkbox", () => {
+  it("keeps its own size, so its label is not squeezed into a column", () => {
+    // Regression (QA 2026-12-10, Linux): `input { width: 100% }` also sized
+    // the checkbox; WebKitGTK drew it across the whole row and wrapped "I
+    // have written down my recovery phrase" one word a line past the edge.
+    expect(STYLE).toMatch(/input\[type="checkbox"\]\s*\{[^}]*width:\s*auto/);
+  });
+});
+
 describe("secure render — the confirmation's layout", () => {
   it("keeps the hint's line whether it shows or not, so showing it squeezes no row", () => {
     expect(STYLE).toMatch(/\.hint\[hidden\]\s*\{[^}]*display:\s*block[^}]*visibility:\s*hidden/);

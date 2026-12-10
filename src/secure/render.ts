@@ -48,6 +48,7 @@ export const STYLE = `
   input, textarea { width: 100%; padding: 10px; font-size: 14px; border: 1px solid #bbb;
     border-radius: 8px; font-family: inherit; }
   textarea { resize: none; min-height: 96px; }
+  input[type="checkbox"] { width: auto; padding: 0; flex: none; }
   .phrase { background: #f4f4f5; border: 1px solid #ddd; border-radius: 8px; padding: 14px;
     font-family: ui-monospace, monospace; font-size: 14px; line-height: 1.7; word-spacing: 4px;
     user-select: all; }
