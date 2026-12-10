@@ -14,8 +14,46 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    # A pull request runs only the sides its files need
+    # (scripts/ci-changed-groups.mjs); push to main runs everything. A job a
+    # pull request skips reports "skipped", which a required check counts as
+    # passing. If this job fails, the job below runs: a failed look at the
+    # diff must never skip a check.
+    name: What changed
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.groups.outputs.rust }}
+      frontend: ${{ steps.groups.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A pull request's checkout is its merge commit: HEAD^1 is the base
+          # it merges into, so HEAD^1..HEAD is exactly what it changes.
+          fetch-depth: 2
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Sides the changes need
+        id: groups
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            node scripts/ci-changed-groups.mjs HEAD^1 HEAD
+          else
+            printf 'rust=true\nfrontend=true\n' | tee -a "$GITHUB_OUTPUT"
+          fi
+
   e2e:
     name: E2E Tests (Tauri App)
+    # The app needs both sides; a pull request of documentation alone skips it.
+    needs: changes
+    if: ${{ always() && (needs.changes.result != 'success' || needs.changes.outputs.rust == 'true' || needs.changes.outputs.frontend == 'true') }}
     # Pinned, not ubuntu-latest: the WebDriver package below has the name
     # Ubuntu 26.04 gives it, and ubuntu-latest moves between images.
     runs-on: ubuntu-26.04
