@@ -1619,17 +1619,24 @@ fn network_scoped_data_dir_keeps_mainnet_at_base() {
 
 #[test]
 fn network_scoped_data_dir_scopes_non_mainnet_under_base() {
+    // Built with the system's separator: `\\` on Windows.
+    let under = |n: &str| {
+        std::path::Path::new("/data/hsd")
+            .join(n)
+            .to_string_lossy()
+            .into_owned()
+    };
     assert_eq!(
         network_scoped_data_dir("/data/hsd", Network::Regtest),
-        "/data/hsd/regtest"
+        under("regtest")
     );
     assert_eq!(
         network_scoped_data_dir("/data/hsd", Network::Testnet),
-        "/data/hsd/testnet"
+        under("testnet")
     );
     assert_eq!(
         network_scoped_data_dir("/data/hsd", Network::Simnet),
-        "/data/hsd/simnet"
+        under("simnet")
     );
 }
 
@@ -1931,10 +1938,7 @@ fn regtest_info_mock_body() -> &'static str {
 #[serial_test::serial(hsd_home)]
 async fn an_own_node_not_answering_yet_is_starting() {
     let app = app_with(conn_with_active_regtest("http://127.0.0.1:1"));
-    let child = std::process::Command::new("sleep")
-        .arg("60")
-        .spawn()
-        .unwrap();
+    let child = lives_for(60).spawn().unwrap();
     app.state::<AppState>()
         .hsd_children
         .lock()
@@ -1974,10 +1978,7 @@ async fn an_own_node_silent_long_after_its_start_is_not_starting() {
         Network::Regtest,
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    let mut left = std::process::Command::new("sleep")
-        .arg("60")
-        .spawn()
-        .unwrap();
+    let mut left = lives_for(60).spawn().unwrap();
     write_pid_file(&dir, left.id()).unwrap();
     // Recorded at its start, two hours ago.
     std::fs::File::options()
@@ -2025,10 +2026,7 @@ fn app_with_left_regtest_node(
         Network::Regtest,
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    let left = std::process::Command::new("sleep")
-        .arg("60")
-        .spawn()
-        .unwrap();
+    let left = lives_for(60).spawn().unwrap();
     write_pid_file(&dir, left.id()).unwrap();
     std::fs::File::options()
         .write(true)
@@ -2220,10 +2218,7 @@ async fn an_own_node_that_answers_is_own_and_not_starting() {
         .create_async()
         .await;
     let app = app_with(conn_with_active_regtest(&server.url()));
-    let child = std::process::Command::new("sleep")
-        .arg("60")
-        .spawn()
-        .unwrap();
+    let child = lives_for(60).spawn().unwrap();
     app.state::<AppState>()
         .hsd_children
         .lock()
@@ -2264,7 +2259,7 @@ async fn resync_refuses_an_outside_node_when_our_child_has_exited() {
     let chain = std::path::Path::new(&prefix).join("regtest").join("chain");
     std::fs::create_dir_all(&chain).unwrap();
     let app = app_with(conn);
-    let mut dead = std::process::Command::new("true").spawn().unwrap();
+    let mut dead = exits_at_once().spawn().unwrap();
     let _ = dead.wait();
     app.state::<AppState>()
         .hsd_children
@@ -2412,4 +2407,36 @@ async fn a_node_the_user_stopped_has_not_failed_to_start_whatever_its_log_holds(
     let v = node_status(app.state()).await.unwrap();
     assert_eq!(v["last_error"], serde_json::Value::Null, "{v}");
     crate::commands::local_node::note_stopped(Network::Regtest, false);
+}
+
+/// A process that lives about `secs` seconds, on any system: `sleep` has no
+/// Windows program, so there `ping` waits a second between its packets.
+fn lives_for(secs: u64) -> std::process::Command {
+    #[cfg(windows)]
+    {
+        let mut c = std::process::Command::new("ping");
+        c.args(["-n", &(secs + 1).to_string(), "127.0.0.1"])
+            .stdout(std::process::Stdio::null());
+        c
+    }
+    #[cfg(not(windows))]
+    {
+        let mut c = std::process::Command::new("sleep");
+        c.arg(secs.to_string());
+        c
+    }
+}
+
+/// A process that exits at once, on any system.
+fn exits_at_once() -> std::process::Command {
+    #[cfg(windows)]
+    {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "exit 0"]);
+        c
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new("true")
+    }
 }

@@ -9,9 +9,10 @@ use tauri::test::{mock_builder, mock_context, noop_assets};
 use tauri::Manager;
 
 use super::command_helpers::TempDir;
+#[cfg(unix)]
+use crate::commands::node::release_own_nodes_on_quit;
 use crate::commands::node::{
-    age_words, autostart_on_profile_change, release_own_nodes_on_quit, restart_stuck_own_node,
-    tighten_old_hsd_logs,
+    age_words, autostart_on_profile_change, restart_stuck_own_node, tighten_old_hsd_logs,
 };
 use crate::{db, AppState};
 
