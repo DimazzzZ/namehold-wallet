@@ -403,3 +403,31 @@ describe("ReadinessPill popover", () => {
     document.removeEventListener("keydown", onDocEsc);
   });
 });
+
+describe("ReadinessPill and the signer's timeout", () => {
+  it("says Locked as soon as the unlock runs out, not at the next poll", async () => {
+    // Regression (QA 2026-12-09, Q5): the pill read the signer every 30 s
+    // (later in a window in the background), so it said "Ready to send" for a
+    // while after the signer had locked itself, and Confirm refused.
+    const until = Date.now() + 300;
+    invokeMock.mockImplementation((cmd: string) => {
+      const unlocked = Date.now() < until;
+      if (cmd === "get_signer_session")
+        return Promise.resolve({
+          walletProfileId: unlocked ? "p" : null,
+          unlocked,
+          unlockedUntilEpochMs: unlocked ? until : 0,
+        });
+      if (cmd === "get_write_capability")
+        return Promise.resolve(
+          cap({ canWrite: unlocked, signerUnlocked: unlocked, broadcasterAvailable: true }),
+        );
+      return route(node({ process_alive: true, synced: true }))(cmd);
+    });
+    render(<ReadinessPill />, { wrapper: wrapper() });
+    const pill = await screen.findByTestId("readiness-pill");
+    await waitFor(() => expect(pill).not.toHaveTextContent("Checking"));
+    expect(pill).not.toHaveTextContent("Locked");
+    await waitFor(() => expect(pill).toHaveTextContent("Locked"), { timeout: 3000 });
+  });
+});

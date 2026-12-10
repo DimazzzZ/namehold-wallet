@@ -754,6 +754,7 @@ pub fn run() {
             commands::tray::set_close_to_tray_enabled,
             commands::secure_prompt::secure_prompt_fetch,
             commands::secure_prompt::secure_prompt_submit,
+            commands::secure_prompt::secure_prompt_fit,
             commands::secure_wallet::secure_create_wallet,
             commands::secure_wallet::secure_import_wallet,
             commands::secure_wallet::import_ledger_profile,

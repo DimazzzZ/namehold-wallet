@@ -559,3 +559,22 @@ async fn a_seller_commit_needs_agreed_holdings_and_the_buyers_lock() {
     let e = err_of(seller_commit(app.handle(), &state, &ctx, t, terms, &[], &fx::policy()).await);
     assert_eq!(e, "Invalid input: the buyer's BTC is not locked yet");
 }
+
+// --- A gate's refusal is its sentence (QA 2026-12-09, Q4) ---
+
+#[test]
+fn a_gate_refusal_reads_as_its_sentence_alone() {
+    // The gates refuse with a sentence written for the user; "Invalid input:"
+    // before it said the user had typed something wrong.
+    let r = crate::exchange_io::env::NEEDS_LIGHT_EXPLORER_SILENT;
+    assert_eq!(crate::commands::exchange::gate_refused(r).to_string(), r);
+}
+
+#[test]
+fn every_gate_of_the_exchange_commands_refuses_through_gate_refused() {
+    const SOURCE: &str = include_str!("../commands/exchange.rs");
+    assert!(
+        !SOURCE.contains("InvalidInput(r.into())"),
+        "a gate's sentence goes through gate_refused, not AppError::InvalidInput"
+    );
+}
