@@ -33,5 +33,5 @@ Each spec has at least these sections, in this order. A spec may add sections of
 | [2026-11-12 Exchange over Nostr](./2026-11-12-exchange-nostr-transport.md) | Implemented (#162), released in 0.8.0 (beta) |
 | [2026-12-07 Light mode](./2026-12-07-light-mode.md) | Implemented |
 | [2026-12-08 The exchange in light mode](./2026-12-08-exchange-in-light-mode.md) | Implemented (#205–#209), behind an experimental setting |
-| [2026-12-08 Bundled hsd](./2026-12-08-bundled-hsd.md) | Proposed; nothing implemented |
+| [2026-12-08 Bundled hsd](./2026-12-08-bundled-hsd.md) | Proposed; step 3 (Windows owns its node) implemented (#216); bundle built in `DimazzzZ/namehold-hsd` |
 | [2026-12-10 The explorer, per network](./2026-12-10-explorer-per-network.md) | Implemented |
