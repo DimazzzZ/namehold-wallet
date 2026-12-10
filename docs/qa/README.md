@@ -15,7 +15,7 @@ The definitions live here; the results of a run never do. The short checklists i
 | [scenarios/](scenarios/) | the cases, one file per area |
 | [report-template.md](report-template.md) | the skeleton of a run's report |
 
-Procedures: [mine-and-sync](procedures/mine-and-sync.md), [switch-profile](procedures/switch-profile.md), [lock-and-list](procedures/lock-and-list.md), [cancel-and-bring-home](procedures/cancel-and-bring-home.md), [restore-and-import](procedures/restore-and-import.md), [cli-list-a-name](procedures/cli-list-a-name.md), [cli-fill](procedures/cli-fill.md), [buy-a-cli-listing](procedures/buy-a-cli-listing.md), [seed-many-names](procedures/seed-many-names.md); for the exchange [exchange-setup](procedures/exchange-setup.md) and [exchange-time-travel](procedures/exchange-time-travel.md), [nostr-relay](procedures/nostr-relay.md).
+Procedures: [mine-and-sync](procedures/mine-and-sync.md), [switch-profile](procedures/switch-profile.md), [lock-and-list](procedures/lock-and-list.md), [cancel-and-bring-home](procedures/cancel-and-bring-home.md), [restore-and-import](procedures/restore-and-import.md), [cli-list-a-name](procedures/cli-list-a-name.md), [cli-fill](procedures/cli-fill.md), [buy-a-cli-listing](procedures/buy-a-cli-listing.md), [seed-many-names](procedures/seed-many-names.md); for the exchange [exchange-setup](procedures/exchange-setup.md) and [exchange-time-travel](procedures/exchange-time-travel.md), [nostr-relay](procedures/nostr-relay.md), [exchange-light-setup](procedures/exchange-light-setup.md).
 
 ## Scenario index
 
@@ -38,6 +38,7 @@ Procedures: [mine-and-sync](procedures/mine-and-sync.md), [switch-profile](proce
 | [exchange/refunds-and-safety.md](scenarios/exchange/refunds-and-safety.md) | the Seller never commits, the Buyer offline before the reveal, the Seller offline after it (the watchtower claims), the honest-wallet rule, a wrong-amount lock, the reveal deadline, a decoy coin | E20 … E25, E35 | P1–P3 | ~54 (BTC ~80) |
 | [exchange/recovery.md](scenarios/exchange/recovery.md) | cancelling, a kill right after a Commit, a deadline passing in the Commit window, relay outages, the watchtower line, restarts, Activity and notifications, the browser mock | E26 … E34 | P1–P3 | ~8 (BTC ~8) |
 | [exchange/nostr.md](scenarios/exchange/nostr.md) | the exchange over Nostr: the Nostr relays in settings, an offer's events (publish, renew, withdraw), encrypted trade messages, each message handled once across restarts, relays going down, a custom relay in place of Nostr, the public defaults before a release | E40 … E47 | P1–P2 | 2 (BTC 2) |
+| [exchange/light-mode.md](scenarios/exchange/light-mode.md) | the exchange in light mode: the experimental switch, a light-mode Seller with a full-node Buyer, a light-mode Buyer that reveals only with the explorer's agreement, the Seller's spend alarm, a silent explorer, light mode's readiness sentences | E48 … E53 | P1–P3 | ~10 on the light pair (BTC ~6) |
 
 Case ids are unique across all files. Setup ([environment](environment.md#test-names-for-a-run)) costs about 90 blocks more. The exchange's Bitcoin blocks (in brackets) are mined on its own bitcoind and do not count against the mining budget; its setup ([exchange-setup](procedures/exchange-setup.md)) costs about 12 HNS blocks.
 
@@ -70,6 +71,7 @@ The exchange cases need [exchange-setup](procedures/exchange-setup.md) (mode B i
 5. P1 over Nostr ([exchange/nostr.md](scenarios/exchange/nostr.md)), after the trade cases, on local relays ([nostr-relay](procedures/nostr-relay.md)): E41 first, then E42, E43, E40.
 6. P2: E37; E38 once a refund case has run; E2, E5, E7, E11's step 2, E13, E15, E19, E27(b)(c), E28, E29, E30 if not folded, E34, E31; E44, E45, E46 on the local Nostr relays; E39 after every trade case (it empties the Buyer's BTC account). E47 only once per release and only with the maintainer's agreement: it writes to public relays.
 7. P3: E16; E35; E25 alone (no HNS block for 30 minutes); E32 over everything mined; E33 in the browser mock.
+8. The exchange in light mode ([exchange/light-mode.md](scenarios/exchange/light-mode.md)) runs on a stand of its own ([exchange-light-setup](procedures/exchange-light-setup.md)): E48, E49, E51 (the Buyer still on the full node), then E50 and E52 (the Buyer in light mode); E53 only with a longer chain. About an hour; the spend alarm alone waits ten minutes.
 
 With real time only, the waiting group takes about 2½ hours (the BTC refunds) and a full run 4–5 hours; with mocktime on both chains, well under 2 hours. About 60–72 HNS blocks and 130 Bitcoin blocks in all (30 of them E36's seeding), plus the setup.
 
