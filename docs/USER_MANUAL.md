@@ -690,7 +690,7 @@ Wherever sending needs a node and this computer has no hsd, Namehold offers the 
 - **I have my own hsd** opens Settings › Node, where its path goes.
 - **Connect a remote node** opens Settings › Connections.
 
-You find them in the readiness pill's panel (**Set up a node**, on the node row that then reads "No hsd on this computer", or "Read-only: no node to send through"), in the Wallet page's "spending requires a synced node" note, under **Chain source** in Settings › Connections when a node on this computer is picked (there **Use a remote node** switches the selector and **Save settings** keeps it), and on the Exchange page under a refusal that needs a node. On the Exchange the full node is picked first and the remote node is not offered: a remote node could show a fake lock and learn your secret; the exchange in light mode needs **Exchange in light mode (experimental)** in Settings › Advanced.
+You find them in the readiness pill's panel (**Set up a node**, on the node row that then reads "No hsd on this computer", or "Read-only: no node to send through"), in the Wallet page's "spending requires a synced node" note, under **Chain source** in Settings › Connections when a node on this computer is picked (there **Use a remote node** switches the selector and **Save settings** keeps it), and on the Exchange page under a refusal that needs a node (with no hsd here, under any refusal but the wallet's own). On the Exchange the full node is picked first and the remote node is not offered: a remote node could show a fake lock and learn your secret; the exchange in light mode needs **Exchange in light mode (experimental)** in Settings › Advanced.
 
 ### Start, stop, status
 

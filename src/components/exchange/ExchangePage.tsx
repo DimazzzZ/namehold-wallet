@@ -11,16 +11,20 @@ import { EnableExchangeBanner, ExchangeBetaBanner, ExchangeGateBanner } from "./
 import { NodeSetupChoice, useHsdHere } from "../NodeSetupChoice";
 
 /**
- * Whether the gate's refusal is one a node on this computer answers (the
- * backend's `NEEDS_NODE` and `NEEDS_LOCAL_NODE`, and `NEEDS_SENDING_NODE` with
- * no hsd here): under it the page offers the ways to get one.
+ * Whether the gate's refusal is one a node on this computer answers: the
+ * backend's `NEEDS_NODE` and `NEEDS_LOCAL_NODE`, and any other refusal but
+ * the wallet's own (`NEEDS_RECOVERY_PHRASE`) while there is no hsd here.
+ * Under it the page offers the ways to get one.
  */
 export function exchangeNeedsNodeSetup(refusal: string, hsdHere: boolean | undefined): boolean {
+  // The wallet itself cannot trade: no node helps.
+  if (/recovery phrase is on this computer/.test(refusal)) return false;
   // No node at all, or a remote one: a node here is the answer.
   if (/^The exchange needs a node/.test(refusal)) return true;
-  // A local node that cannot send: only when there is no hsd to run is
-  // setting one up the answer; otherwise it is starting or syncing.
-  return /^The exchange needs Namehold's local node/.test(refusal) && hsdHere === false;
+  // Any other refusal (a local node that cannot send, light mode's) with no
+  // hsd here: a node to run comes first. With one here it is starting,
+  // syncing or a setting, and the refusal says which.
+  return hsdHere === false;
 }
 import { OrderBook } from "./OrderBook";
 import { MyOffers } from "./MyOffers";

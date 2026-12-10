@@ -284,6 +284,16 @@ describe("exchangeNeedsNodeSetup", () => {
     [NEEDS_SENDING, false, true],
     [NEEDS_SENDING, true, false],
     [NEEDS_SENDING, undefined, false],
+    [
+      'In light mode the exchange is off: it needs the setting "Exchange in light mode (experimental)", turned on in Settings › Advanced.',
+      false,
+      true,
+    ],
+    [
+      'In light mode the exchange is off: it needs the setting "Exchange in light mode (experimental)", turned on in Settings › Advanced.',
+      true,
+      false,
+    ],
     ["The exchange needs a wallet whose recovery phrase is on this computer.", false, false],
   ] as const)("%s (hsd here: %s) → %s", (refusal, hsdHere, want) => {
     expect(exchangeNeedsNodeSetup(refusal, hsdHere)).toBe(want);
