@@ -87,6 +87,11 @@ export function BridgeCard() {
         ? BRIDGE_NO_COINS
         : null;
 
+  // A wallet that cannot bridge has no fees to read: the backend refuses them
+  // for the reason the card already gives (QA 2026-12-09).
+  const canBridgeHere = refusal !== BRIDGE_WALLET_ONLY;
+  const notRead = canBridgeHere ? "Not read" : "—";
+
   const m = markets.data;
   const flat = m?.chains.find((c) => c.bridgeFee != null);
   // One line when every chain has the same bridge fee, else one entry per chain.
@@ -145,16 +150,16 @@ export function BridgeCard() {
                       <MarketCell chain={c} hnsUsd={m.hnsUsd} />
                     </td>
                     <td className="py-1.5 pr-2 text-right tabular-nums">
-                      {c.networkFee == null ? "Not read" : `${formatHnsShort(c.networkFee)} HNS`}
+                      {c.networkFee == null ? notRead : `${formatHnsShort(c.networkFee)} HNS`}
                     </td>
                     <td className="py-1.5 text-right tabular-nums">
-                      {c.minimum == null ? "Not read" : hnsWhole(c.minimum)}
+                      {c.minimum == null ? notRead : hnsWhole(c.minimum)}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            {m.feeError && (
+            {m.feeError && canBridgeHere && (
               <p className="text-amber-700 wrap-anywhere" data-testid="bridge-fee-error">
                 Fees not read: {mapError(m.feeError)}
               </p>
