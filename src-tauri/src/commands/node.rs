@@ -1192,6 +1192,10 @@ pub async fn stop_hsd(state: State<'_, AppState>) -> Result<(), AppError> {
     state
         .node_rpc_alive
         .store(false, std::sync::atomic::Ordering::Relaxed);
+    // A stop ends what the last start had to say: an autostart refused
+    // because this node already ran would otherwise read as the stopped
+    // node's last error (seen on Windows 2026-12-10).
+    crate::commands::local_node::note_start_result(network, None);
 
     let db = state.db.lock().map_err(|e| AppError::Lock(e.to_string()))?;
     db.execute(

@@ -1116,6 +1116,29 @@ fn conn_with_active_regtest(node_url: &str) -> rusqlite::Connection {
     conn
 }
 
+/// Seen on Windows 2026-12-10: the app started while its node already ran, so
+/// its autostart was refused with "already running"; after Stop that note was
+/// what Settings showed as the node's last error. A stop by the user ends
+/// whatever the last start had to say.
+#[tokio::test]
+#[serial_test::serial(hsd_home)]
+async fn a_stop_clears_what_the_last_start_was_refused_for() {
+    use crate::noncustodial::network::Network;
+    let conn = conn_with_active_regtest("http://127.0.0.1:1");
+    let app = app_with(conn);
+    crate::commands::local_node::note_start_result(
+        Network::Regtest,
+        Some("The Regtest node is already running.".into()),
+    );
+    stop_hsd(app.state())
+        .await
+        .expect("stop_hsd is best-effort");
+    assert_eq!(
+        crate::commands::local_node::start_failure(Network::Regtest),
+        None
+    );
+}
+
 /// stop_hsd with no node of the network reachable still succeeds, flips
 /// node_rpc_alive → false, and records an audit log row.
 #[tokio::test]
