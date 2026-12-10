@@ -66,6 +66,17 @@ import { EXCHANGE_QUERY_ROOT } from "../queries/exchange";
  * builds requests as `${url}/api/...` and a bare host/path would silently
  * fail every explorer call. Returns an error message, or `null` when valid.
  */
+/**
+ * The explorer field's placeholder: what the app reads from when the field is
+ * empty. HNSFans serves mainnet only; on any other network the app uses no
+ * explorer unless one is set (`Network::default_explorer_base_url`).
+ */
+export function explorerPlaceholder(network: string | null): string {
+  return network == null || network === "mainnet"
+    ? "https://api.hnsfans.com"
+    : `None on ${network}: set one to read from an explorer`;
+}
+
 export function validateExplorerUrl(raw: string): string | null {
   const trimmed = raw.trim();
   if (trimmed === "") return null;
@@ -386,7 +397,7 @@ export function Settings() {
                     label="Explorer base URL (reads)"
                     value={form.explorer_api_url ?? ""}
                     onChange={(e) => updateField("explorer_api_url", e.target.value)}
-                    placeholder="https://api.hnsfans.com"
+                    placeholder={explorerPlaceholder(profileNetwork)}
                     data-testid="explorer-url-input"
                   />
                   {explorerUrlError ? (

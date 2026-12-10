@@ -98,3 +98,33 @@ describe("Settings — explorer base URL (Task 11 / S1)", () => {
     await waitFor(() => expect(screen.queryByTestId("settings-save")).toBeNull());
   });
 });
+
+describe("Settings — the explorer field's placeholder follows the wallet's network", () => {
+  // Regression (QA 2026-12-09): a regtest wallet's field showed
+  // https://api.hnsfans.com, though no explorer is used there unless one is set.
+  const withProfile = (network: string) =>
+    invokeMock.mockImplementation((cmd: string) =>
+      cmd === "list_wallet_profiles"
+        ? Promise.resolve([{ id: "p1", label: "W", kind: "mnemonic_hot", network, active: true }])
+        : routeSettingsCommand(cmd),
+    );
+
+  it("names HNSFans for a mainnet wallet", async () => {
+    withProfile("mainnet");
+    renderSettings();
+    const input = await screen.findByTestId("explorer-url-input");
+    await waitFor(() => expect(input).toHaveAttribute("placeholder", "https://api.hnsfans.com"));
+  });
+
+  it("says there is none by default for a regtest wallet", async () => {
+    withProfile("regtest");
+    renderSettings();
+    const input = await screen.findByTestId("explorer-url-input");
+    await waitFor(() =>
+      expect(input).toHaveAttribute(
+        "placeholder",
+        "None on regtest: set one to read from an explorer",
+      ),
+    );
+  });
+});

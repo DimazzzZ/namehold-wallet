@@ -613,6 +613,44 @@ describe("Exchange: the Bridge HNS card", () => {
     expect(button).toBeDisabled();
   });
 
+  it.each([
+    [
+      "a regtest wallet",
+      { network: "regtest" },
+      "Rosen bridges only mainnet HNS: switch to a mainnet wallet.",
+    ],
+    [
+      "a Ledger wallet",
+      { kind: "ledger_hardware" },
+      "Bridging works only from a recovery-phrase wallet for now.",
+    ],
+  ])("shows %s its refusal alone, not the fees it cannot read", async (_, profile, backend) => {
+    // Regression (QA 2026-12-09): on regtest the card said "Fees not read:
+    // Invalid input: Rosen bridges only mainnet HNS…" under its own refusal.
+    const chains = MARKETS.chains.map((c) => ({
+      ...c,
+      networkFee: null,
+      bridgeFee: null,
+      minimum: null,
+    }));
+    invokeMock.mockImplementation(
+      walletRoute(profile, {
+        rosen_markets: () => ({ ...MARKETS, chains, feeError: `Invalid input: ${backend}` }),
+      }),
+    );
+    render(<BridgeCard />, { wrapper: wrapper() });
+    await screen.findByTestId("bridge-markets");
+    await waitFor(() =>
+      expect(screen.getByTestId("exchange-bridge")).toHaveAttribute(
+        "data-refusal",
+        BRIDGE_WALLET_ONLY,
+      ),
+    );
+    expect(screen.queryByTestId("bridge-fee-error")).toBeNull();
+    expect(screen.queryByText(/Invalid input/)).toBeNull();
+    expect(rowOf("Ergo")).not.toHaveTextContent("Not read");
+  });
+
   it("refuses like Send while the wallet cannot write", async () => {
     invokeMock.mockImplementation(
       walletRoute(
