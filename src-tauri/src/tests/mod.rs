@@ -78,6 +78,7 @@ mod exchange_terms_tests;
 mod exchange_watch_tests;
 mod explorer_sync_timestamp_tests;
 mod history_cmd_tests;
+mod hsd_bundle_tests;
 mod hsd_extra_tests;
 mod hsd_parity_tests;
 mod hsd_types_tests;

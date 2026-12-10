@@ -44,12 +44,12 @@ pub(crate) fn pick_hsd_path(override_path: Option<&str>, candidates: &[String]) 
 /// so the user's shell PATH isn't available — we must look in the usual dirs).
 #[cfg_attr(coverage_nightly, coverage(off))]
 pub(crate) fn hsd_candidates() -> Vec<String> {
-    // An hsd Namehold keeps for itself comes before one found on the system.
-    let mut candidates: Vec<String> = bundled_hsd_script().into_iter().collect();
-    candidates.extend([
+    // The app's own bundle is not among them: `hsd_binary_to_run` ranks it
+    // above every hsd found on the system (spec 2026-12-08 R8).
+    let mut candidates: Vec<String> = vec![
         "/opt/homebrew/bin/hsd".to_string(),
         "/usr/local/bin/hsd".to_string(),
-    ]);
+    ];
     if let Ok(home) = std::env::var("HOME") {
         candidates.push(format!("{home}/.npm-global/bin/hsd"));
         candidates.push(format!("{home}/.npm/bin/hsd"));
@@ -66,9 +66,6 @@ pub(crate) fn hsd_candidates() -> Vec<String> {
     }
     candidates
 }
-
-/// The bundle of hsd Namehold keeps under its own folder, by its id.
-pub(crate) const HSD_BUNDLE_ID: &str = "8.0.0-1";
 
 /// hsd's start script inside a bundle rooted at `root`.
 pub(crate) fn bundle_script(root: &std::path::Path) -> std::path::PathBuf {
@@ -95,7 +92,7 @@ fn managed_bundle_root() -> Option<std::path::PathBuf> {
         std::path::Path::new(&home)
             .join(".namehold")
             .join("hsd")
-            .join(HSD_BUNDLE_ID),
+            .join(crate::commands::hsd_bundle::BUNDLE_ID),
     )
 }
 
@@ -150,8 +147,10 @@ pub(crate) fn hsd_program_under(binary: &str, managed_root: Option<&std::path::P
     cmd
 }
 
-/// Locate the hsd binary: an explicit `hsd_path` override first, then common
-/// install dirs, then `which hsd`, then the bare name (resolved via PATH).
+/// Locate an hsd installed on the system: an explicit override first, then
+/// common install dirs, then `which hsd`, then the bare name (resolved via
+/// PATH). The app's own bundle is ranked above all of these by
+/// [`hsd_binary_to_run`].
 // IO shell: the `which hsd` fallback depends on the system PATH and cannot be
 // exercised deterministically in unit tests. Covered by integration tests.
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -185,19 +184,71 @@ fn configured_hsd_path(state: &AppState) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// The hsd program to run. A configured path is checked again with the rule
-/// it was confirmed under (`protected_settings::validate_hsd_path`: an
-/// absolute path to a regular, executable file) and its canonical path is
-/// run; one that fails it, such as a path stored before the rule existed, is
-/// refused rather than run or swapped for another program. With no path
-/// configured the program is auto-detected ([`find_hsd_binary`]).
+/// Where the hsd the app runs comes from (`node_status`'s `binary_source`,
+/// spec 2026-12-08 R8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HsdSource {
+    /// The `hsd_path` setting.
+    Configured,
+    /// The bundle Namehold downloaded into its own folder.
+    Bundled,
+    /// An hsd found in the usual install places or on PATH.
+    System,
+    /// Nothing found: the bare name `hsd` is tried, and fails to start.
+    None,
+}
+
+impl HsdSource {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            HsdSource::Configured => "configured",
+            HsdSource::Bundled => "bundled",
+            HsdSource::System => "system",
+            HsdSource::None => "none",
+        }
+    }
+}
+
+/// Which hsd runs, in the order of spec 2026-12-08 R8: the configured path
+/// (checked by `check_configured`; one that fails is refused, never swapped
+/// for another program), else the app's bundle, else the first system hsd
+/// `find_system` finds. Pure, so the order is unit-tested.
+pub(crate) fn rank_hsd(
+    configured: Option<&str>,
+    bundled: Option<String>,
+    check_configured: impl FnOnce(&str) -> Result<String, AppError>,
+    find_system: impl FnOnce() -> Option<String>,
+) -> Result<(String, HsdSource), AppError> {
+    if let Some(path) = configured {
+        return check_configured(path.trim()).map(|p| (p, HsdSource::Configured));
+    }
+    if let Some(script) = bundled {
+        return Ok((script, HsdSource::Bundled));
+    }
+    Ok(match find_system() {
+        Some(found) => (found, HsdSource::System),
+        None => ("hsd".to_string(), HsdSource::None),
+    })
+}
+
+/// The hsd program to run and where it comes from ([`rank_hsd`]). A
+/// configured path is checked again with the rule it was confirmed under
+/// (`protected_settings::validate_hsd_path`: an absolute path to a regular,
+/// executable file) and its canonical path is run; one that fails it, such
+/// as a path stored before the rule existed, is refused rather than run or
+/// swapped for another program.
 // IO shell: auto-detection reads the system PATH (see `find_hsd_binary`).
 #[cfg_attr(coverage_nightly, coverage(off))]
-pub(crate) fn hsd_binary_to_run(configured: Option<&str>) -> Result<String, AppError> {
-    match configured {
-        Some(path) => crate::protected_settings::validate_hsd_path(path.trim()),
-        None => Ok(find_hsd_binary(None)),
-    }
+pub(crate) fn hsd_binary_to_run(configured: Option<&str>) -> Result<(String, HsdSource), AppError> {
+    rank_hsd(
+        configured,
+        bundled_hsd_script(),
+        crate::protected_settings::validate_hsd_path,
+        || {
+            let found = find_hsd_binary(None);
+            (found != "hsd").then_some(found)
+        },
+    )
 }
 
 /// `hsd --version`, if the binary runs.
@@ -379,7 +430,12 @@ async fn probe_with(client: &NodeRpcClient) -> Option<NodeProbe> {
 #[tauri::command]
 pub async fn node_status(state: State<'_, AppState>) -> Result<serde_json::Value, AppError> {
     let configured = configured_hsd_path(&state);
-    let binary = hsd_binary_to_run(configured.as_deref());
+    let ranked = hsd_binary_to_run(configured.as_deref());
+    let binary_source = ranked
+        .as_ref()
+        .map(|(_, source)| source.as_str())
+        .unwrap_or("configured");
+    let binary = ranked.map(|(path, _)| path);
     let version = binary.as_deref().ok().and_then(get_hsd_version);
     let data_dir = resolve_data_dir(&state)?;
     let process_alive = match active_profile_network_opt(&state) {
@@ -506,6 +562,13 @@ pub async fn node_status(state: State<'_, AppState>) -> Result<serde_json::Value
         // The program that runs, or the refused configured path.
         "binary": binary.as_deref().ok().or(configured.as_deref()).unwrap_or_default(),
         "binary_found": version.is_some(),
+        "binary_source": binary_source,
+        "bundle": crate::commands::hsd_bundle::pinned_bundle().map(|a| serde_json::json!({
+            "id": crate::commands::hsd_bundle::BUNDLE_ID,
+            "url": a.url,
+            "size": a.size,
+            "sha256": a.sha256,
+        })),
         // Whether this system is one Namehold can run a node on at all: the
         // first-run screen turns the node choices off where it is not.
         "own_node_supported": crate::commands::local_node::own_node_supported(),
@@ -677,6 +740,25 @@ pub(crate) fn hsd_command(
     node_mode: crate::noncustodial::rpc::NodeMode,
     network: Network,
 ) -> Result<Command, AppError> {
+    hsd_command_under(
+        binary,
+        prefix,
+        api_key,
+        node_mode,
+        network,
+        managed_bundle_root().as_deref(),
+    )
+}
+
+/// [`hsd_command`] with the app's bundle folder given.
+pub(crate) fn hsd_command_under(
+    binary: &str,
+    prefix: &str,
+    api_key: &str,
+    node_mode: crate::noncustodial::rpc::NodeMode,
+    network: Network,
+    managed_root: Option<&std::path::Path>,
+) -> Result<Command, AppError> {
     let api_key = api_key.trim();
     if api_key.is_empty() {
         return Err(AppError::Other(
@@ -684,7 +766,7 @@ pub(crate) fn hsd_command(
                 .to_string(),
         ));
     }
-    let mut cmd = hsd_program(binary);
+    let mut cmd = hsd_program_under(binary, managed_root);
     cmd.arg(format!("--prefix={prefix}"));
     cmd.env(HSD_API_KEY_ENV, api_key);
     cmd.arg("--no-auth=false");
@@ -973,7 +1055,7 @@ async fn start_hsd_inner(state: State<'_, AppState>) -> Result<serde_json::Value
     create_owner_only_dir(std::path::Path::new(&data_dir))
         .map_err(|e| AppError::Other(format!("cannot create data dir {data_dir}: {e}")))?;
 
-    let binary = hsd_binary_to_run(configured_hsd_path(&state).as_deref())?;
+    let (binary, _) = hsd_binary_to_run(configured_hsd_path(&state).as_deref())?;
 
     // Refuse to spawn a too-old hsd: it may silently lack the index flags or
     // RPC fields this wallet relies on. If the version can't be determined at

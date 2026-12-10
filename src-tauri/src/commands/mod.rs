@@ -13,6 +13,7 @@ pub mod dev_updates;
 pub mod draft_ctx;
 pub mod exchange;
 pub mod history;
+pub mod hsd_bundle;
 pub mod local_node;
 pub mod namebase;
 pub mod namebase_history;

@@ -81,6 +81,57 @@ async fn node_status_reports_disconnected_when_no_node() {
     assert_eq!(v["read_source"], serde_json::json!("explorer"));
 }
 
+/// `node_status` says where its hsd comes from (spec 2026-12-08 R8) and which
+/// bundle this app would download for this system (R4).
+#[tokio::test]
+async fn node_status_names_the_source_of_its_hsd() {
+    // Nothing configured: the bundle, a system hsd or nothing, depending on
+    // this machine.
+    let v = node_status(app_with(seeded_conn()).state()).await.unwrap();
+    let source = v["binary_source"].as_str().unwrap();
+    assert!(["bundled", "system", "none"].contains(&source), "{source}");
+    match crate::commands::hsd_bundle::pinned_bundle() {
+        Some(pin) => {
+            assert_eq!(v["bundle"]["id"], crate::commands::hsd_bundle::BUNDLE_ID);
+            assert_eq!(v["bundle"]["url"], pin.url);
+            assert_eq!(v["bundle"]["size"], pin.size);
+            assert_eq!(v["bundle"]["sha256"], pin.sha256);
+        }
+        None => assert!(v["bundle"].is_null()),
+    }
+
+    // A configured path that its rule refuses is still the configured hsd:
+    // the one the user chose, and the reason no start can succeed.
+    let conn = seeded_conn();
+    db::queries::set_setting(&conn, "hsd_path", "hsd").unwrap();
+    let v = node_status(app_with(conn).state()).await.unwrap();
+    assert_eq!(v["binary_source"], "configured");
+    assert!(
+        v["last_error"]
+            .as_str()
+            .is_some_and(|e| e.contains("full path")),
+        "{v}"
+    );
+
+    // A configured program that passes its rule.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("namehold_status_src_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join("hsd");
+        std::fs::write(&program, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let conn = seeded_conn();
+        db::queries::set_setting(&conn, "hsd_path", program.to_str().unwrap()).unwrap();
+        let v = node_status(app_with(conn).state()).await.unwrap();
+        assert_eq!(v["binary_source"], "configured");
+        let canonical = std::fs::canonicalize(&program).unwrap();
+        assert_eq!(v["binary"], canonical.to_str().unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 // --- is_node_ready_for_local_reads -------------------------------------------
 
 use crate::commands::node_readiness::is_node_ready_for_local_reads;

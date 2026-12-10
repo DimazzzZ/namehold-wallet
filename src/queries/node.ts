@@ -7,6 +7,18 @@ export interface NodeStatus {
   binary: string;
   binary_found: boolean;
   /**
+   * Where `binary` comes from (spec 2026-12-08 R8): the `hsd_path` setting,
+   * the bundle Namehold downloaded, an hsd found on this computer, or none
+   * found. Optional: older backends never send it.
+   */
+  binary_source?: "configured" | "bundled" | "system" | "none";
+  /**
+   * The hsd bundle this version of Namehold downloads for this system, as
+   * its code pins it (R4); `null` on a system without a bundle. Optional:
+   * older backends never send it.
+   */
+  bundle?: { id: string; url: string; size: number; sha256: string } | null;
+  /**
    * Whether Namehold can start and manage a node on this system (it cannot on
    * Windows yet). Optional: older backends never send it.
    */
