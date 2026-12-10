@@ -672,6 +672,33 @@ pub(crate) async fn until_no_own_node(state: &AppState, network: Network) -> boo
     true
 }
 
+/// Keep this process's standard handles from its children. Windows hands a
+/// child every inheritable handle of its parent, and a parent whose output is
+/// redirected to a file holds it as an inheritable handle: the node the app
+/// starts then kept that file open for as long as it ran (seen 2026-12-10,
+/// two days). A child gets its own standard handles from `Stdio` anyway.
+/// Elsewhere children get only what they are given.
+#[cfg(windows)]
+pub(crate) fn keep_std_handles_from_children() {
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+    use windows_sys::Win32::System::Console::{
+        GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    };
+    for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: reads and flags this process's own standard handles; a
+        // missing (0) or invalid (-1) one is left alone.
+        unsafe {
+            let h = GetStdHandle(which);
+            if h != 0 && h != -1 {
+                SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn keep_std_handles_from_children() {}
+
 #[cfg(test)]
 mod proc_stat_tests {
     use super::start_time_from_proc_stat;

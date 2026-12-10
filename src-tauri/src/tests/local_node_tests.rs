@@ -287,3 +287,32 @@ fn a_node_can_be_run_where_a_process_start_time_can_be_read() {
         cfg!(any(target_os = "macos", target_os = "linux", windows))
     );
 }
+
+/// Seen on Windows 2026-12-10: a node the app started kept the app's
+/// redirected stderr open for two days (Windows hands every inheritable
+/// handle to a child), so the file could not be written again. After the
+/// app's start no child inherits its standard handles.
+#[cfg(windows)]
+#[test]
+fn no_child_inherits_the_apps_standard_handles() {
+    use windows_sys::Win32::Foundation::{GetHandleInformation, HANDLE_FLAG_INHERIT};
+    use windows_sys::Win32::System::Console::{
+        GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    };
+    crate::commands::local_node::keep_std_handles_from_children();
+    for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: plain reads of this process's own standard handles.
+        let h = unsafe { GetStdHandle(which) };
+        if h == 0 || h == -1 {
+            continue;
+        }
+        let mut flags = 0u32;
+        // SAFETY: `h` is a live handle of this process; `flags` is ours.
+        assert_ne!(unsafe { GetHandleInformation(h, &mut flags) }, 0);
+        assert_eq!(
+            flags & HANDLE_FLAG_INHERIT,
+            0,
+            "handle {which} is still inheritable"
+        );
+    }
+}
