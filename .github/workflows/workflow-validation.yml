@@ -39,4 +39,4 @@ jobs:
       # release scripts. They need no packages, so the runner image's Node runs
       # them.
       - name: Supply-chain checks
-        run: node scripts/check-supply-chain.mjs && node --test scripts/check-supply-chain.node-test.mjs scripts/release-files.node-test.mjs scripts/release-gate.node-test.mjs
+        run: node scripts/check-supply-chain.mjs && node --test scripts/check-supply-chain.node-test.mjs scripts/release-files.node-test.mjs scripts/release-gate.node-test.mjs scripts/ci-changed-groups.node-test.mjs

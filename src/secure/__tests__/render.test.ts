@@ -208,6 +208,95 @@ describe("secure render — confirm mode in a window sized to its rows", () => {
   });
 });
 
+describe("secure render — confirm mode in a window that gets its size after the rows", () => {
+  // Regression: the window was still short while the rows were measured, so
+  // the box was cut and the hint showed; once the window had its full size
+  // nothing measured again, and Confirm stayed disabled for good.
+  let fits = false;
+  beforeEach(() => {
+    fits = false;
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(40);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(() => (fits ? 40 : 30));
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("counts the rows as read once the window is tall enough to show them", () => {
+    const root = mount();
+    render(root, confirmReq, vi.fn());
+    const ok = buttonByText(root, "Confirm & Sign");
+    const hint = root.querySelector(".hint") as HTMLElement;
+    expect(ok.disabled).toBe(true);
+    expect(hint.hidden).toBe(false);
+
+    fits = true;
+    window.dispatchEvent(new Event("resize"));
+    expect(ok.disabled).toBe(false);
+    expect(hint.hidden).toBe(true);
+  });
+});
+
+describe("secure render — a window shorter than its page asks for the room it lacks", () => {
+  // The rows' box overflows by `cut` px and the page itself by `over` px.
+  let cut = 0;
+  let over = 0;
+  beforeEach(() => {
+    cut = 0;
+    over = 0;
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) {
+      if (this.classList.contains("details")) return 80 + cut;
+      if (this.classList.contains("wrap")) return 300 + over;
+      return 0;
+    });
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
+      if (this.classList.contains("details")) return 80;
+      if (this.classList.contains("wrap")) return 300;
+      return 0;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("asks for what the rows and the page lack together", () => {
+    cut = 24;
+    over = 8;
+    const fit = vi.fn<(shortfall: number) => void>();
+    render(mount(), confirmReq, vi.fn(), fit);
+    expect(fit).toHaveBeenCalledWith(32);
+  });
+
+  it("asks for what a passphrase page lacks", () => {
+    over = 12;
+    const fit = vi.fn<(shortfall: number) => void>();
+    render(mount(), { mode: "passphrase", title: "Unlock", message: "Enter it." }, vi.fn(), fit);
+    expect(fit).toHaveBeenCalledWith(12);
+  });
+
+  it("asks for nothing when everything fits", () => {
+    const fit = vi.fn<(shortfall: number) => void>();
+    render(mount(), confirmReq, vi.fn(), fit);
+    expect(fit).not.toHaveBeenCalled();
+  });
+});
+
+describe("secure render — the backup checkbox", () => {
+  it("keeps its own size, so its label is not squeezed into a column", () => {
+    // Regression (QA 2026-12-10, Linux): `input { width: 100% }` also sized
+    // the checkbox; WebKitGTK drew it across the whole row and wrapped "I
+    // have written down my recovery phrase" one word a line past the edge.
+    expect(STYLE).toMatch(/input\[type="checkbox"\]\s*\{[^}]*width:\s*auto/);
+  });
+});
+
+describe("secure render — the confirmation's layout", () => {
+  it("keeps the hint's line whether it shows or not, so showing it squeezes no row", () => {
+    expect(STYLE).toMatch(/\.hint\[hidden\]\s*\{[^}]*display:\s*block[^}]*visibility:\s*hidden/);
+  });
+
+  it("never squeezes the box of rows below one row", () => {
+    const details = STYLE.match(/\.details\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(details).toMatch(/min-height:\s*3[0-9]px/);
+  });
+});
+
 describe("secure render — confirm mode with more rows than fit", () => {
   // jsdom has no layout: give every element the sizes of an overflowing box.
   beforeEach(() => {

@@ -2104,6 +2104,7 @@ const handlers: Record<string, Handler> = {
 
   // ── Secure prompt ─────────────────────────────────────────────────────
   secure_prompt_submit: () => null,
+  secure_prompt_fit: () => null,
   secure_prompt_fetch: () => ({
     promptId: "",
     kind: "info",
