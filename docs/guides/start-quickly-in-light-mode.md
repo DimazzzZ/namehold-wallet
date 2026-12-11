@@ -4,12 +4,12 @@ Light mode runs a small SPV node on this computer instead of a full node: about 
 
 ## Before you start
 
-- hsd installed, as for a local full node. On Windows, a Node RPC API key set in [Settings](/settings) › Connections first.
+- Nothing to install. With no hsd on this computer, Namehold offers to download its own (see [Run a node](/help/run-a-node)); an hsd you installed works too.
 - About half an hour for the first sync of each wallet, after the node itself has synced.
 
 ## Steps
 
-1. Choose light mode. On first launch, pick **Light mode (new, quick start)** under **How do you want to connect?** Later, open [Settings](/settings) › Connections and set **Chain source** to "Light mode — a small SPV node on this device that sends".
+1. Choose light mode. On first launch, pick **Light mode (recommended, quick start)**, the first card under **How do you want to connect?** With no hsd here, the card says Namehold downloads it: confirm the download in the secure window, and the choice is saved once hsd is installed. Later, open [Settings](/settings) › Connections and set **Chain source** to "Light mode — a small SPV node on this device that sends", or use **Set up a node** in the readiness panel at the top right.
 
    ![The Chain source selector in Settings set to light mode](../assets/guides/light-mode.png)
 
@@ -28,3 +28,7 @@ Light mode runs a small SPV node on this computer instead of a full node: about 
 ## Privacy
 
 The node asks its peers for your transactions with a filter, so they can tell which addresses are yours. A full node does not reveal them.
+
+## Switch to a full node
+
+Set **Chain source** in [Settings › Connections](/settings?section=connections) to "Local full node", press **Save settings**, confirm, then stop and start the node in Settings › Node & tray. A full node needs about 125 GB and a day or more for its first sync, and everything works with it.

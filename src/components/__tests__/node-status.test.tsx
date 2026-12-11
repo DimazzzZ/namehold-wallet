@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import "@testing-library/jest-dom";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import settingsSource from "../Settings.tsx?raw";
 
 const invokeMock = vi.fn();
@@ -639,6 +639,14 @@ describe("Settings › Node — which hsd runs (R14)", () => {
     expect(await screen.findByTestId("node-hsd-in-use")).toHaveTextContent(text);
     expect(screen.getByTestId(card)).toHaveTextContent("In use");
     expect(screen.getAllByTestId("hsd-source-in-use")).toHaveLength(1);
+  });
+
+  it("links the node guide from Which hsd runs the node", async () => {
+    invokeMock.mockImplementation(route(nodeStatus({ bundle: BUNDLE })));
+    render(<Settings />, { wrapper: settingsWrapper("node") });
+    const choice = await screen.findByTestId("hsd-source-choice");
+    const link = within(choice).getByRole("link", { name: "How it works" });
+    expect(link).toHaveAttribute("href", "/help/run-a-node");
   });
 
   it("offers Download hsd with its size when none is installed, and nothing to remove", async () => {
