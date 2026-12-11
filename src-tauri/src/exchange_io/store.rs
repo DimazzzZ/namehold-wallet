@@ -415,6 +415,20 @@ pub fn commit_trade(conn: &Connection, t: &mut Trade, now: u64) -> Result<bool, 
     write_trade(conn, t, now, true)
 }
 
+/// Refuse a Commit on a trade that is over: declined by the counterparty,
+/// expired, or no longer followed. The background step skips a finished
+/// trade, so coins locked for it would get no claim, no refund and no
+/// watchtower job. `commit_trade` refuses the same in its UPDATE, for a
+/// Decline that lands while the secure window is open.
+pub fn open_for_commit(t: &Trade) -> Result<(), AppError> {
+    if t.finished || t.declined.is_some() || t.status.as_ref().is_some_and(Status::is_terminal) {
+        return Err(AppError::InvalidInput(
+            "this trade has ended: nothing was signed or sent".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn write_trade(
     conn: &Connection,
     t: &mut Trade,
@@ -442,7 +456,7 @@ fn write_trade(
                 hns_lock_vout = ?12, finished = ?13, updated_at = ?14, terminal_at = ?15,
                 secret_nonce_hex = ?16, committed = MAX(committed, ?17), version = version + 1
              WHERE profile_id = ?1 AND trade_id = ?2 AND version = ?18
-               AND (?19 = 0 OR committed = 0)
+               AND (?19 = 0 OR (committed = 0 AND finished = 0 AND declined IS NULL))
                AND (committed = 0 OR ?17 = 1)",
             params![
                 t.profile_id,

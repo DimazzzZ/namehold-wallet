@@ -1397,6 +1397,7 @@ pub async fn exchange_commit(
             "you already confirmed this trade".into(),
         ));
     }
+    store::open_for_commit(&t)?;
     let explorer = light_explorer(&ctx);
     if let Some(r) = crate::exchange_io::light::ready_to_commit(
         &ctx.node,
