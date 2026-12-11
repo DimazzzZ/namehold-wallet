@@ -4,6 +4,7 @@ import { Download, FolderOpen, TriangleAlert } from "lucide-react";
 import { Icon } from "./ui/Icon";
 import { PageHeader } from "./ui/PageHeader";
 import { SettingsSectionNav } from "./settings/SettingsSectionNav";
+import { HsdSourceChoice, NoHsdForLocalNode, hsdInUseText } from "./settings/HsdSourceChoice";
 import { NamebaseDashboard } from "./NamebaseDashboard";
 import { parseSettingsSection, type SettingsSection } from "../lib/settingsSections";
 import { useState, useEffect } from "react";
@@ -467,6 +468,16 @@ export function Settings() {
                     choosing it rereads the chain for about half an hour. Switching to or from light
                     mode needs an hsd restart (use "Re-sync node data" below if it misbehaves).
                   </div>
+                  {chainSource === "local_node" && (
+                    <NoHsdForLocalNode
+                      onOwn={() => goSection("node")}
+                      onRemote={() => {
+                        const next = fromConnectionMode("remote_node");
+                        updateField("chain_source", next.chain_source);
+                        updateField("node_mode", next.node_mode);
+                      }}
+                    />
+                  )}
                   <RemoteNodeFields
                     url={form.node_rpc_url ?? ""}
                     apiKey={form.node_rpc_api_key ?? ""}
@@ -530,18 +541,26 @@ export function Settings() {
                     <code>~/.hsd</code>).
                   </div>
 
-                  <Input
-                    label="hsd binary path (optional)"
-                    value={form.hsd_path ?? ""}
-                    onChange={(e) => updateField("hsd_path", e.target.value)}
-                    placeholder="(auto-detect: Homebrew / npm / nvm / PATH)"
+                  <HsdSourceChoice
+                    hsdPathConfigured={!!settings.hsd_path?.trim()}
+                    pathField={
+                      <>
+                        <Input
+                          label="hsd binary path (optional)"
+                          value={form.hsd_path ?? ""}
+                          onChange={(e) => updateField("hsd_path", e.target.value)}
+                          placeholder="(auto-detect: Homebrew / npm / nvm / PATH)"
+                        />
+                        <div className="text-xs text-gray-500">
+                          Leave empty to auto-detect. Set this if the app can't find your hsd
+                          install (e.g. <code>$(which hsd)</code>): the full path of an executable
+                          file. Saving a new program path or data directory asks you to confirm it
+                          in the secure window; a program path is shown, and kept, as the file it
+                          leads to.
+                        </div>
+                      </>
+                    }
                   />
-                  <div className="text-xs text-gray-500">
-                    Leave empty to auto-detect. Set this if the app can't find your hsd install
-                    (e.g. <code>$(which hsd)</code>): the full path of an executable file. Saving a
-                    new program path or data directory asks you to confirm it in the secure window;
-                    a program path is shown, and kept, as the file it leads to.
-                  </div>
 
                   <label className="flex items-center gap-2 text-sm pt-2">
                     <input
@@ -1332,10 +1351,14 @@ function NodeControl({ dirty, hsdPathConfigured }: { dirty: boolean; hsdPathConf
               set that node&apos;s API key under Connections.
             </span>
           ) : status?.binary_found ? (
-            <>
-              hsd {status.version}
+            <span data-testid="node-hsd-in-use">
+              {hsdInUseText(status) ?? `hsd ${status.version}`}
               {status.network ? ` · ${networkDisplayName(status.network)}` : ""}
-            </>
+            </span>
+          ) : status?.bundle ? (
+            <span className="text-red-600">
+              No hsd yet — download Namehold&apos;s own above, or install it yourself.
+            </span>
           ) : (
             <span className="text-red-600">
               hsd binary not found — install it (<code>npm i -g hsd</code>).

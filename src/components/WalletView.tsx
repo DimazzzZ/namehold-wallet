@@ -24,6 +24,7 @@ import {
   useNodeCoinsNotSyncedReason,
 } from "../queries/sync";
 import { useNodeStatus, useStartHsd } from "../queries/node";
+import { NodeSetupChoice, useHsdHere } from "./NodeSetupChoice";
 import { useSyncTriggerStore } from "../stores/syncTrigger";
 import { displayName } from "../lib/idn";
 import { useOpenName } from "../hooks/useOpenName";
@@ -76,6 +77,8 @@ export function WalletView() {
 
   const startSync = useStartFullSync();
   const startHsd = useStartHsd();
+  // No hsd to start: the callout offers the ways to get a node instead.
+  const noHsd = useHsdHere() === false;
   const { data: node } = useNodeStatus();
   const cancelSync = useCancelFullSync();
   const syncStatus = useSyncStatus();
@@ -606,7 +609,9 @@ export function WalletView() {
           >
             <div data-testid="needs-node-sync-text">
               {coinsWait === "offline" &&
-                "Your balance is read from the explorer, but spending requires a synced node. Start your node to load your spendable coins."}
+                (noHsd
+                  ? "Your balance is read from the explorer, but spending requires a synced node, and this computer has no hsd to run one. Pick a way to get a node:"
+                  : "Your balance is read from the explorer, but spending requires a synced node. Start your node to load your spendable coins.")}
               {coinsWait === "not-answering" &&
                 "Your balance is read from the explorer. Your node is running but does not answer yet; your spendable coins load once it has synced."}
               {coinsWait === "syncing" &&
@@ -616,8 +621,11 @@ export function WalletView() {
               {coinsWait === "synced" &&
                 "Your balance is read from the explorer. Your node is synced: Sync to load your spendable coins from it."}
             </div>
+            {coinsWait === "offline" && noHsd && (
+              <NodeSetupChoice testId="needs-node-setup-choice" />
+            )}
             <div className="flex items-center gap-3">
-              {coinsWait === "offline" && (
+              {coinsWait === "offline" && !noHsd && (
                 <Button
                   size="sm"
                   variant="secondary"

@@ -476,3 +476,40 @@ fn test_read_log_tail_keeps_only_last_eight_lines() {
 }
 
 // --- (reserve section for future tests) ---
+
+// --- the hsd version node_status shows, asked once per program file ---
+
+#[test]
+fn the_hsd_version_is_asked_once_per_program_file() {
+    use std::cell::Cell;
+    use std::time::{Duration, UNIX_EPOCH};
+    let cache = std::sync::Mutex::new(None);
+    let asked = Cell::new(0);
+    let probe = || {
+        asked.set(asked.get() + 1);
+        Some("8.0.0".to_string())
+    };
+    let stamp = Some((100_u64, UNIX_EPOCH + Duration::from_secs(1)));
+
+    // Every poll of the same file answers from the cache: no process.
+    for _ in 0..5 {
+        assert_eq!(
+            node::cached_hsd_version(&cache, "/x/hsd", stamp, probe).as_deref(),
+            Some("8.0.0")
+        );
+    }
+    assert_eq!(asked.get(), 1);
+
+    // A changed file (an upgrade, a new download) or another path asks again.
+    let upgraded = Some((101_u64, UNIX_EPOCH + Duration::from_secs(2)));
+    node::cached_hsd_version(&cache, "/x/hsd", upgraded, probe);
+    assert_eq!(asked.get(), 2);
+    node::cached_hsd_version(&cache, "/y/hsd", upgraded, probe);
+    assert_eq!(asked.get(), 3);
+
+    // A program that is no file (the bare name `hsd`, nothing found) is never
+    // cached: once installed, the next poll sees it.
+    node::cached_hsd_version(&cache, "hsd", None, || None);
+    node::cached_hsd_version(&cache, "hsd", None, probe);
+    assert_eq!(asked.get(), 4);
+}

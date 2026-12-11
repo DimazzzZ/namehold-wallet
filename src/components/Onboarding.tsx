@@ -11,6 +11,8 @@ import { boolToSetting } from "../lib/settingsBool";
 import { AllowRemoteBroadcastToggle } from "./ui/AllowRemoteBroadcastToggle";
 import { NetworkSelect } from "./ui/NetworkSelect";
 import { RemoteNodeFields } from "./ui/RemoteNodeFields";
+import { HsdDownloadStatus } from "./ui/HsdDownloadStatus";
+import { useHsdBundleDownload } from "../queries/hsdBundle";
 import type { WalletNetwork } from "../types";
 
 /**
@@ -62,7 +64,8 @@ export function Onboarding() {
 
 /**
  * First-run connection choice: "How do you want to connect?"
- * Four cards of one size: Local full node (default), Light mode (SPV),
+ * Four cards of one size: Light mode (SPV, recommended: light, with its limits
+ * said and the full node a setting away), Local full node,
  * Remote node, and no node at all (read-only). Three of them save and move
  * on at a click; Remote node opens its form under the cards, since it needs
  * an address and a successful test first. Nothing is marked as chosen until
@@ -70,9 +73,16 @@ export function Onboarding() {
  * Persists chain_source and node_mode (and the node URL, API key and
  * remote-send choice for a remote node), then advances to wallet creation.
  *
- * A local full node and light mode both run hsd on this computer, which the
- * user installs. The screen says so when hsd is not found, and where Namehold
- * cannot run a node at all (Windows, for now) it turns both choices off and
+ * A local full node and light mode both run hsd on this computer. When none
+ * is found and Namehold has a download of its own hsd for this system (spec
+ * 2026-12-08 R13), picking either one downloads it first, after the user
+ * confirms it in the secure window, and saves the choice only once it is
+ * installed. The download shows its progress and Cancel; a failure says why,
+ * keeps the choices open and offers to try again; the read-only and remote
+ * choices stay available throughout. A line under the cards saves a node
+ * choice without the download, for someone who installs hsd themselves.
+ * Without a download for this system the screen says hsd is to be installed,
+ * and where Namehold cannot run a node at all it turns both choices off and
  * lists them after the two that work, rather than let the user pick one that
  * cannot.
  */
@@ -96,7 +106,16 @@ function ConnectionChoice({
   const { data: node } = useNodeStatus();
   const ownNodeUnsupported = node?.own_node_supported === false;
   const hsdMissing = !ownNodeUnsupported && node?.binary_found === false;
-  const hsdNote = hsdMissing ? (
+  // The hsd Namehold downloads for this system, when there is none here.
+  const offer = hsdMissing ? (node?.bundle ?? null) : null;
+  const download = useHsdBundleDownload();
+  const [downloadFor, setDownloadFor] = useState<"local_full" | "local_spv" | null>(null);
+  const downloading = download.state.phase === "downloading";
+  const hsdNote = offer ? (
+    <p className="text-xs text-gray-700 mt-2" data-testid="hsd-download-note">
+      Namehold downloads hsd for this (about {Math.round(offer.size / 1_000_000)} MB).
+    </p>
+  ) : hsdMissing ? (
     <p className="text-xs text-amber-800 mt-2">
       hsd is not installed on this computer. This choice runs hsd, which you install yourself (
       <code>npm i -g hsd</code>). Until it is there, the wallet only reads, from the explorer, and
@@ -120,9 +139,19 @@ function ConnectionChoice({
     }
   };
 
-  const selectLocal = () => save(fromConnectionMode("local_full"));
+  // A node choice with no hsd here: download Namehold's own first (R13), and
+  // save the choice only once it is installed. A declined confirmation, a
+  // cancel or a failure saves nothing and leaves every choice open.
+  const selectNode = async (mode: "local_full" | "local_spv") => {
+    if (!offer) return save(fromConnectionMode(mode));
+    setSaveError(null);
+    setDownloadFor(mode);
+    if (await download.start()) await save(fromConnectionMode(mode));
+  };
 
-  const selectSpv = () => save(fromConnectionMode("local_spv"));
+  const selectLocal = () => selectNode("local_full");
+
+  const selectSpv = () => selectNode("local_spv");
 
   const selectExplorer = () => save(fromConnectionMode("explorer"));
 
@@ -194,41 +223,17 @@ function ConnectionChoice({
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Local full node */}
-          <button
-            onClick={selectLocal}
-            disabled={ownNodeUnsupported}
-            className={ownNodeCard}
-            data-testid="select-local-button"
-          >
-            <h3 className="font-bold text-gray-900">
-              Local Full Node{" "}
-              {!ownNodeUnsupported && !hsdMissing && (
-                <span className="font-normal text-gray-500">(default)</span>
-              )}
-            </h3>
-            {ownNodeUnsupported ? (
-              unavailable
-            ) : (
-              <p className="text-xs text-gray-600 mt-2">
-                Start hsd on this device. About 125 GB on disk and a day or more to sync; needs a
-                steady connection. Best privacy.
-              </p>
-            )}
-            {hsdNote}
-          </button>
-
           {/* SPV */}
           <button
             onClick={selectSpv}
-            disabled={ownNodeUnsupported}
+            disabled={ownNodeUnsupported || downloading}
             className={ownNodeCard}
             data-testid="select-spv-button"
           >
             <h3 className="font-bold text-gray-900">
               Light mode{" "}
-              {!ownNodeUnsupported && !hsdMissing && (
-                <span className="font-normal text-blue-600">(new, quick start)</span>
+              {!ownNodeUnsupported && (!hsdMissing || offer) && (
+                <span className="font-normal text-blue-600">(recommended, quick start)</span>
               )}
             </h3>
             {ownNodeUnsupported ? (
@@ -236,12 +241,52 @@ function ConnectionChoice({
             ) : (
               <p className="text-xs text-gray-600 mt-2">
                 A small SPV node on this device: about 150 MB and an hour or two to sync, then sends
-                like a full node. Name details trail the chain by a few hours, and the node&apos;s
-                peers can tell which addresses are yours.
+                like a full node. Name details trail the chain by a few hours, the node&apos;s peers
+                can tell which addresses are yours, and Shakedex and Speed up are off. Switch to a
+                full node any time in Settings › Connections.
               </p>
             )}
             {hsdNote}
           </button>
+
+          {/* Local full node */}
+          <button
+            onClick={selectLocal}
+            disabled={ownNodeUnsupported || downloading}
+            className={ownNodeCard}
+            data-testid="select-local-button"
+          >
+            <h3 className="font-bold text-gray-900">
+              Local Full Node{" "}
+              {!ownNodeUnsupported && (!hsdMissing || offer) && (
+                <span className="font-normal text-gray-500">(best privacy)</span>
+              )}
+            </h3>
+            {ownNodeUnsupported ? (
+              unavailable
+            ) : (
+              <p className="text-xs text-gray-600 mt-2">
+                Start hsd on this device. About 125 GB on disk and a day or more to sync; needs a
+                steady connection. Everything works, and no peer learns your addresses.
+              </p>
+            )}
+            {hsdNote}
+          </button>
+
+          {/* The download a node choice started, under the row of those
+              choices: progress and Cancel, or why it failed and Try again. */}
+          {offer && download.state.phase !== "idle" && download.state.phase !== "done" && (
+            <div className="md:col-span-2 space-y-1" data-testid="onboarding-hsd-download">
+              <div className="text-xs font-medium text-gray-700">
+                hsd for {downloadFor === "local_spv" ? "Light mode" : "Local Full Node"}
+              </div>
+              <HsdDownloadStatus
+                state={download.state}
+                onCancel={() => void download.cancel()}
+                onRetry={() => void selectNode(downloadFor ?? "local_full")}
+              />
+            </div>
+          )}
 
           {/* Remote node: opens the form below, saves nothing by itself. */}
           <button
@@ -267,6 +312,33 @@ function ConnectionChoice({
               can connect a node later in Settings.
             </p>
           </button>
+
+          {offer && (
+            <p className="md:col-span-2 text-xs text-gray-600" data-testid="own-hsd-line">
+              Installing hsd yourself (<code>npm i -g hsd</code>)? Continue with{" "}
+              <button
+                type="button"
+                className="text-blue-600 underline disabled:opacity-50"
+                onClick={() => void save(fromConnectionMode("local_full"))}
+                disabled={downloading}
+                data-testid="own-hsd-local-button"
+              >
+                Local Full Node
+              </button>{" "}
+              or{" "}
+              <button
+                type="button"
+                className="text-blue-600 underline disabled:opacity-50"
+                onClick={() => void save(fromConnectionMode("local_spv"))}
+                disabled={downloading}
+                data-testid="own-hsd-spv-button"
+              >
+                Light mode
+              </button>{" "}
+              without the download. Until hsd is there, the wallet only reads, from the explorer,
+              and cannot send.
+            </p>
+          )}
 
           {/* Under the row of the card that opens it, above any card turned off. */}
           {remoteOpen && (

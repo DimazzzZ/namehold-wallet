@@ -19,6 +19,13 @@ export interface NodeStatus {
    */
   bundle?: { id: string; url: string; size: number; sha256: string } | null;
   /**
+   * The bundle installed in Namehold's folder that this version runs (R11,
+   * R14): its id, and whether it is the one `bundle` names (`false` for an
+   * earlier one still accepted, which Settings offers to update). `null` when
+   * none is installed. Optional: older backends never send it.
+   */
+  installed_bundle?: { id: string; current: boolean } | null;
+  /**
    * Whether Namehold can start and manage a node on this system (it cannot on
    * Windows yet). Optional: older backends never send it.
    */

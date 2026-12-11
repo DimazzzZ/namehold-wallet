@@ -482,6 +482,24 @@ describe("WalletView (non-custodial)", () => {
       expect(invokeMock.mock.calls.map((c) => c[0])).not.toContain("start_hsd");
     });
 
+    it("no hsd on this computer: the three ways to a node in place of Start", async () => {
+      withNode({
+        connected: false,
+        starting: false,
+        process_alive: false,
+        ownership: "none",
+        binary_found: false,
+        bundle: { id: "8.0.0-1", url: "https://x", size: 56_111_229, sha256: "7e".repeat(32) },
+      });
+      render(<WalletView />, { wrapper: wrapper() });
+      await waitFor(async () =>
+        expect(await text()).toHaveTextContent("this computer has no hsd to run one"),
+      );
+      expect(await screen.findByTestId("needs-node-setup-choice")).toBeInTheDocument();
+      expect(screen.getByTestId("node-setup-mode-spv")).toBeChecked();
+      expect(screen.queryByTestId("needs-node-sync-start")).toBeNull();
+    });
+
     it("no node at all: the Start node offer stays", async () => {
       withNode({ connected: false, starting: false, process_alive: false, ownership: "none" });
       render(<WalletView />, { wrapper: wrapper() });

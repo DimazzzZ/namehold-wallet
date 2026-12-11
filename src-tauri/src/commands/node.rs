@@ -254,6 +254,54 @@ pub(crate) fn get_hsd_version(binary: &str) -> Option<String> {
     }
 }
 
+/// What identifies a program file for [`cached_hsd_version`]: its size and
+/// modification time. `None` for a program that is no file.
+pub(crate) type ProgramStamp = Option<(u64, std::time::SystemTime)>;
+
+/// The last version asked: the program, its stamp, and the answer.
+pub(crate) type VersionCache =
+    std::sync::Mutex<Option<(String, (u64, std::time::SystemTime), Option<String>)>>;
+
+/// `probe`'s answer for `binary`, asked once per program file: the same path
+/// with the same size and modification time answers from `cache`. An hsd
+/// that is no file (`stamp` `None`) is asked every time, so a fresh install
+/// shows at the next poll. `node_status` runs every few seconds and asking
+/// is a whole Node.js start (a quarter of a second and ~50 MB, more on
+/// Windows), which it no longer pays at each poll.
+pub(crate) fn cached_hsd_version(
+    cache: &VersionCache,
+    binary: &str,
+    stamp: ProgramStamp,
+    probe: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    let Some(stamp) = stamp else {
+        return probe();
+    };
+    let mut guard = match cache.lock() {
+        Ok(g) => g,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    if let Some((path, at, version)) = guard.as_ref() {
+        if path == binary && *at == stamp {
+            return version.clone();
+        }
+    }
+    let version = probe();
+    *guard = Some((binary.to_string(), stamp, version.clone()));
+    version
+}
+
+/// [`get_hsd_version`] through one process-wide [`cached_hsd_version`].
+#[cfg_attr(coverage_nightly, coverage(off))]
+pub(crate) fn hsd_version_for_status(binary: &str) -> Option<String> {
+    static CACHE: VersionCache = std::sync::Mutex::new(None);
+    let stamp = std::fs::metadata(binary)
+        .ok()
+        .filter(|m| m.is_file())
+        .and_then(|m| Some((m.len(), m.modified().ok()?)));
+    cached_hsd_version(&CACHE, binary, stamp, || get_hsd_version(binary))
+}
+
 /// Minimum supported hsd release line. Below this, the wallet's index-flag and
 /// RPC-shape assumptions (`--index-address`/`--index-tx`, `getblockchaininfo`
 /// fields this code reads) aren't guaranteed to hold — hsd 8.x is what's been
@@ -427,7 +475,7 @@ pub async fn node_status(state: State<'_, AppState>) -> Result<serde_json::Value
         .map(|(_, source)| source.as_str())
         .unwrap_or("configured");
     let binary = ranked.map(|(path, _)| path);
-    let version = binary.as_deref().ok().and_then(get_hsd_version);
+    let version = binary.as_deref().ok().and_then(hsd_version_for_status);
     let data_dir = resolve_data_dir(&state)?;
     let process_alive = match active_profile_network_opt(&state) {
         Some(network) => is_running(&state, network)?,
@@ -560,6 +608,10 @@ pub async fn node_status(state: State<'_, AppState>) -> Result<serde_json::Value
             "size": a.size,
             "sha256": a.sha256,
         })),
+        // The bundle installed under the app's folder that this version
+        // runs, `{id, current}`, or null (R11, R14).
+        "installed_bundle": crate::commands::hsd_bundle::bundles_dir()
+            .and_then(|dir| crate::commands::hsd_bundle::installed_bundle_status(&dir)),
         // Whether this system is one Namehold can run a node on at all: the
         // first-run screen turns the node choices off where it is not.
         "own_node_supported": crate::commands::local_node::own_node_supported(),

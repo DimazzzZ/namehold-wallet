@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { settingsPath } from "../../lib/settingsSections";
@@ -28,6 +29,8 @@ import {
 } from "../../queries/wallet";
 import { useSyncTriggerStore } from "../../stores/syncTrigger";
 import { useUiStore } from "../../stores/ui";
+import { useSettingsStore } from "../../stores/settings";
+import { NodeSetupChoice, useHsdHere } from "../NodeSetupChoice";
 import type { WalletProfileSummary, WriteCapability } from "../../types";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -263,6 +266,29 @@ export function ReadinessPill() {
   const setManualSync = useSyncTriggerStore((s) => s.setManualSync);
 
   const r = readiness({ profile, writeCap, node });
+  // No hsd here, or a read-only wallet: the way on is a node to set up
+  // (download, your own, or remote), not a Start that cannot work.
+  const hsdHere = useHsdHere();
+  const chainSource = useSettingsStore((s) => s.settings?.chain_source);
+  const canHaveNode = r.kind === "hot" || r.kind === "ledger";
+  const needsSetup =
+    canHaveNode &&
+    r.nodeView === "offline" &&
+    (hsdHere === false || chainSource === "explorer") &&
+    chainSource !== "remote_node";
+  const [setupOpen, setSetupOpen] = useState(false);
+  // The pill and the panel's head say what the node row offers: there is no
+  // node to start, so "start it" would send the user to a dead end.
+  const shown = needsSetup
+    ? {
+        ...r,
+        detail: chainSource === "explorer" ? "read-only" : "no hsd here",
+        summary:
+          chainSource === "explorer"
+            ? "This wallet reads from the explorer and has no node to send through. Set one up below."
+            : "This computer has no hsd to run your node. Set one up below: download Namehold's, use your own, or connect a remote node.",
+      }
+    : r;
   // Spec 2026-10-24: the controls act on the active wallet's network's node
   // and name it (R8); a node Namehold did not start is never stopped (R7) —
   // whatever it is doing, even still syncing.
@@ -357,7 +383,7 @@ export function ReadinessPill() {
       data-testid="readiness-popover"
       panelClassName="w-90 py-0 rounded-lg shadow-lg text-[13px]"
       trigger={({ open: isOpen, toggle }) => (
-        <Tooltip content={r.summary}>
+        <Tooltip content={shown.summary}>
           <button
             type="button"
             onClick={toggle}
@@ -370,8 +396,8 @@ export function ReadinessPill() {
             )}
           >
             <span className={cn("size-2 rounded-full", TONE_DOT[r.tone])} aria-hidden />
-            {r.label}
-            {r.detail && <span className="font-normal opacity-85">· {r.detail}</span>}
+            {shown.label}
+            {shown.detail && <span className="font-normal opacity-85">· {shown.detail}</span>}
             <Icon icon={ChevronDown} size={13} />
           </button>
         </Tooltip>
@@ -380,8 +406,8 @@ export function ReadinessPill() {
       {({ close }) => (
         <>
           <div className="px-3.5 py-3 border-b border-gray-100">
-            <div className="font-semibold text-gray-900">{r.title}</div>
-            {r.summary && <div className="text-xs text-gray-500 mt-0.5">{r.summary}</div>}
+            <div className="font-semibold text-gray-900">{shown.title}</div>
+            {shown.summary && <div className="text-xs text-gray-500 mt-0.5">{shown.summary}</div>}
           </div>
           <div className="py-1.5">
             <Row
@@ -448,7 +474,17 @@ export function ReadinessPill() {
             <Row
               dot={nodeDot}
               action={
-                r.nodeView === "offline" ? (
+                needsSetup ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-expanded={setupOpen}
+                    data-testid="readiness-node-setup"
+                    onClick={() => setSetupOpen((o) => !o)}
+                  >
+                    Set up a node
+                  </Button>
+                ) : r.nodeView === "offline" ? (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -526,8 +562,17 @@ export function ReadinessPill() {
                 )
               }
             >
-              {nodeText}
+              {needsSetup
+                ? chainSource === "explorer"
+                  ? "Read-only: no node to send through"
+                  : "No hsd on this computer"
+                : nodeText}
             </Row>
+            {needsSetup && setupOpen && (
+              <div className="px-1 pb-2" data-testid="readiness-node-setup-panel">
+                <NodeSetupChoice compact testId="readiness-node-setup-choice" />
+              </div>
+            )}
             {r.nodeView === "syncing" && r.syncPct != null && (
               <div className="pl-[30px] pr-3.5 pb-1.5">
                 <div className="h-1 rounded bg-gray-200">
