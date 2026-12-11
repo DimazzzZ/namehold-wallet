@@ -1106,6 +1106,7 @@ async fn start_hsd_inner(state: State<'_, AppState>) -> Result<serde_json::Value
             let dir = crate::commands::hsd_bundle::bundles_dir()
                 .ok_or_else(|| AppError::Other("no home folder".into()))?;
             crate::commands::hsd_bundle::verify_installed(&dir, id)?;
+            crate::commands::hsd_bundle::stop_module_lookup_at(&dir)?;
         }
     }
 

@@ -272,6 +272,42 @@ pub(crate) fn verify_installed(dir: &Path, id: &str) -> Result<(), AppError> {
     }
 }
 
+/// Optional modules hsd asks for that the bundle leaves out on purpose
+/// (spec R1: `unbound`, through bns, which falls back when it is missing).
+pub(crate) const LEFT_OUT_MODULES: &[&str] = &["unbound"];
+
+/// Node.js looks for a module it cannot find in the `node_modules` of every
+/// parent folder, up to the drive root. On Windows any local user may create
+/// `C:\node_modules`, so another account could put an `unbound` there and
+/// hsd would run it as this user, with the node's API key in its
+/// environment. A stub of each left-out module in `dir` (the bundles folder,
+/// the first parent outside the checked bundle) ends the search inside the
+/// app's own folder. The stub throws, as the missing module's `require`
+/// did, so hsd falls back exactly as before. Written before every start.
+pub(crate) fn stop_module_lookup_at(dir: &Path) -> Result<(), AppError> {
+    for name in LEFT_OUT_MODULES {
+        let module = dir.join("node_modules").join(name);
+        crate::commands::node::create_owner_only_dir(&module)
+            .map_err(|e| AppError::Other(format!("cannot create {}: {e}", module.display())))?;
+        let files = [
+            (
+                "package.json",
+                format!("{{\"name\":\"{name}\",\"version\":\"0.0.0\",\"main\":\"index.js\"}}\n"),
+            ),
+            (
+                "index.js",
+                format!("throw new Error('{name} is not part of the Namehold hsd bundle');\n"),
+            ),
+        ];
+        for (file, text) in files {
+            let path = module.join(file);
+            std::fs::write(&path, text)
+                .map_err(|e| AppError::Other(format!("cannot write {}: {e}", path.display())))?;
+        }
+    }
+    Ok(())
+}
+
 // --- Downloading -------------------------------------------------------------
 
 /// A client that follows redirects only over https to [`DOWNLOAD_HOSTS`]

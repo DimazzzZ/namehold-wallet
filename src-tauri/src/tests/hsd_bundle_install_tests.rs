@@ -573,3 +573,50 @@ fn a_download_over_a_bundle_in_use_says_what_holds_it_and_leaves_nothing_behind(
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
 }
+
+/// What `require('unbound')` from inside a bundle laid out under
+/// `outside/home/.namehold/hsd/<id>` gives, run by a real Node.js: hsd's
+/// bns asks for it at every node start and falls back when it throws.
+fn unbound_seen_by_the_bundle(outside: &Path) -> String {
+    let dir = outside.join("home").join(".namehold").join("hsd");
+    let resolver = dir
+        .join(BUNDLE_ID)
+        .join("node_modules")
+        .join("bns")
+        .join("lib")
+        .join("resolver");
+    std::fs::create_dir_all(&resolver).unwrap();
+    let probe = resolver.join("ub.js");
+    std::fs::write(
+        &probe,
+        "try { console.log(require('unbound')); } catch (e) { console.log('fell back'); }\n",
+    )
+    .unwrap();
+    let out = std::process::Command::new("node")
+        .arg(&probe)
+        .env_remove("NODE_PATH")
+        .output()
+        .expect("this test needs Node.js on PATH");
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// Node looks for a module the bundle left out in every parent folder up to
+/// the drive root, and on Windows any local user may create
+/// `C:\node_modules`. A module planted in a parent folder outside the app's
+/// own must not load once the start has written its stubs.
+#[test]
+fn a_left_out_module_planted_above_the_app_folder_never_loads() {
+    let outside = TempDir::new("lookup");
+    let planted = outside.0.join("node_modules").join("unbound");
+    std::fs::create_dir_all(&planted).unwrap();
+    std::fs::write(planted.join("index.js"), "module.exports = 'planted';\n").unwrap();
+    // The fixture reaches the planted module before the stubs exist.
+    assert_eq!(unbound_seen_by_the_bundle(&outside.0), "planted");
+
+    let dir = outside.0.join("home").join(".namehold").join("hsd");
+    crate::commands::hsd_bundle::stop_module_lookup_at(&dir).unwrap();
+    assert_eq!(unbound_seen_by_the_bundle(&outside.0), "fell back");
+    // Written again at the next start, over whatever is there.
+    crate::commands::hsd_bundle::stop_module_lookup_at(&dir).unwrap();
+    assert_eq!(unbound_seen_by_the_bundle(&outside.0), "fell back");
+}

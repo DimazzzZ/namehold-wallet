@@ -115,6 +115,51 @@ fn a_second_commit_of_the_same_trade_stores_nothing() {
     assert!(!store::commit_trade(&c, &mut fresh, 2).unwrap());
 }
 
+/// A counterparty's Decline ends a trade before this side's Commit
+/// (`job::on_decline`). A Commit started from a read taken after it must
+/// store nothing, so nothing is funded: a finished trade is never stepped
+/// again, and coins locked for it would have no claim and no refund.
+#[test]
+fn a_commit_of_a_trade_the_counterparty_declined_stores_nothing() {
+    let c = conn();
+    let mut t = trade(&c);
+    t.declined = Some("changed my mind".into());
+    t.status = Some(Status::Expired);
+    t.terminal_at = Some(1);
+    t.finished = true;
+    assert!(store::update_trade(&c, &mut t, 1).unwrap());
+    // The Commit reads the trade after the Decline: its version is current.
+    let mut late = store::trade(&c, "p", &t.trade_id).unwrap().unwrap();
+    assert!(store::open_for_commit(&late).is_err());
+    late.holdings = Some(fx::trade().buyer());
+    assert!(!store::commit_trade(&c, &mut late, 2).unwrap());
+    let stored = store::trade(&c, "p", &t.trade_id).unwrap().unwrap();
+    assert!(!stored.holdings.unwrap().committed);
+}
+
+/// A trade that ended without a Decline (its deadline passed) is closed to
+/// a Commit too.
+#[test]
+fn a_commit_of_a_finished_trade_stores_nothing() {
+    let c = conn();
+    let mut t = trade(&c);
+    t.status = Some(Status::Expired);
+    t.terminal_at = Some(1);
+    t.finished = true;
+    assert!(store::update_trade(&c, &mut t, 1).unwrap());
+    let mut late = store::trade(&c, "p", &t.trade_id).unwrap().unwrap();
+    assert!(store::open_for_commit(&late).is_err());
+    late.holdings = Some(fx::trade().buyer());
+    assert!(!store::commit_trade(&c, &mut late, 2).unwrap());
+}
+
+#[test]
+fn an_open_trade_is_open_for_commit() {
+    let c = conn();
+    let t = trade(&c);
+    assert!(store::open_for_commit(&t).is_ok());
+}
+
 #[test]
 fn a_write_never_undoes_a_commit_and_versions_advance() {
     let c = conn();

@@ -167,3 +167,114 @@ fn fs_permission_check_sees_string_and_object_grants() {
     );
     assert!(fs_permissions(r#"{"permissions": ["core:default"]}"#).is_empty());
 }
+
+/// [`main_window_call`] with the opener plugin registered, as the app does.
+fn main_window_call_with_opener(
+    cmd: &str,
+    body: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let app = mock_builder()
+        .plugin(tauri_plugin_opener::init())
+        .build(crate::app_context())
+        .expect("mock app with the real capabilities");
+    let window = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
+        .build()
+        .expect("main window");
+    get_ipc_response(
+        &window,
+        InvokeRequest {
+            cmd: cmd.into(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: "tauri://localhost".parse().unwrap(),
+            body: InvokeBody::Json(body),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        },
+    )
+    .map(|b| b.deserialize::<serde_json::Value>().unwrap())
+    .map_err(|e| e.to_string())
+}
+
+/// A page that runs script in the main window could otherwise hand any URL
+/// to the system browser, with the wallet's xpubs or names in its query, or
+/// make it send a request to a node on a loopback port. The opener takes only
+/// the hosts the app links to, and does not show files.
+#[test]
+fn the_opener_refuses_urls_outside_the_apps_own_links() {
+    for url in [
+        "https://evil.example/?xpub=x",
+        "http://evil.example/",
+        "http://127.0.0.1:12037/",
+        "mailto:someone@example.com",
+        "https://shakeshift.com.evil.example/",
+        "https://github.com/someone-else/repo",
+    ] {
+        let refused = main_window_call_with_opener(
+            "plugin:opener|open_url",
+            serde_json::json!({ "url": url }),
+        );
+        let why = refused.expect_err(&format!("{url} was handed to the system browser"));
+        assert!(
+            why.contains("Not allowed to open url"),
+            "the scope must refuse {url}, got: {why}"
+        );
+    }
+    let reveal = main_window_call_with_opener(
+        "plugin:opener|reveal_item_in_dir",
+        serde_json::json!({ "paths": [std::env::temp_dir()] }),
+    );
+    let why = reveal.expect_err("reveal_item_in_dir is granted");
+    assert!(
+        why.contains("not allowed"),
+        "ACL refusal expected, got: {why}"
+    );
+}
+
+/// The opener's grant is exactly this list of https hosts: a new link host
+/// is added here on purpose, never by a default set coming back.
+#[test]
+fn the_opener_grant_is_the_pinned_host_list() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let doc: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("capabilities/default.json")).unwrap(),
+    )
+    .unwrap();
+    let perms = doc["permissions"].as_array().unwrap();
+    let opener: Vec<&serde_json::Value> = perms
+        .iter()
+        .filter(|p| {
+            p.as_str()
+                .or_else(|| p["identifier"].as_str())
+                .is_some_and(|id| id.starts_with("opener:"))
+        })
+        .collect();
+    assert_eq!(opener.len(), 1, "one opener grant: {opener:?}");
+    let grant = opener[0].as_object().expect("a scoped grant, not a set");
+    let mut keys: Vec<&str> = grant.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["allow", "identifier"]);
+    assert_eq!(grant["identifier"], "opener:allow-open-url");
+    let urls: Vec<&str> = grant["allow"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| {
+            assert_eq!(a.as_object().unwrap().len(), 1, "{a}");
+            a["url"].as_str().unwrap()
+        })
+        .collect();
+    assert_eq!(
+        urls,
+        [
+            "https://shakeshift.com/*",
+            "https://github.com/DimazzzZ/*",
+            "https://dexscreener.com/*",
+            "https://app.rosen.tech/*",
+            "https://newgtldprogram-aps.icann.org/*",
+            "https://www.namebase.io/*",
+            "https://metamask.io/*",
+            "https://pancakeswap.finance/*",
+        ]
+    );
+}
