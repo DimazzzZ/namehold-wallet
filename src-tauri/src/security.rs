@@ -132,7 +132,8 @@ pub(crate) fn disable_core_dumps() -> std::io::Result<()> {
 /// says nothing about top-level navigation, so without this a compromised page
 /// could send data out in a URL, or a GET to a node on a loopback port. External
 /// links do not come through here: they go through the opener plugin to the
-/// system browser.
+/// system browser, which takes only the hosts `capabilities/default.json`
+/// grants it, for the same reason.
 pub(crate) fn navigation_allowed(url: &url::Url, dev: bool) -> bool {
     match (url.scheme(), url.host_str()) {
         ("tauri", Some("localhost")) => true,

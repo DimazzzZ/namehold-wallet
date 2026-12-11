@@ -14,7 +14,35 @@
     "updater:default",
     "process:default",
     "process:allow-restart",
-    "opener:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://shakeshift.com/*"
+        },
+        {
+          "url": "https://github.com/DimazzzZ/*"
+        },
+        {
+          "url": "https://dexscreener.com/*"
+        },
+        {
+          "url": "https://app.rosen.tech/*"
+        },
+        {
+          "url": "https://newgtldprogram-aps.icann.org/*"
+        },
+        {
+          "url": "https://www.namebase.io/*"
+        },
+        {
+          "url": "https://metamask.io/*"
+        },
+        {
+          "url": "https://pancakeswap.finance/*"
+        }
+      ]
+    },
     "autostart:default"
   ]
 }
