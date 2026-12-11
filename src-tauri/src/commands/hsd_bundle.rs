@@ -102,6 +102,23 @@ pub(crate) fn installed_bundle_status(dir: &Path) -> Option<serde_json::Value> {
         .map(|(id, _)| serde_json::json!({ "id": id, "current": id == BUNDLE_ID }))
 }
 
+/// What Remove says when a file of the bundle cannot be deleted because a
+/// program still uses it: on Windows a running `node.exe` cannot be deleted
+/// ("Access is denied"), as when an hsd was started from the download outside
+/// Namehold.
+pub(crate) const REMOVE_IN_USE: &str =
+    "a program still uses the downloaded hsd (an hsd started from it outside Namehold?); close it and try again";
+
+/// Why `path` could not be deleted: [`REMOVE_IN_USE`] when the system
+/// refused it (a program uses it), the error itself otherwise.
+fn in_use_or(e: &std::io::Error, path: &Path) -> String {
+    if e.kind() == std::io::ErrorKind::PermissionDenied {
+        format!("{REMOVE_IN_USE} ({}: {e})", path.display())
+    } else {
+        format!("cannot remove {}: {e}", path.display())
+    }
+}
+
 /// What Remove says while the node may be running the bundle (R14).
 pub(crate) const REMOVE_WHILE_RUNNING: &str =
     "stop the node first: a node Namehold started may be running the downloaded hsd";
@@ -134,7 +151,7 @@ pub(crate) fn remove_installed(dir: &Path, node_running: bool) -> Result<(), App
         } else {
             std::fs::remove_file(&path)
         };
-        removed.map_err(|e| AppError::Other(format!("cannot remove {}: {e}", path.display())))?;
+        removed.map_err(|e| AppError::Other(in_use_or(&e, &path)))?;
     }
     Ok(())
 }
@@ -445,10 +462,19 @@ pub(crate) fn unpack_checked(archive: &Path, dir: &Path, id: &str) -> Result<Pat
     let root = dir.join(id);
     let record = record_path(dir, id);
     let _ = std::fs::remove_file(&record);
-    if root.exists() {
-        std::fs::remove_dir_all(&root).map_err(|e| fail(e.to_string()))?;
+    // Replacing the old folder can fail while a program still uses it (on
+    // Windows a running node.exe cannot be deleted): say so, and keep no
+    // unpacked copy behind.
+    let replaced = (|| {
+        if root.exists() {
+            std::fs::remove_dir_all(&root)?;
+        }
+        std::fs::rename(&tmp, &root)
+    })();
+    if let Err(e) = replaced {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err(fail(in_use_or(&e, &root)));
     }
-    std::fs::rename(&tmp, &root).map_err(|e| fail(e.to_string()))?;
     std::fs::write(&record, &hash).map_err(|e| fail(e.to_string()))?;
     owner_only(&record, false).map_err(|e| fail(e.to_string()))?;
     Ok(root)

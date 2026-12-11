@@ -13,7 +13,7 @@ use crate::commands::hsd_bundle::{
     check_tree, confirm_rows, download_client, download_to, install_bundled_hsd_in, install_pinned,
     installed_bundle_in, installed_bundle_status, remove_installed, unpack_checked, verify_archive,
     verify_installed, PinnedArchive, BUNDLE_ID, CHANGED_ON_DISK, NOT_THE_EXPECTED_FILE,
-    REMOVE_WHILE_RUNNING,
+    REMOVE_IN_USE, REMOVE_WHILE_RUNNING,
 };
 use crate::commands::secure_prompt::{clear_test_answers, push_test_answer, SecurePromptResult};
 use crate::error::AppError;
@@ -526,4 +526,50 @@ fn remove_takes_the_bundle_and_leftovers_and_nothing_beside_its_folder() {
     // Removing again, or with no folder at all, is not an error.
     remove_installed(&dir, false).unwrap();
     remove_installed(&parent.0.join("missing"), false).unwrap();
+}
+
+/// Windows refuses to delete a program that runs ("Access is denied", os
+/// error 5), as when an hsd was started from the download outside Namehold.
+/// A folder the app may not delete gives the same kind of error on unix.
+#[cfg(unix)]
+#[test]
+fn a_bundle_file_in_use_says_what_holds_it_and_the_bundle_is_no_longer_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = installed("remove-in-use");
+    let locked = dir.0.join(BUNDLE_ID).join("node_modules");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
+
+    let err = remove_installed(&dir.0, false).unwrap_err().to_string();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    assert!(err.contains(REMOVE_IN_USE), "{err}");
+    // The record went first: what is left is never run as a bundle.
+    assert!(installed_bundle_in(&dir.0).is_none());
+}
+
+/// The same on a new download over an old one a program still uses: the
+/// install says what holds it, and leaves no unpacked copy behind.
+#[cfg(unix)]
+#[test]
+fn a_download_over_a_bundle_in_use_says_what_holds_it_and_leaves_nothing_behind() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = installed("replace-in-use");
+    let locked = dir.0.join(BUNDLE_ID).join("node_modules");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let archive = dir.0.join("again.tar.gz");
+    std::fs::write(&archive, targz(&bundle_files(BUNDLE_ID))).unwrap();
+
+    let err = unpack_checked(&archive, &dir.0, BUNDLE_ID)
+        .unwrap_err()
+        .to_string();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    assert!(err.contains(REMOVE_IN_USE), "{err}");
+    let leftovers: Vec<_> = std::fs::read_dir(&dir.0)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(".unpack-"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
 }
