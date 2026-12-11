@@ -97,6 +97,7 @@ export function exchangeOverview(): ExchangeOverview {
     // The mainnet policy (policy.rs).
     tradeMinSats: 50_000,
     tradeMaxSats: 10_000_000,
+    startRefusal: null,
   };
 }
 

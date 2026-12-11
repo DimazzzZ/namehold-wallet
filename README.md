@@ -46,7 +46,7 @@ Built with Tauri v2, React + TypeScript, Rust, and SQLite.
   </tr>
   <tr>
     <td width="50%"><a href="docs/assets/bridge.png"><img src="docs/assets/bridge.png" alt="Bridge HNS: move HNS to BNB Chain, Ethereum, Ergo or Cardano through the Rosen bridge, with Rosen's minimum, fees and what you receive" /></a></td>
-    <td width="50%"><a href="docs/assets/help.png"><img src="docs/assets/help.png" alt="Help: step-by-step guides for bridging and selling HNS on another chain, auctions, buying and selling names, and the BTC exchange" /></a></td>
+    <td width="50%"><a href="docs/assets/help.png"><img src="docs/assets/help.png" alt="Help: step-by-step guides for bridging and selling HNS on another chain, auctions, buying and selling names, the BTC exchange, light mode and running a node" /></a></td>
   </tr>
   <tr>
     <td align="center">Bridge HNS to another chain</td>
@@ -82,7 +82,7 @@ brew install --cask dimazzzz/tap/namehold
 
 The cask installs the same `.dmg` from the latest release and checks it against that release's sha256. The app is still not code-signed, so the first launch needs the step in [macOS](#macos).
 
-Once installed, the app updates itself (see [Auto-update](#auto-update-since-v020)). On first launch it asks how to connect: a local full node, a remote node or light mode (a small SPV node on this device that sends). On Windows, a local node needs a Node RPC API key set in Settings › Connections first.
+Once installed, the app updates itself (see [Auto-update](#auto-update-since-v020)). On first launch it asks how to connect: light mode (a small SPV node on this device that sends; recommended for a quick start), a local full node, a remote node, or no node (read-only). With no hsd installed, Namehold downloads its own for light mode or a local full node (macOS, Windows x64, Linux x64), checked against the SHA-256 this version carries: nothing else to install.
 
 ## Features
 
@@ -173,7 +173,8 @@ Once installed, the app updates itself (see [Auto-update](#auto-update-since-v02
 
 ### Connections: local node, remote node, light mode
 
-- **Chain source** in Settings → Connections (and the first-run screen) picks how the wallet reaches the network: **Local full node** (the app runs hsd on this device; the default), **Remote node** (an hsd you run elsewhere), **Light mode** or **Read-only**.
+- **Chain source** in Settings → Connections (and the first-run screen) picks how the wallet reaches the network: **Local full node** (the app runs hsd on this device), **Remote node** (an hsd you run elsewhere), **Light mode** or **Read-only**.
+- **Namehold's own hsd** — with no hsd on this computer, the app downloads hsd 8.0.0 built with its own Node.js (51 to 62 MB, macOS arm64/x64, Windows x64, Linux x64) after you confirm it in the secure window. The archive's URL, size and SHA-256 are pinned in the app; it is checked before unpacking and its files again before each start. Settings › Node & tray shows which hsd runs (a path you set, Namehold's own, or one found on this computer) and can update or remove the download. See [docs/NODE_SETUP.md](docs/NODE_SETUP.md).
 - **Remote node** — point at an existing hsd's RPC; **Test connection** checks that
   it is reachable, synced and on the wallet's network before you save. Sending
   through it is off until you tick **"Allow sending via remote node"**. Your keys
@@ -233,7 +234,7 @@ For a detailed threat model, attack surfaces, and mitigations, see [SECURITY.md]
   field; run `corepack enable` to match it locally)
 - [Rust](https://www.rust-lang.org/tools/install) (stable, edition 2021)
 - [hsd](https://github.com/handshake-org/hsd) — **only needed for sending, name
-  actions and the Exchange** (reads work without it). Run it with `--index-address`.
+  actions and the Exchange** (reads work without it). Run it with `--index-address`, or let the app download its own.
 
 ## Quick start
 
