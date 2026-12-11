@@ -398,7 +398,7 @@ fn rows_of(n: usize, value: &str) -> serde_json::Value {
 }
 
 /// The settings confirmation of one changed setting, as the app sends it.
-const SETTINGS_MESSAGE: &str = "Confirm only if you made these changes yourself in Settings. These settings decide which program Namehold runs as hsd, which node and explorer it trusts, where your node API key is sent, and how long an unlocked wallet stays unlocked.";
+const SETTINGS_MESSAGE: &str = "Confirm only if you made these changes yourself in Namehold. These settings decide which program Namehold runs as hsd, which node and explorer it trusts, where your node API key is sent, and how long an unlocked wallet stays unlocked.";
 
 #[test]
 fn a_confirmation_of_one_row_is_a_small_window() {

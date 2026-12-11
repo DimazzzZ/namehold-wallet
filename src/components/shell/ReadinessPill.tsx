@@ -277,6 +277,18 @@ export function ReadinessPill() {
     (hsdHere === false || chainSource === "explorer") &&
     chainSource !== "remote_node";
   const [setupOpen, setSetupOpen] = useState(false);
+  // The pill and the panel's head say what the node row offers: there is no
+  // node to start, so "start it" would send the user to a dead end.
+  const shown = needsSetup
+    ? {
+        ...r,
+        detail: chainSource === "explorer" ? "read-only" : "no hsd here",
+        summary:
+          chainSource === "explorer"
+            ? "This wallet reads from the explorer and has no node to send through. Set one up below."
+            : "This computer has no hsd to run your node. Set one up below: download Namehold's, use your own, or connect a remote node.",
+      }
+    : r;
   // Spec 2026-10-24: the controls act on the active wallet's network's node
   // and name it (R8); a node Namehold did not start is never stopped (R7) —
   // whatever it is doing, even still syncing.
@@ -371,7 +383,7 @@ export function ReadinessPill() {
       data-testid="readiness-popover"
       panelClassName="w-90 py-0 rounded-lg shadow-lg text-[13px]"
       trigger={({ open: isOpen, toggle }) => (
-        <Tooltip content={r.summary}>
+        <Tooltip content={shown.summary}>
           <button
             type="button"
             onClick={toggle}
@@ -384,8 +396,8 @@ export function ReadinessPill() {
             )}
           >
             <span className={cn("size-2 rounded-full", TONE_DOT[r.tone])} aria-hidden />
-            {r.label}
-            {r.detail && <span className="font-normal opacity-85">· {r.detail}</span>}
+            {shown.label}
+            {shown.detail && <span className="font-normal opacity-85">· {shown.detail}</span>}
             <Icon icon={ChevronDown} size={13} />
           </button>
         </Tooltip>
@@ -394,8 +406,8 @@ export function ReadinessPill() {
       {({ close }) => (
         <>
           <div className="px-3.5 py-3 border-b border-gray-100">
-            <div className="font-semibold text-gray-900">{r.title}</div>
-            {r.summary && <div className="text-xs text-gray-500 mt-0.5">{r.summary}</div>}
+            <div className="font-semibold text-gray-900">{shown.title}</div>
+            {shown.summary && <div className="text-xs text-gray-500 mt-0.5">{shown.summary}</div>}
           </div>
           <div className="py-1.5">
             <Row

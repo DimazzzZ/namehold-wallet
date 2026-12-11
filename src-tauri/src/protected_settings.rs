@@ -33,7 +33,7 @@ pub struct PlannedChange {
 pub const CONFIRM_TITLE: &str = "Change connection settings";
 
 /// What the confirmation asks of the user.
-pub const CONFIRM_MESSAGE: &str = "Confirm only if you made these changes yourself in Settings. \
+pub const CONFIRM_MESSAGE: &str = "Confirm only if you made these changes yourself in Namehold. \
 These settings decide which program Namehold runs as hsd, which node and explorer it trusts, \
 where your node API key is sent, and how long an unlocked wallet stays unlocked.";
 

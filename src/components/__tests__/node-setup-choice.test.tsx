@@ -249,6 +249,12 @@ describe("ReadinessPill without hsd", () => {
     const setup = await screen.findByTestId("readiness-node-setup");
     expect(screen.queryByTestId("readiness-node-start")).toBeNull();
     expect(screen.getByText("No hsd on this computer")).toBeInTheDocument();
+    // The pill and the panel's head say the same, not "start it".
+    expect(screen.getByTestId("readiness-pill")).toHaveTextContent("no hsd here");
+    expect(screen.getByTestId("readiness-popover")).toHaveTextContent(
+      "This computer has no hsd to run your node",
+    );
+    expect(screen.getByTestId("readiness-popover")).not.toHaveTextContent("Start it");
     fireEvent.click(setup);
     expect(await screen.findByTestId("readiness-node-setup-choice")).toBeInTheDocument();
   });
@@ -260,6 +266,9 @@ describe("ReadinessPill without hsd", () => {
     fireEvent.click(await screen.findByTestId("readiness-pill"));
     expect(await screen.findByTestId("readiness-node-setup")).toBeInTheDocument();
     expect(screen.getByText("Read-only: no node to send through")).toBeInTheDocument();
+    expect(screen.getByTestId("readiness-popover")).toHaveTextContent(
+      "This wallet reads from the explorer and has no node to send through",
+    );
   });
 
   it("with hsd here and a local node, Start stays", async () => {
