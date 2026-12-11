@@ -6,6 +6,7 @@ import { useUiStore } from "../../stores/ui";
 import { useSettingsStore } from "../../stores/settings";
 import { Button } from "../ui/Button";
 import { HsdDownloadStatus, megabytes } from "../ui/HsdDownloadStatus";
+import { GuideLink } from "../help/GuideLink";
 
 /** The hsd version of a bundle id (`8.0.0-1` → `8.0.0`). */
 export function hsdVersionOfBundle(id: string): string {
@@ -87,7 +88,10 @@ export function HsdSourceChoice({
 
   return (
     <div className="space-y-2" data-testid="hsd-source-choice">
-      <div className="text-sm font-medium text-gray-700">Which hsd runs the node</div>
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="text-sm font-medium text-gray-700">Which hsd runs the node</div>
+        <GuideLink slug="run-a-node" />
+      </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {/* Namehold's own hsd: the pinned download. */}
         <div className={card(source === "bundled")} data-testid="hsd-source-bundled">

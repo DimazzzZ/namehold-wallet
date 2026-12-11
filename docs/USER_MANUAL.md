@@ -97,7 +97,7 @@ The sidebar has seven top-level sections:
 | **Exchange** (marked New; the page carries a beta banner) | Trade HNS for BTC with other people, as atomic swaps (see [section 10c](#10c-exchange-hns--btc)). |
 | **Activity** | Every transaction and name action: To finish, Waiting for a block, and History. |
 | **Settings** | Connections, Node & tray, Notifications, Backup & import, Updates and Advanced. |
-| **Help** | Step-by-step guides by task: bridging HNS and selling it on another chain, auctions, buying and selling names, the BTC exchange. "How it works" on a screen opens its guide. |
+| **Help** | Step-by-step guides by task: light mode, running a node (Namehold's own hsd or yours), bridging HNS and selling it on another chain, auctions, buying and selling names, the BTC exchange. "How it works" on a screen opens its guide. |
 
 The digit keys `1`–`7` open the sections in this order. Above them, the wallet card switches wallets (Add wallet, Manage wallets…), with the lock button beside it.
 
