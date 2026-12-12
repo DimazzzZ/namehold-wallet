@@ -194,7 +194,7 @@ jobs:
           done
           echo "::warning::apt-get update failed after 3 attempts — proceeding with stale index (cache-hit path is unaffected)"
       - name: Install Tauri system dependencies
-        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+        uses: awalsh128/cache-apt-pkgs-action@009d70260b0f2e115cfa77447f8bd04c8e797064 # v2.0.0
         with:
           packages: >-
             libwebkit2gtk-4.1-dev
@@ -310,7 +310,7 @@ jobs:
           done
           echo "::warning::apt-get update failed after 3 attempts — proceeding with stale index (cache-hit path is unaffected)"
       - name: Install Tauri system dependencies
-        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+        uses: awalsh128/cache-apt-pkgs-action@009d70260b0f2e115cfa77447f8bd04c8e797064 # v2.0.0
         with:
           packages: >-
             libwebkit2gtk-4.1-dev
@@ -358,7 +358,7 @@ jobs:
           # build the same tree, so one of them saves it.
           save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
 
-      - uses: taiki-e/install-action@25f51f6b1bf4e18876107cece836f4f77ac17c8c # v2.90.7
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           # An exact version from the action's manifest, which carries its
           # checksum. fallback: none fails on a version missing from the manifest
@@ -453,7 +453,7 @@ jobs:
       # A prebuilt binary checked against the action's manifest, instead of
       # compiling cargo-audit and caching ~/.cargo for it. It reads only
       # Cargo.lock, so no Rust toolchain is set up for it.
-      - uses: taiki-e/install-action@25f51f6b1bf4e18876107cece836f4f77ac17c8c # v2.90.7
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-audit@0.22.2
           fallback: none
