@@ -34,7 +34,7 @@ jobs:
           # it merges into, so HEAD^1..HEAD is exactly what it changes.
           fetch-depth: 2
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -85,7 +85,7 @@ jobs:
         with:
           version: 11.17.0
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -123,7 +123,7 @@ jobs:
       #     display: EGL_BAD_PARAMETER" and every WebDriver session dies with
       #     "invalid session id".
       - name: Install Tauri system dependencies
-        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+        uses: awalsh128/cache-apt-pkgs-action@e229f87d784465340debff6031d8a0debd72b2ee # v2.0.3
         with:
           packages: >-
             libwebkit2gtk-4.1-dev
